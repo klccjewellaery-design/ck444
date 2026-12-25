@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="45%" r="60%">
+      <stop offset="0%" stop-color="#004d56" />
+      <stop offset="100%" stop-color="#001c24" />
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fff1a6" />
+      <stop offset="45%" stop-color="#ffb800" />
+      <stop offset="100%" stop-color="#d45200" />
+    </linearGradient>
+    <linearGradient id="emerald" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#059669" />
+      <stop offset="100%" stop-color="#23ffc8" />
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)" />
+  <circle cx="64" cy="64" r="54" fill="none" stroke="url(#gold)" stroke-width="4" />
+  <circle cx="64" cy="64" r="47" fill="none" stroke="#23ffc8" stroke-width="1" stroke-opacity="0.35" />
+  <text x="64" y="68" text-anchor="middle" font-family="Outfit, Arial Black, sans-serif" font-weight="900" font-size="34" letter-spacing="-1" fill="url(#gold)">CK44</text>
+  <rect x="38" y="78" width="52" height="20" rx="10" fill="#002b2f" stroke="url(#emerald)" stroke-width="2" />
+  <text x="64" y="92" text-anchor="middle" font-family="Outfit, Arial Black, sans-serif" font-weight="900" font-size="12" letter-spacing="2" fill="#23ffc8">PRO</text>
+</svg>

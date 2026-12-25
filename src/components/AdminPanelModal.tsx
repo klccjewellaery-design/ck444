@@ -1,0 +1,3058 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  X,
+  ShieldCheck,
+  LayoutDashboard,
+  CreditCard,
+  Users,
+  Gamepad2,
+  Image,
+  MessageSquare,
+  Settings,
+  CheckCircle,
+  XCircle,
+  Plus,
+  Trash2,
+  Send,
+  RefreshCw,
+  Save,
+  Ban,
+  Unlock,
+  Search,
+  Trophy,
+  Smartphone,
+  Activity,
+  Target,
+  Plug,
+  Bell,
+  Pencil,
+  Upload,
+  Menu,
+  Crown,
+  Sparkles,
+  Flame,
+  AlertTriangle,
+  TrendingUp,
+} from 'lucide-react';
+import {
+  AnnouncementItem,
+  BannerSlide,
+  BetRecord,
+  CategoryId,
+  DailyWheelState,
+  GameItem,
+  MissionItem,
+  PaymentGateway,
+  Promotion,
+  ProviderId,
+  SiteSettings,
+  SportsBetRecord,
+  SportsMatch,
+  SupportMessage,
+  Transaction,
+  UserAccount,
+} from '../types';
+import { sound } from '../utils/soundEffects';
+import { PaymentLogo } from './PaymentLogo';
+import { GameCloudAdminSection } from './GameCloudAdminSection';
+import { AdminAnnouncementsSection } from './AdminAnnouncementsSection';
+import { AdminHotGamesPicker } from './AdminHotGamesPicker';
+
+interface AdminPanelProps {
+  onClose: () => void;
+  onSyncFrontend: () => void;
+  isBangla: boolean;
+}
+
+interface AdminOverview {
+  stats: {
+    totalUsers: number;
+    completedDeposits: number;
+    completedWithdraws: number;
+    netRevenue: number;
+    pendingCount: number;
+    totalTurnover: number;
+    activeGames: number;
+  };
+  settings: SiteSettings;
+  banners: BannerSlide[];
+  announcements?: AnnouncementItem[];
+  gateways: PaymentGateway[];
+  games: GameItem[];
+  promotions: Promotion[];
+  missions: MissionItem[];
+  sportsMatches: SportsMatch[];
+  sportsBets: SportsBetRecord[];
+  users: UserAccount[];
+  transactions: Transaction[];
+  bets: BetRecord[];
+  supportMessages: SupportMessage[];
+  dailyWheel?: DailyWheelState;
+}
+
+type AdminTab =
+  | 'overview'
+  | 'payments'
+  | 'users'
+  | 'games'
+  | 'nexus'
+  | 'announcements'
+  | 'marketing'
+  | 'support'
+  | 'settings';
+
+const BANNER_PRESET_IMAGES = [
+  { label: 'CK44 1.5% Glam Host', url: '/src/assets/images/ck44_banner_deposit15_1798127867528.jpg' },
+  { label: 'VIP Royal Panda', url: '/src/assets/images/ck44_banner_vip_panda_1798127867287.jpg' },
+  { label: 'Cricket & Winter Prize', url: '/src/assets/images/ck44_banner_cricket_prize_1798127870227.jpg' },
+  { label: 'Aviator 10,000x', url: '/src/assets/images/ck44_crash_aviator_1798117452235.jpg' },
+  { label: '1.1.1.1 Fast DNS Guide', url: '/src/assets/images/ann_dns_1111_1798181800329.jpg' },
+  { label: 'Delay Compensation Bonus', url: '/src/assets/images/ann_delay_bonus_1798181799507.jpg' },
+  { label: 'Personal MFS Deposit Guide', url: '/src/assets/images/ann_personal_deposit_1798181801194.jpg' },
+  { label: 'FAST PAYMENT Recharge', url: '/src/assets/images/ann_fast_payment_1798181801448.jpg' },
+  { label: 'Daily Wheel Prize Pool', url: '/src/assets/images/ann_daily_wheel_1798181800715.jpg' },
+  { label: 'Official Link & Security', url: '/src/assets/images/ann_link_security_1798181800122.jpg' },
+];
+
+const GAME_PRESET_IMAGES = [
+  { label: 'Super Ace', url: '/src/assets/images/game_super_ace_1798127869268.jpg' },
+  { label: 'Mega Ace', url: '/src/assets/images/game_mega_ace_1798137866805.jpg' },
+  { label: 'Mahjong Ways 2', url: '/src/assets/images/game_mahjong_ways_2_1798137863856.jpg' },
+  { label: 'Charge Buffalo', url: '/src/assets/images/game_charge_buffalo_1798137867111.jpg' },
+  { label: 'Sugar Rush 1000', url: '/src/assets/images/game_sugar_rush_1000_1798137865497.jpg' },
+  { label: 'Wild Bounty Showdown', url: '/src/assets/images/game_wild_bounty_1798127870670.jpg' },
+  { label: 'Royal Lion Delights', url: '/src/assets/images/game_royal_lion_1798127870676.jpg' },
+  { label: 'Super Elements 2', url: '/src/assets/images/game_super_elements_1798127872069.jpg' },
+  { label: 'Fortune Gems 3', url: '/src/assets/images/game_fortune_gems_1798127872055.jpg' },
+  { label: 'Money Coming', url: '/src/assets/images/game_money_coming_1798127893236.jpg' },
+  { label: 'Boxing King', url: '/src/assets/images/game_boxing_king_1798127895263.jpg' },
+  { label: 'Sweet Bonanza', url: '/src/assets/images/game_sweet_bonanza_1798133862457.jpg' },
+  { label: 'Lightning Roulette', url: '/src/assets/images/game_lightning_roulette_1798133861971.jpg' },
+  { label: 'Dragon Tiger Live', url: '/src/assets/images/game_dragon_tiger_1798133863234.jpg' },
+  { label: 'Andar Bahar', url: '/src/assets/images/game_andar_bahar_1798133863111.jpg' },
+  { label: 'Mega Fishing', url: '/src/assets/images/game_mega_fishing_1798127899865.jpg' },
+  { label: 'Jackpot Fishing', url: '/src/assets/images/game_jackpot_fishing_1798137868227.jpg' },
+  { label: 'Happy Fishing', url: '/src/assets/images/game_happy_fishing_1798133864664.jpg' },
+  { label: 'Teen Patti 20-20', url: '/src/assets/images/game_teen_patti_1798127896273.jpg' },
+  { label: 'Lucky 6D Lottery', url: '/src/assets/images/game_lucky_lottery_1798133862978.jpg' },
+  { label: 'Aviator', url: '/src/assets/images/ck44_crash_aviator_1798117452235.jpg' },
+  { label: 'Crazy Time Live', url: '/src/assets/images/ck44_live_casino_1798117451658.jpg' },
+];
+
+export const AdminPanelModal: React.FC<AdminPanelProps> = ({
+  onClose,
+  onSyncFrontend,
+  isBangla,
+}) => {
+  const [tab, setTab] = useState<AdminTab>('overview');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [data, setData] = useState<AdminOverview | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [liveSync, setLiveSync] = useState(true);
+  const [toast, setToast] = useState('');
+  const [txBusyId, setTxBusyId] = useState<string | null>(null);
+
+  // Editable & filter states
+  const [settingsDraft, setSettingsDraft] = useState<SiteSettings | null>(null);
+  const [txFilter, setTxFilter] = useState<'all' | 'pending' | 'completed' | 'rejected'>('all');
+  const [txSearch, setTxSearch] = useState('');
+  const [userSearch, setUserSearch] = useState('');
+  const [balanceInputs, setBalanceInputs] = useState<Record<string, string>>({});
+  const [affiliateInputs, setAffiliateInputs] = useState<Record<string, string>>({});
+  const [selectedChatUserId, setSelectedChatUserId] = useState<string>('');
+  const [adminReplyText, setAdminReplyText] = useState('');
+
+  // New game form
+  const [newGameTitle, setNewGameTitle] = useState('');
+  const [newGameCategory, setNewGameCategory] = useState<CategoryId>('slots');
+  const [newGameProvider, setNewGameProvider] = useState<ProviderId>('JILI');
+  const [newGameImage, setNewGameImage] = useState(GAME_PRESET_IMAGES[0].url);
+  const [newGameRtp, setNewGameRtp] = useState(97.2);
+
+  // New sports match form
+  const [newMatchTournament, setNewMatchTournament] = useState('Bangladesh Premier League');
+  const [newMatchTeam1, setNewMatchTeam1] = useState('');
+  const [newMatchTeam2, setNewMatchTeam2] = useState('');
+  const [newMatchOdds1, setNewMatchOdds1] = useState(1.9);
+  const [newMatchOdds2, setNewMatchOdds2] = useState(1.9);
+
+  // New banner, promo & mission forms
+  const [newBannerTitle, setNewBannerTitle] = useState('');
+  const [newBannerStat, setNewBannerStat] = useState('100%');
+  const [newBannerImage, setNewBannerImage] = useState(BANNER_PRESET_IMAGES[0].url);
+  const [editingBanner, setEditingBanner] = useState<BannerSlide | null>(null);
+  const [newPromoTitle, setNewPromoTitle] = useState('');
+  const [newPromoCode, setNewPromoCode] = useState('VIP50');
+  const [newPromoPercent, setNewPromoPercent] = useState(50);
+  const [newMissionTitle, setNewMissionTitle] = useState('');
+  const [newMissionTarget, setNewMissionTarget] = useState(5000);
+  const [newMissionReward, setNewMissionReward] = useState(188);
+
+  const notify = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(''), 2800);
+  };
+
+  const fetchOverview = useCallback(
+    async (syncDraft = false) => {
+      try {
+        const res = await fetch('/api/admin/overview');
+        const json = (await res.json()) as AdminOverview;
+        setData(json);
+        if (syncDraft || !settingsDraft) {
+          setSettingsDraft(json.settings);
+        }
+        if (!selectedChatUserId && json.users.length > 0) {
+          const firstNonAdmin = json.users.find((u) => u.role !== 'admin') || json.users[0];
+          setSelectedChatUserId(firstNonAdmin.id);
+        }
+      } catch (err) {
+        console.error('Admin overview failed:', err);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [selectedChatUserId, settingsDraft]
+  );
+
+  useEffect(() => {
+    void fetchOverview(true);
+  }, []);
+
+  useEffect(() => {
+    if (!liveSync) return;
+    const timer = setInterval(() => {
+      void fetchOverview(false);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [liveSync, fetchOverview]);
+
+  const handleUploadImageFile = (
+    file: File | undefined,
+    onLoaded: (dataUrl: string) => void
+  ) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      notify('Please select a valid image file (PNG/JPG/WEBP/SVG)');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      notify('Image must be smaller than 2 MB');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        onLoaded(reader.result);
+        notify('Image loaded — click Save to apply live!');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveSettings = async () => {
+    if (!settingsDraft) return;
+    sound.playClick();
+    const res = await fetch('/api/admin/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(settingsDraft),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      notify(err.error || 'Failed to save settings');
+      return;
+    }
+    notify('All Site, Logo, Banner & Rule Settings Applied Live!');
+    await fetchOverview(true);
+    onSyncFrontend();
+  };
+
+  const handleToggleSettingBool = async (key: keyof SiteSettings, val: boolean) => {
+    if (!settingsDraft) return;
+    const next = { ...settingsDraft, [key]: val };
+    setSettingsDraft(next);
+    await fetch('/api/admin/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ [key]: val }),
+    });
+    sound.playClick();
+    notify('Live Rule Updated!');
+    await fetchOverview(true);
+    onSyncFrontend();
+  };
+
+  const handleRunDailyWheelDraw = async () => {
+    sound.playClick();
+    try {
+      const res = await fetch('/api/admin/daily-wheel/draw', {
+        method: 'POST',
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        notify(json.error || 'Draw failed');
+        return;
+      }
+      sound.playWin();
+      const count = json.dailyWheel?.winners?.length || 0;
+      notify(`Daily Wheel Draw Complete! ${count} Winners Credited!`);
+      await fetchOverview(false);
+      onSyncFrontend();
+    } catch {
+      notify('Network error during draw');
+    }
+  };
+
+  const handleTxAction = async (txId: string, action: 'approve' | 'reject') => {
+    if (txBusyId) return;
+    sound.playClick();
+    setTxBusyId(txId);
+    try {
+      const res = await fetch(`/api/admin/transactions/${txId}/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        notify(json.error || 'Transaction action failed');
+        return;
+      }
+      sound.playWin();
+      notify(
+        action === 'approve'
+          ? 'Transaction approved & balance updated!'
+          : json.transaction?.type === 'withdraw'
+          ? 'Withdrawal rejected & balance refunded!'
+          : 'Deposit rejected!'
+      );
+      await fetchOverview(false);
+      onSyncFrontend();
+    } catch {
+      notify('Network error processing transaction');
+    } finally {
+      setTxBusyId(null);
+    }
+  };
+
+  const handleUpdateGateway = async (gw: PaymentGateway, patch: Partial<PaymentGateway>) => {
+    sound.playClick();
+    try {
+      const res = await fetch(`/api/admin/gateways/${gw.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        notify(json.error || `Failed to update ${gw.name}`);
+        return;
+      }
+      notify(`${gw.name} gateway updated!`);
+      await fetchOverview(false);
+      onSyncFrontend();
+    } catch {
+      notify(`Network error updating ${gw.name}`);
+    }
+  };
+
+  const handleAdjustUser = async (
+    userId: string,
+    payload: {
+      balanceDelta?: number;
+      affiliateDelta?: number;
+      vipLevel?: number;
+      status?: 'active' | 'banned';
+      role?: 'user' | 'admin';
+    }
+  ) => {
+    sound.playClick();
+    try {
+      const res = await fetch(`/api/admin/users/${userId}/adjust`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        notify(json.error || 'Failed to update member');
+        return;
+      }
+      notify('Member account updated!');
+      await fetchOverview(false);
+      onSyncFrontend();
+    } catch {
+      notify('Network error updating member');
+    }
+  };
+
+  const handleUpdateGame = async (gameId: string, patch: Partial<GameItem>) => {
+    sound.playClick();
+    try {
+      const res = await fetch(`/api/admin/games/${gameId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        notify(json.error || 'Failed to update game');
+        return;
+      }
+      notify('Game updated live!');
+      await fetchOverview(false);
+      onSyncFrontend();
+    } catch {
+      notify('Network error updating game');
+    }
+  };
+
+  const handleAddGame = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newGameTitle.trim()) return;
+    sound.playClick();
+    await fetch('/api/admin/games', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: newGameTitle.trim(),
+        titleBn: newGameTitle.trim(),
+        category: newGameCategory,
+        provider: newGameProvider,
+        providerShort: newGameProvider.slice(0, 2).toUpperCase(),
+        image: newGameImage,
+        rtp: newGameRtp,
+      }),
+    });
+    setNewGameTitle('');
+    notify('New game published to catalog!');
+    await fetchOverview(false);
+    onSyncFrontend();
+  };
+
+  const handleDeleteGame = async (id: string) => {
+    sound.playClick();
+    await fetch(`/api/admin/games/${id}`, { method: 'DELETE' });
+    notify('Game removed');
+    await fetchOverview(false);
+    onSyncFrontend();
+  };
+
+  const handleAddSportsMatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newMatchTeam1.trim() || !newMatchTeam2.trim()) return;
+    sound.playClick();
+    await fetch('/api/admin/sports', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sport: 'cricket',
+        tournament: newMatchTournament,
+        tournamentBn: newMatchTournament,
+        team1: newMatchTeam1.trim(),
+        team2: newMatchTeam2.trim(),
+        odds1: newMatchOdds1,
+        odds2: newMatchOdds2,
+        status: 'LIVE',
+      }),
+    });
+    setNewMatchTeam1('');
+    setNewMatchTeam2('');
+    notify('Live match created!');
+    await fetchOverview(false);
+    onSyncFrontend();
+  };
+
+  const handleSettleMatch = async (matchId: string, winner: string) => {
+    sound.playWin();
+    const res = await fetch(`/api/admin/sports/${matchId}/settle`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ winner }),
+    });
+    const json = await res.json();
+    notify(`Match settled (${winner}) · ${json.settledCount || 0} slips settled!`);
+    await fetchOverview(false);
+    onSyncFrontend();
+  };
+
+  const handleAddBanner = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newBannerTitle.trim()) return;
+    await fetch('/api/admin/banners', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: newBannerTitle.trim(),
+        titleBn: newBannerTitle.trim(),
+        highlightStat: newBannerStat || '100%',
+        image: newBannerImage,
+      }),
+    });
+    setNewBannerTitle('');
+    notify('Carousel banner published!');
+    await fetchOverview(false);
+    onSyncFrontend();
+  };
+
+  const handleToggleBanner = async (b: BannerSlide) => {
+    await fetch(`/api/admin/banners/${b.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active: !b.active }),
+    });
+    await fetchOverview(false);
+    onSyncFrontend();
+  };
+
+  const handleSaveBannerEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingBanner) return;
+    sound.playClick();
+    const res = await fetch(`/api/admin/banners/${editingBanner.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(editingBanner),
+    });
+    if (!res.ok) {
+      notify('Failed to update banner');
+      return;
+    }
+    setEditingBanner(null);
+    notify('Banner updated live!');
+    await fetchOverview(false);
+    onSyncFrontend();
+  };
+
+  const handleDeleteBanner = async (id: string) => {
+    await fetch(`/api/admin/banners/${id}`, { method: 'DELETE' });
+    if (editingBanner?.id === id) setEditingBanner(null);
+    notify('Banner deleted');
+    await fetchOverview(false);
+    onSyncFrontend();
+  };
+
+  const handleAddPromo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newPromoTitle.trim()) return;
+    await fetch('/api/admin/promotions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: newPromoTitle.trim(),
+        titleBn: newPromoTitle.trim(),
+        code: newPromoCode.trim().toUpperCase() || 'CK44',
+        bonusPercent: newPromoPercent,
+      }),
+    });
+    setNewPromoTitle('');
+    notify('Promotion added!');
+    await fetchOverview(false);
+    onSyncFrontend();
+  };
+
+  const handleTogglePromo = async (p: Promotion) => {
+    await fetch(`/api/admin/promotions/${p.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active: !p.active }),
+    });
+    await fetchOverview(false);
+    onSyncFrontend();
+  };
+
+  const handleAddMission = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newMissionTitle.trim()) return;
+    await fetch('/api/admin/missions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: newMissionTitle.trim(),
+        titleBn: newMissionTitle.trim(),
+        targetType: 'turnover',
+        targetValue: newMissionTarget,
+        rewardAmount: newMissionReward,
+      }),
+    });
+    setNewMissionTitle('');
+    notify('Daily Mission published!');
+    await fetchOverview(false);
+    onSyncFrontend();
+  };
+
+  const handleToggleMission = async (m: MissionItem) => {
+    await fetch(`/api/admin/missions/${m.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active: !m.active }),
+    });
+    await fetchOverview(false);
+    onSyncFrontend();
+  };
+
+  const handleDeleteMission = async (id: string) => {
+    await fetch(`/api/admin/missions/${id}`, { method: 'DELETE' });
+    notify('Mission removed');
+    await fetchOverview(false);
+    onSyncFrontend();
+  };
+
+  const handleSendAdminReply = async (customText?: string) => {
+    const txt = (customText ?? adminReplyText).trim();
+    if (!selectedChatUserId || !txt) return;
+    sound.playClick();
+    await fetch('/api/admin/support/reply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: selectedChatUserId, text: txt }),
+    });
+    if (!customText) setAdminReplyText('');
+    notify('Reply sent to user!');
+    await fetchOverview(false);
+  };
+
+  const navGroups: Array<{
+    group: string;
+    items: Array<{ id: AdminTab; label: string; icon: React.ReactNode; badge?: number; badgeTone?: string }>;
+  }> = [
+    {
+      group: isBangla ? 'ড্যাশবোর্ড' : 'Dashboard',
+      items: [
+        { id: 'overview', label: isBangla ? 'ওভারভিউ ও রিস্ক' : 'Overview & Risk', icon: <LayoutDashboard className="w-4 h-4 shrink-0" /> },
+      ],
+    },
+    {
+      group: isBangla ? 'ফাইন্যান্স ও প্লেয়ার' : 'Finance & Players',
+      items: [
+        {
+          id: 'payments',
+          label: isBangla ? 'পেমেন্ট ও গেটওয়ে' : 'Payments & Gateways',
+          icon: <CreditCard className="w-4 h-4 shrink-0" />,
+          badge: data?.stats.pendingCount || undefined,
+          badgeTone: 'bg-rose-600 text-white',
+        },
+        {
+          id: 'users',
+          label: isBangla ? 'ইউজার ও অ্যাফিলিয়েট' : 'Users & Affiliate',
+          icon: <Users className="w-4 h-4 shrink-0" />,
+          badge: data?.users.filter((u) => u.status === 'banned').length || undefined,
+          badgeTone: 'bg-amber-500 text-slate-950',
+        },
+      ],
+    },
+    {
+      group: isBangla ? 'গেম ও এপিআই' : 'Games & API',
+      items: [
+        { id: 'games', label: isBangla ? 'গেম ও স্পোর্টস' : 'Games & Sports', icon: <Gamepad2 className="w-4 h-4 shrink-0" /> },
+        { id: 'nexus', label: 'GameCloud API', icon: <Plug className="w-4 h-4 shrink-0" /> },
+      ],
+    },
+    {
+      group: isBangla ? 'মার্কেটিং ও সাপোর্ট' : 'Content & Support',
+      items: [
+        {
+          id: 'announcements',
+          label: isBangla ? 'নোটিশ / ঘোষণা' : 'Notices / Popups',
+          icon: <Bell className="w-4 h-4 shrink-0" />,
+          badge: data?.announcements?.filter((a) => a.active).length || undefined,
+          badgeTone: 'bg-cyan-500 text-slate-950',
+        },
+        { id: 'marketing', label: isBangla ? 'ব্যানার ও মিশন' : 'Banners & Missions', icon: <Image className="w-4 h-4 shrink-0" /> },
+        {
+          id: 'support',
+          label: isBangla ? 'সাপোর্ট ইনবক্স' : 'Support Inbox',
+          icon: <MessageSquare className="w-4 h-4 shrink-0" />,
+        },
+      ],
+    },
+    {
+      group: isBangla ? 'সিস্টেম' : 'System',
+      items: [
+        { id: 'settings', label: isBangla ? 'সাইট ও A-Z সেটিংস' : 'Site & A-Z Settings', icon: <Settings className="w-4 h-4 shrink-0" /> },
+      ],
+    },
+  ];
+  const activeTabLabel =
+    navGroups.flatMap((g) => g.items).find((i) => i.id === tab)?.label || 'Overview';
+
+  const filteredTx = (data?.transactions || []).filter((tx) => {
+    if (txFilter !== 'all' && tx.status !== txFilter) return false;
+    if (txSearch.trim()) {
+      const q = txSearch.toLowerCase();
+      return (
+        tx.username.toLowerCase().includes(q) ||
+        tx.trxId.toLowerCase().includes(q) ||
+        tx.accountNumber.toLowerCase().includes(q) ||
+        tx.method.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  const filteredUsers = (data?.users || []).filter((u) => {
+    if (!userSearch.trim()) return true;
+    const q = userSearch.toLowerCase();
+    return (
+      u.username.toLowerCase().includes(q) ||
+      u.phone.toLowerCase().includes(q) ||
+      u.referralCode.toLowerCase().includes(q)
+    );
+  });
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-3 bg-black/88 backdrop-blur-md">
+      <div className="relative w-full max-w-[1440px] h-full sm:h-[94vh] bg-[#001b22] sm:border-2 border-[#0e6b73] sm:rounded-3xl overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.85)] flex flex-col">
+        {/* Top Admin Header */}
+        <div className="px-3 sm:px-5 py-2.5 sm:py-3 bg-gradient-to-r from-[#00352f] via-[#013941] to-[#002830] border-b border-[#0b5d66] flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen((v) => !v)}
+              className="lg:hidden p-2 rounded-xl bg-[#05444d] hover:bg-[#095964] text-[#ffe600] shrink-0"
+              aria-label="Toggle admin menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-rose-500/30 to-amber-500/20 border border-rose-400/50 flex items-center justify-center text-rose-300 shrink-0 shadow">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-black text-white font-display truncate">
+                {settingsDraft?.brandLeft || 'CK44'} | {settingsDraft?.brandRight || 'PRO'} — Master Back-Office
+              </h2>
+              <p className="text-[10px] sm:text-[11px] text-[#23ffc8] truncate">
+                {activeTabLabel} ·{' '}
+                {isBangla
+                  ? 'পেমেন্ট, রিস্ক মনিটর, গেম, জ্যাকপট ও GameCloud API'
+                  : 'Payments, Risk Monitor, Games, Jackpot & GameCloud API'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {toast && (
+              <span className="hidden xl:inline-block px-3 py-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold">
+                {toast}
+              </span>
+            )}
+            <button
+              onClick={() => setLiveSync((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-lg text-[10px] sm:text-xs font-bold flex items-center gap-1 border transition-colors ${
+                liveSync
+                  ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                  : 'bg-[#05444d] border-[#0b5d66] text-slate-300'
+              }`}
+              title="Toggle 5-second live polling"
+            >
+              <Activity className={`w-3.5 h-3.5 ${liveSync ? 'animate-pulse' : ''}`} />
+              <span className="hidden sm:inline">{liveSync ? 'Live Sync' : 'Paused'}</span>
+            </button>
+            <button
+              onClick={() => void fetchOverview(false)}
+              className="p-2 rounded-lg bg-[#05444d] hover:bg-[#095964] text-[#23ffc8]"
+              title="Refresh Data"
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
+            <button
+              onClick={onClose}
+              className="p-2 rounded-lg bg-[#05444d] hover:bg-rose-600 text-white transition-colors"
+              aria-label="Close Admin Panel"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile/Tablet Toast */}
+        {toast && (
+          <div className="xl:hidden px-3 py-1.5 bg-emerald-950/90 border-b border-emerald-500 text-emerald-200 text-[11px] font-bold text-center shrink-0">
+            {toast}
+          </div>
+        )}
+
+        {/* Body Layout: Fixed Left Vertical Sidebar + Independently Scrollable Main Content */}
+        <div className="relative flex flex-1 min-h-0 overflow-hidden">
+          {/* Mobile Backdrop for Drawer */}
+          {mobileNavOpen && (
+            <div
+              className="lg:hidden fixed inset-0 bg-black/65 z-20"
+              onClick={() => setMobileNavOpen(false)}
+            />
+          )}
+
+          {/* Left Vertical Navigation Sidebar (NO horizontal clipping!) */}
+          <aside
+            className={`${
+              mobileNavOpen ? 'translate-x-0' : '-translate-x-full'
+            } lg:translate-x-0 fixed lg:static inset-y-0 left-0 z-30 w-60 xl:w-64 shrink-0 bg-[#00242c] border-r border-[#0b5d66] flex flex-col transition-transform duration-200 ease-out pt-14 lg:pt-0`}
+          >
+            <div className="flex-1 overflow-y-auto p-3 space-y-4">
+              {navGroups.map((group) => (
+                <div key={group.group} className="space-y-1">
+                  <div className="px-2.5 text-[10px] font-black uppercase tracking-widest text-[#23ffc8]/70">
+                    {group.group}
+                  </div>
+                  {group.items.map((item) => {
+                    const isActive = tab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          sound.playClick();
+                          setTab(item.id);
+                          setMobileNavOpen(false);
+                        }}
+                        className={`w-full px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between gap-2 transition-all ${
+                          isActive
+                            ? 'bg-gradient-to-r from-[#ffe600] to-[#ffbe00] text-[#3b1500] shadow-[0_3px_0_#9a4e00,0_6px_14px_rgba(255,200,0,0.25)]'
+                            : 'text-[#d9fff6] hover:bg-[#04414a] hover:text-white'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          {item.icon}
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {item.badge !== undefined && item.badge > 0 && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-black shrink-0 ${
+                              isActive
+                                ? 'bg-[#3b1500] text-[#ffe600]'
+                                : item.badgeTone || 'bg-rose-600 text-white'
+                            }`}
+                          >
+                            {item.badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+
+            {/* Sidebar Mini Live Status Card */}
+            {data && (
+              <div className="p-3 border-t border-[#0b5d66] bg-[#001b22] space-y-2 shrink-0 text-[11px]">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-400">Jackpot Pool</span>
+                  <span className="font-mono font-black text-[#ffe600]">
+                    ৳{Math.floor((settingsDraft?.jackpotPool || 0) / 1000000)}M+
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-400">Pending Queue</span>
+                  <span
+                    className={`font-mono font-black ${
+                      data.stats.pendingCount > 0 ? 'text-rose-400' : 'text-emerald-400'
+                    }`}
+                  >
+                    {data.stats.pendingCount}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-400">Active Games</span>
+                  <span className="font-mono font-bold text-[#23ffc8]">
+                    {data.stats.activeGames}
+                  </span>
+                </div>
+              </div>
+            )}
+          </aside>
+
+          {/* Main Independently Scrollable Content Area */}
+          <div className="flex-1 min-w-0 overflow-y-auto p-3 sm:p-5 lg:p-6 space-y-5">
+            {loading || !data || !settingsDraft ? (
+              <div className="h-full flex items-center justify-center text-sm text-[#23ffc8]">
+                Loading live database...
+              </div>
+            ) : (
+              <>
+                {/* 1. OVERVIEW */}
+              {tab === 'overview' && (
+                <div className="space-y-5">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
+                    <div className="p-3.5 rounded-2xl bg-[#013941] border border-[#0b5d66]">
+                      <span className="text-[11px] text-slate-300 block">Total Users</span>
+                      <span className="text-xl sm:text-2xl font-black font-mono text-white">
+                        {data.stats.totalUsers}
+                      </span>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-[#013941] border border-[#0b5d66]">
+                      <span className="text-[11px] text-slate-300 block">Total Deposits</span>
+                      <span className="text-lg sm:text-xl font-black font-mono text-emerald-400">
+                        ৳{data.stats.completedDeposits.toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-[#013941] border border-[#0b5d66]">
+                      <span className="text-[11px] text-slate-300 block">Withdrawals</span>
+                      <span className="text-lg sm:text-xl font-black font-mono text-amber-400">
+                        ৳{data.stats.completedWithdraws.toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-[#013941] border border-[#0b5d66]">
+                      <span className="text-[11px] text-slate-300 block">Net Cashflow</span>
+                      <span className="text-lg sm:text-xl font-black font-mono text-[#23ffc8]">
+                        ৳{data.stats.netRevenue.toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-[#013941] border border-[#0b5d66]">
+                      <span className="text-[11px] text-slate-300 block">Pending Queue</span>
+                      <span className="text-xl sm:text-2xl font-black font-mono text-rose-400">
+                        {data.stats.pendingCount}
+                      </span>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-[#013941] border border-[#0b5d66]">
+                      <span className="text-[11px] text-slate-300 block">Total Turnover</span>
+                      <span className="text-lg sm:text-xl font-black font-mono text-[#ffe600]">
+                        ৳{data.stats.totalTurnover.toLocaleString()}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Quick Automation & Mobile Switches */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-[#002a33] border border-[#0b5d66] space-y-3">
+                    <h3 className="text-xs sm:text-sm font-bold text-[#ffe600] uppercase tracking-wider">
+                      Quick Master Automation & Frontend Controls
+                    </h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                      <button
+                        onClick={() =>
+                          handleToggleSettingBool(
+                            'autoDepositApproval',
+                            !settingsDraft.autoDepositApproval
+                          )
+                        }
+                        className={`p-3.5 rounded-xl border text-left transition-all ${
+                          settingsDraft.autoDepositApproval
+                            ? 'bg-emerald-950/50 border-emerald-500 text-emerald-300'
+                            : 'bg-[#013941] border-[#0b5d66] text-slate-300'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">Auto Deposit Approval</div>
+                        <div className="text-sm font-black font-mono mt-1">
+                          {settingsDraft.autoDepositApproval ? 'ON (Instant Credit)' : 'OFF (Manual)'}
+                        </div>
+                      </button>
+
+                      <button
+                        onClick={() =>
+                          handleToggleSettingBool(
+                            'autoWithdrawApproval',
+                            !settingsDraft.autoWithdrawApproval
+                          )
+                        }
+                        className={`p-3.5 rounded-xl border text-left transition-all ${
+                          settingsDraft.autoWithdrawApproval
+                            ? 'bg-emerald-950/50 border-emerald-500 text-emerald-300'
+                            : 'bg-[#013941] border-[#0b5d66] text-slate-300'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">Auto Withdraw Approval</div>
+                        <div className="text-sm font-black font-mono mt-1">
+                          {settingsDraft.autoWithdrawApproval ? 'ON (Instant Payout)' : 'OFF (Admin Queue)'}
+                        </div>
+                      </button>
+
+                      <button
+                        onClick={() =>
+                          handleToggleSettingBool(
+                            'showMobileBottomNav',
+                            !settingsDraft.showMobileBottomNav
+                          )
+                        }
+                        className={`p-3.5 rounded-xl border text-left transition-all ${
+                          settingsDraft.showMobileBottomNav
+                            ? 'bg-cyan-950/50 border-cyan-500 text-cyan-200'
+                            : 'bg-[#013941] border-[#0b5d66] text-slate-400'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">Mobile Bottom Nav Bar</div>
+                        <div className="text-sm font-black font-mono mt-1">
+                          {settingsDraft.showMobileBottomNav ? 'VISIBLE ON MOBILE' : 'HIDDEN'}
+                        </div>
+                      </button>
+
+                      <button
+                        onClick={() =>
+                          handleToggleSettingBool('maintenanceMode', !settingsDraft.maintenanceMode)
+                        }
+                        className={`p-3.5 rounded-xl border text-left transition-all ${
+                          settingsDraft.maintenanceMode
+                            ? 'bg-rose-950/60 border-rose-500 text-rose-300'
+                            : 'bg-[#013941] border-[#0b5d66] text-slate-300'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">Site Maintenance Mode</div>
+                        <div className="text-sm font-black font-mono mt-1">
+                          {settingsDraft.maintenanceMode ? 'ACTIVE (Locked)' : 'LIVE (Open)'}
+                        </div>
+                      </button>
+
+                      <button
+                        onClick={async () => {
+                          const nextMode =
+                            settingsDraft.paymentGatewayMode === 'manual' ? 'api' : 'manual';
+                          setSettingsDraft({ ...settingsDraft, paymentGatewayMode: nextMode });
+                          await fetch('/api/admin/settings', {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ paymentGatewayMode: nextMode }),
+                          });
+                          sound.playClick();
+                          notify(`Global Payment Mode set to ${nextMode.toUpperCase()}!`);
+                          await fetchOverview(true);
+                          onSyncFrontend();
+                        }}
+                        className={`p-3.5 rounded-xl border text-left transition-all ${
+                          settingsDraft.paymentGatewayMode === 'manual'
+                            ? 'bg-amber-950/50 border-amber-500 text-amber-200'
+                            : 'bg-emerald-950/50 border-emerald-500 text-emerald-300'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">Global Gateway Mode</div>
+                        <div className="text-sm font-black font-mono mt-1">
+                          {settingsDraft.paymentGatewayMode === 'manual'
+                            ? 'MANUAL (Custom Number)'
+                            : 'AUTO API GATEWAY'}
+                        </div>
+                      </button>
+
+                      <button
+                        onClick={() =>
+                          handleToggleSettingBool(
+                            'showAnnouncementOnVisit',
+                            settingsDraft.showAnnouncementOnVisit === false
+                          )
+                        }
+                        className={`p-3.5 rounded-xl border text-left transition-all ${
+                          settingsDraft.showAnnouncementOnVisit !== false
+                            ? 'bg-amber-950/40 border-[#ffe600]/60 text-[#ffe600]'
+                            : 'bg-[#013941] border-[#0b5d66] text-slate-400'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">First-Visit Notice Popup</div>
+                        <div className="text-sm font-black font-mono mt-1">
+                          {settingsDraft.showAnnouncementOnVisit !== false
+                            ? 'ON (Auto Show)'
+                            : 'OFF (Hidden)'}
+                        </div>
+                      </button>
+
+                      <button
+                        onClick={() =>
+                          handleToggleSettingBool(
+                            'showJackpotTicker',
+                            settingsDraft.showJackpotTicker === false
+                          )
+                        }
+                        className={`p-3.5 rounded-xl border text-left transition-all ${
+                          settingsDraft.showJackpotTicker !== false
+                            ? 'bg-amber-950/50 border-[#ffe600] text-[#ffe600]'
+                            : 'bg-[#013941] border-[#0b5d66] text-slate-400'
+                        }`}
+                      >
+                        <div className="text-xs font-bold flex items-center gap-1.5">
+                          <Crown className="w-3.5 h-3.5" />
+                          Jackpot Banner & Ticker
+                        </div>
+                        <div className="text-sm font-black font-mono mt-1">
+                          {settingsDraft.showJackpotTicker !== false
+                            ? 'VISIBLE ON HOME'
+                            : 'HIDDEN'}
+                        </div>
+                      </button>
+
+                      <button
+                        onClick={() =>
+                          handleToggleSettingBool(
+                            'spinEnabled',
+                            settingsDraft.spinEnabled === false
+                          )
+                        }
+                        className={`p-3.5 rounded-xl border text-left transition-all ${
+                          settingsDraft.spinEnabled !== false
+                            ? 'bg-emerald-950/50 border-emerald-400 text-emerald-300'
+                            : 'bg-rose-950/50 border-rose-500 text-rose-300'
+                        }`}
+                      >
+                        <div className="text-xs font-bold flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5" />
+                          Daily Spin Wheel
+                        </div>
+                        <div className="text-sm font-black font-mono mt-1">
+                          {settingsDraft.spinEnabled !== false
+                            ? settingsDraft.spinFreeForAll !== false
+                              ? 'ON (FREE DAILY)'
+                              : 'ON (DEPOSIT REQ)'
+                            : 'PAUSED (OFF)'}
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Real Casino Risk Monitor + Live Bets Activity Feed */}
+                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+                    {/* Live Bets Feed */}
+                    <div className="xl:col-span-7 p-4 sm:p-5 rounded-2xl bg-[#002a33] border border-[#0b5d66] space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-xs sm:text-sm font-bold text-[#23ffc8] flex items-center gap-2 uppercase tracking-wider">
+                          <Flame className="w-4 h-4 text-[#ff9100]" />
+                          Live Bets & Payout Feed ({data.bets.length})
+                        </h3>
+                        <span className="text-[10px] font-mono text-slate-400">
+                          Latest 10 rounds
+                        </span>
+                      </div>
+                      <div className="overflow-x-auto max-h-64 overflow-y-auto rounded-xl border border-[#0b5d66]">
+                        <table className="w-full text-[11px] text-left">
+                          <thead className="bg-[#013941] text-[#23ffc8] uppercase sticky top-0">
+                            <tr>
+                              <th className="px-3 py-2">Player</th>
+                              <th className="px-3 py-2">Game</th>
+                              <th className="px-3 py-2">Bet</th>
+                              <th className="px-3 py-2">Payout</th>
+                              <th className="px-3 py-2">Mult</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#07444d] bg-[#001d24]">
+                            {data.bets.slice(0, 10).map((b) => (
+                              <tr key={b.id}>
+                                <td className="px-3 py-2 font-bold text-white">{b.username}</td>
+                                <td className="px-3 py-2 text-slate-300 truncate max-w-[140px]">
+                                  {b.gameTitle}
+                                </td>
+                                <td className="px-3 py-2 font-mono text-amber-300">
+                                  ৳{b.betAmount.toLocaleString()}
+                                </td>
+                                <td
+                                  className={`px-3 py-2 font-mono font-bold ${
+                                    b.payout > 0 ? 'text-emerald-400' : 'text-slate-400'
+                                  }`}
+                                >
+                                  ৳{b.payout.toLocaleString()}
+                                </td>
+                                <td className="px-3 py-2 font-mono text-[#ffe600]">
+                                  {b.multiplier > 0 ? `${b.multiplier}x` : '—'}
+                                </td>
+                              </tr>
+                            ))}
+                            {data.bets.length === 0 && (
+                              <tr>
+                                <td colSpan={5} className="px-3 py-6 text-center text-slate-400">
+                                  No bets recorded yet
+                                </td>
+                              </tr>
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* Risk & High-Balance Players + Action Center */}
+                    <div className="xl:col-span-5 p-4 sm:p-5 rounded-2xl bg-[#002a33] border border-[#0b5d66] space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-xs sm:text-sm font-bold text-[#ffe600] flex items-center gap-2 uppercase tracking-wider">
+                          <AlertTriangle className="w-4 h-4 text-rose-400" />
+                          Risk & Top Balance Players
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => setTab('users')}
+                          className="text-[10px] font-bold text-[#23ffc8] hover:underline"
+                        >
+                          Manage All →
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => setTab('payments')}
+                          className="p-2.5 rounded-xl bg-[#013941] hover:bg-[#054d58] border border-rose-500/40 text-left transition"
+                        >
+                          <div className="text-slate-300">Pending Txns</div>
+                          <div className="text-lg font-black font-mono text-rose-400">
+                            {data.stats.pendingCount}
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTab('users')}
+                          className="p-2.5 rounded-xl bg-[#013941] hover:bg-[#054d58] border border-amber-500/40 text-left transition"
+                        >
+                          <div className="text-slate-300">Banned Users</div>
+                          <div className="text-lg font-black font-mono text-amber-300">
+                            {data.users.filter((u) => u.status === 'banned').length}
+                          </div>
+                        </button>
+                      </div>
+
+                      <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                        {[...data.users]
+                          .sort((a, b) => b.balance - a.balance)
+                          .slice(0, 5)
+                          .map((u) => (
+                            <div
+                              key={u.id}
+                              className="p-2.5 rounded-xl bg-[#013941] border border-[#0b5d66] flex items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-bold text-white flex items-center gap-1.5 truncate">
+                                  <TrendingUp className="w-3.5 h-3.5 text-[#23ffc8] shrink-0" />
+                                  <span className="truncate">{u.username}</span>
+                                  {u.status === 'banned' && (
+                                    <span className="px-1.5 py-0.2 rounded bg-rose-600/30 text-rose-300 text-[9px] font-black">
+                                      BANNED
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] text-slate-400 font-mono">
+                                  VIP {u.vipLevel} · TO: ৳{Math.floor(u.turnover).toLocaleString()}
+                                </div>
+                              </div>
+                              <span className="font-mono font-black text-[#ffe600] shrink-0">
+                                ৳{u.balance.toLocaleString()}
+                              </span>
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Daily Wheel 3-Winner Draw Control */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-[#002a33] border border-[#0b5d66] space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-[#ffe600] flex items-center gap-2">
+                          <Trophy className="w-4 h-4" />
+                          <span>Daily Wheel 3-Winner Championship Draw</span>
+                        </h3>
+                        <p className="text-[11px] text-slate-300">
+                          Selects 3 winners from active depositors/players & credits instant cash prizes.
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => void handleRunDailyWheelDraw()}
+                        className="ck-gold-btn px-4 py-2 text-xs shrink-0"
+                      >
+                        Run Today&apos;s 3-Winner Draw
+                      </button>
+                    </div>
+                    {data.dailyWheel?.winners && data.dailyWheel.winners.length > 0 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        {data.dailyWheel.winners.map((w, idx) => (
+                          <div
+                            key={`${w.id}-${idx}`}
+                            className="p-2.5 rounded-xl bg-[#013941] border border-[#0b5d66] flex items-center justify-between text-xs"
+                          >
+                            <span className="font-bold text-white">
+                              #{idx + 1} {w.username}
+                            </span>
+                            <span className="font-mono font-black text-[#ffe600]">
+                              +৳{w.prizeAmount.toLocaleString()}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Live Bet Feed */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-[#002a33] border border-[#0b5d66]">
+                    <h3 className="text-sm font-bold text-[#23ffc8] mb-3">
+                      Recent Player Bets ({data.bets.length})
+                    </h3>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs min-w-[460px]">
+                        <thead className="text-slate-400 border-b border-[#075a51]">
+                          <tr>
+                            <th className="py-2 pr-3">Player</th>
+                            <th className="py-2 pr-3">Game / Match</th>
+                            <th className="py-2 pr-3">Bet</th>
+                            <th className="py-2 pr-3">Payout</th>
+                            <th className="py-2">Time</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#075a51]/50">
+                          {data.bets.slice(0, 10).map((b) => (
+                            <tr key={b.id}>
+                              <td className="py-2 pr-3 font-bold text-white">{b.username}</td>
+                              <td className="py-2 pr-3 text-slate-300">{b.gameTitle}</td>
+                              <td className="py-2 pr-3 font-mono text-amber-300">৳{b.betAmount}</td>
+                              <td
+                                className={`py-2 pr-3 font-mono font-bold ${
+                                  b.payout > 0 ? 'text-emerald-400' : 'text-slate-500'
+                                }`}
+                              >
+                                ৳{b.payout}
+                              </td>
+                              <td className="py-2 text-slate-400 font-mono">
+                                {new Date(b.createdAt).toLocaleTimeString()}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 2. PAYMENTS & GATEWAYS AUTOMATION */}
+              {tab === 'payments' && (
+                <div className="space-y-6">
+                  {/* Payment Gateways Config with Authentic Logos */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-[#002a33] border border-[#0b5d66] space-y-3">
+                    <h3 className="text-sm font-bold text-[#ffe600]">
+                      Official Payment Gateways (bKash, Nagad, Rocket, Upay, USDT)
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {data.gateways.map((gw) => (
+                        <div
+                          key={gw.id}
+                          className="p-3.5 rounded-xl bg-[#013941] border border-[#0b5d66] space-y-2.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <PaymentLogo id={gw.id} size="sm" />
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                onClick={() =>
+                                  handleUpdateGateway(gw, {
+                                    mode: gw.mode === 'manual' ? 'api' : 'manual',
+                                  })
+                                }
+                                className={`px-2 py-1 rounded text-[10px] font-bold ${
+                                  gw.mode === 'manual'
+                                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                                    : 'bg-cyan-500/20 text-[#23ffc8] border border-cyan-500/40'
+                                }`}
+                              >
+                                {gw.mode === 'manual' ? 'Mode: Manual' : 'Mode: API'}
+                              </button>
+                              <button
+                                onClick={() =>
+                                  handleUpdateGateway(gw, { hideApiNumber: !gw.hideApiNumber })
+                                }
+                                className={`px-2 py-1 rounded text-[10px] font-bold ${
+                                  gw.hideApiNumber
+                                    ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                                    : 'bg-slate-800 text-slate-300'
+                                }`}
+                              >
+                                {gw.hideApiNumber ? 'API No: Hidden' : 'API No: Live'}
+                              </button>
+                              <button
+                                onClick={() =>
+                                  handleUpdateGateway(gw, { autoApprove: !gw.autoApprove })
+                                }
+                                className={`px-2 py-1 rounded text-[10px] font-bold ${
+                                  gw.autoApprove
+                                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                    : 'bg-slate-800 text-slate-400'
+                                }`}
+                              >
+                                Auto: {gw.autoApprove ? 'ON' : 'OFF'}
+                              </button>
+                              <button
+                                onClick={() => handleUpdateGateway(gw, { active: !gw.active })}
+                                className={`px-2 py-1 rounded text-[10px] font-bold ${
+                                  gw.active
+                                    ? 'bg-[#ffe600] text-[#421700]'
+                                    : 'bg-rose-600 text-white'
+                                }`}
+                              >
+                                {gw.active ? 'Active' : 'Disabled'}
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                            <div className="space-y-1.5">
+                              <div>
+                                <span className="text-[10px] text-slate-400 block">
+                                  API Agent / Wallet No:
+                                </span>
+                                <input
+                                  type="text"
+                                  defaultValue={gw.number}
+                                  onBlur={(e) => {
+                                    if (e.target.value !== gw.number) {
+                                      void handleUpdateGateway(gw, { number: e.target.value });
+                                    }
+                                  }}
+                                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#001f26] border border-[#0b5d66] font-mono text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <span className="text-[10px] text-amber-300 block">
+                                  Custom Override Number (shown if API hidden / manual):
+                                </span>
+                                <input
+                                  type="text"
+                                  defaultValue={gw.customNumber || ''}
+                                  placeholder="01XXXXXXXXX"
+                                  onBlur={(e) => {
+                                    if (e.target.value !== (gw.customNumber || '')) {
+                                      void handleUpdateGateway(gw, { customNumber: e.target.value });
+                                    }
+                                  }}
+                                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#001f26] border border-amber-500/40 font-mono text-xs text-[#ffe600]"
+                                />
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-3 gap-1.5 self-start">
+                              <div>
+                                <span className="text-[10px] text-slate-400 block">Bonus%</span>
+                                <input
+                                  type="number"
+                                  step="0.5"
+                                  defaultValue={gw.bonusPercent}
+                                  onBlur={(e) =>
+                                    void handleUpdateGateway(gw, {
+                                      bonusPercent: parseFloat(e.target.value) || 0,
+                                    })
+                                  }
+                                  className="w-full px-2 py-1.5 rounded-lg bg-[#001f26] border border-[#0b5d66] font-mono text-xs text-[#ffe600]"
+                                />
+                              </div>
+                              <div>
+                                <span className="text-[10px] text-slate-400 block">MinDep</span>
+                                <input
+                                  type="number"
+                                  defaultValue={gw.minDeposit}
+                                  onBlur={(e) =>
+                                    void handleUpdateGateway(gw, {
+                                      minDeposit: parseInt(e.target.value) || 100,
+                                    })
+                                  }
+                                  className="w-full px-2 py-1.5 rounded-lg bg-[#001f26] border border-[#0b5d66] font-mono text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <span className="text-[10px] text-slate-400 block">MinWD</span>
+                                <input
+                                  type="number"
+                                  defaultValue={gw.minWithdraw}
+                                  onBlur={(e) =>
+                                    void handleUpdateGateway(gw, {
+                                      minWithdraw: parseInt(e.target.value) || 500,
+                                    })
+                                  }
+                                  className="w-full px-2 py-1.5 rounded-lg bg-[#001f26] border border-[#0b5d66] font-mono text-xs text-white"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Deposit & Withdrawal Transactions Queue with Search & Filters */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-[#002a33] border border-[#0b5d66] space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-[#23ffc8]">
+                        Deposits & Withdrawals Queue ({filteredTx.length})
+                      </h3>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="relative">
+                          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            placeholder="TrxID / Phone / User..."
+                            value={txSearch}
+                            onChange={(e) => setTxSearch(e.target.value)}
+                            className="pl-8 pr-3 py-1.5 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-white w-44"
+                          />
+                        </div>
+                        {(['all', 'pending', 'completed', 'rejected'] as const).map((f) => (
+                          <button
+                            key={f}
+                            onClick={() => setTxFilter(f)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase ${
+                              txFilter === f
+                                ? 'bg-[#ffe600] text-[#421700]'
+                                : 'bg-[#013941] text-slate-300'
+                            }`}
+                          >
+                            {f}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Responsive Card View on Mobile + Table on Desktop */}
+                    <div className="space-y-2 md:hidden">
+                      {filteredTx.map((tx) => (
+                        <div
+                          key={tx.id}
+                          className="p-3 rounded-xl bg-[#013941] border border-[#0b5d66] space-y-2 text-xs"
+                        >
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <PaymentLogo id={tx.method} size="sm" showLabel={false} />
+                              <div>
+                                <div className="font-bold text-white">{tx.username}</div>
+                                <div className="text-[10px] font-mono text-slate-300">
+                                  {tx.type.toUpperCase()} · {tx.trxId}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="text-right font-mono">
+                              <div className="font-bold text-[#ffe600]">৳{tx.amount.toLocaleString()}</div>
+                              <span
+                                className={`text-[10px] font-bold uppercase ${
+                                  tx.status === 'completed'
+                                    ? 'text-emerald-300'
+                                    : tx.status === 'pending'
+                                    ? 'text-amber-300'
+                                    : 'text-rose-300'
+                                }`}
+                              >
+                                {tx.status}
+                              </span>
+                            </div>
+                          </div>
+                          {tx.status === 'pending' && (
+                            <div className="flex items-center gap-2 pt-1">
+                              <button
+                                disabled={txBusyId === tx.id}
+                                onClick={() => handleTxAction(tx.id, 'approve')}
+                                className="flex-1 py-1.5 rounded-lg bg-emerald-600 disabled:opacity-50 text-white font-bold"
+                              >
+                                {txBusyId === tx.id ? '...' : 'Approve'}
+                              </button>
+                              <button
+                                disabled={txBusyId === tx.id}
+                                onClick={() => handleTxAction(tx.id, 'reject')}
+                                className="flex-1 py-1.5 rounded-lg bg-rose-600 disabled:opacity-50 text-white font-bold"
+                              >
+                                {txBusyId === tx.id ? '...' : 'Reject'}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="hidden md:block overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="text-slate-400 border-b border-[#075a51]">
+                          <tr>
+                            <th className="py-2 pr-3">User</th>
+                            <th className="py-2 pr-3">Type</th>
+                            <th className="py-2 pr-3">Gateway</th>
+                            <th className="py-2 pr-3">Amount</th>
+                            <th className="py-2 pr-3">TrxID / Wallet</th>
+                            <th className="py-2 pr-3">Status</th>
+                            <th className="py-2 text-right">Admin Action</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#075a51]/50">
+                          {filteredTx.map((tx) => (
+                            <tr key={tx.id}>
+                              <td className="py-2.5 pr-3 font-bold text-white">{tx.username}</td>
+                              <td className="py-2.5 pr-3 uppercase font-bold">
+                                <span
+                                  className={
+                                    tx.type === 'deposit' ? 'text-emerald-400' : 'text-amber-400'
+                                  }
+                                >
+                                  {tx.type}
+                                </span>
+                              </td>
+                              <td className="py-2.5 pr-3">
+                                <PaymentLogo id={tx.method} size="sm" />
+                              </td>
+                              <td className="py-2.5 pr-3 font-mono font-bold text-[#ffe600]">
+                                ৳{tx.amount.toLocaleString()}
+                                {tx.bonusAmount > 0 && (
+                                  <span className="text-[10px] text-emerald-400 ml-1">
+                                    (+{tx.bonusAmount})
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 pr-3 font-mono text-slate-300">
+                                {tx.trxId} · {tx.accountNumber}
+                              </td>
+                              <td className="py-2.5 pr-3">
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                    tx.status === 'completed'
+                                      ? 'bg-emerald-500/20 text-emerald-300'
+                                      : tx.status === 'pending'
+                                      ? 'bg-amber-500/20 text-amber-300'
+                                      : 'bg-rose-500/20 text-rose-300'
+                                  }`}
+                                >
+                                  {tx.status}
+                                </span>
+                              </td>
+                              <td className="py-2.5 text-right">
+                                {tx.status === 'pending' ? (
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      disabled={txBusyId === tx.id}
+                                      onClick={() => handleTxAction(tx.id, 'approve')}
+                                      className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold flex items-center gap-1"
+                                    >
+                                      <CheckCircle className="w-3.5 h-3.5" />
+                                      {txBusyId === tx.id ? '...' : 'Approve'}
+                                    </button>
+                                    <button
+                                      disabled={txBusyId === tx.id}
+                                      onClick={() => handleTxAction(tx.id, 'reject')}
+                                      className="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-bold flex items-center gap-1"
+                                    >
+                                      <XCircle className="w-3.5 h-3.5" />
+                                      {txBusyId === tx.id ? '...' : 'Reject'}
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <span className="text-slate-500 text-[11px]">Processed</span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 3. USERS & AFFILIATE MANAGEMENT */}
+              {tab === 'users' && (
+                <div className="p-4 sm:p-5 rounded-2xl bg-[#002a33] border border-[#0b5d66] space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-[#ffe600]">
+                      Members, VIP & Affiliate Control ({filteredUsers.length})
+                    </h3>
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        placeholder="Search username, phone, ref code..."
+                        value={userSearch}
+                        onChange={(e) => setUserSearch(e.target.value)}
+                        className="pl-8 pr-3 py-1.5 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-white w-full sm:w-64"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    {filteredUsers.map((u) => (
+                      <div
+                        key={u.id}
+                        className="p-3.5 sm:p-4 rounded-xl bg-[#013941] border border-[#0b5d66] flex flex-col gap-3"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-bold text-white text-sm">{u.username}</span>
+                              <span className="px-1.5 py-0.5 rounded bg-[#002632] text-[#23ffc8] font-mono text-[10px]">
+                                {u.phone}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-[#ffe600] font-mono text-[10px]">
+                                VIP {u.vipLevel}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono text-[10px]">
+                                Ref: {u.referralCode} ({u.referredCount})
+                              </span>
+                              {u.role === 'admin' && (
+                                <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold">
+                                  ADMIN
+                                </span>
+                              )}
+                              {u.status === 'banned' && (
+                                <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-bold">
+                                  BANNED
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs text-slate-300 font-mono mt-1">
+                              Main: <strong className="text-[#ffe600]">৳{u.balance.toLocaleString()}</strong> ·
+                              Affil Claimable: <strong className="text-[#23ffc8]">৳{(u.affiliateClaimable || 0).toLocaleString()}</strong> ·
+                              Turnover: ৳{u.turnover.toLocaleString()}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <select
+                              value={u.vipLevel}
+                              onChange={(e) =>
+                                void handleAdjustUser(u.id, { vipLevel: parseInt(e.target.value) })
+                              }
+                              className="px-2 py-1.5 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-[#ffe600] font-bold"
+                            >
+                              {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((lvl) => (
+                                <option key={lvl} value={lvl}>
+                                  VIP {lvl}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              onClick={() =>
+                                void handleAdjustUser(u.id, {
+                                  status: u.status === 'active' ? 'banned' : 'active',
+                                })
+                              }
+                              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 ${
+                                u.status === 'active'
+                                  ? 'bg-rose-600/80 hover:bg-rose-600 text-white'
+                                  : 'bg-emerald-600 text-white'
+                              }`}
+                            >
+                              {u.status === 'active' ? (
+                                <>
+                                  <Ban className="w-3.5 h-3.5" /> Ban
+                                </>
+                              ) : (
+                                <>
+                                  <Unlock className="w-3.5 h-3.5" /> Unban
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Balance & Affiliate Adjustment Bar */}
+                        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#075a51]/70">
+                          <input
+                            type="number"
+                            placeholder="Main ± ৳"
+                            value={balanceInputs[u.id] || ''}
+                            onChange={(e) =>
+                              setBalanceInputs({ ...balanceInputs, [u.id]: e.target.value })
+                            }
+                            className="w-24 px-2 py-1.5 rounded-lg bg-[#001f26] border border-[#0b5d66] font-mono text-xs text-white"
+                          />
+                          <button
+                            onClick={() => {
+                              const amt = parseFloat(balanceInputs[u.id] || '500');
+                              if (!isNaN(amt)) void handleAdjustUser(u.id, { balanceDelta: amt });
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
+                          >
+                            + Main
+                          </button>
+                          <button
+                            onClick={() => {
+                              const amt = parseFloat(balanceInputs[u.id] || '500');
+                              if (!isNaN(amt))
+                                void handleAdjustUser(u.id, { balanceDelta: -Math.abs(amt) });
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold"
+                          >
+                            - Main
+                          </button>
+
+                          <input
+                            type="number"
+                            placeholder="Affil +৳"
+                            value={affiliateInputs[u.id] || ''}
+                            onChange={(e) =>
+                              setAffiliateInputs({ ...affiliateInputs, [u.id]: e.target.value })
+                            }
+                            className="w-24 px-2 py-1.5 rounded-lg bg-[#001f26] border border-[#0b5d66] font-mono text-xs text-[#23ffc8] sm:ml-2"
+                          />
+                          <button
+                            onClick={() => {
+                              const amt = parseFloat(affiliateInputs[u.id] || '250');
+                              if (!isNaN(amt)) void handleAdjustUser(u.id, { affiliateDelta: amt });
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold"
+                          >
+                            + Commission
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* 4. GAMES, HOT GAMES PICKER, RTP & LIVE SPORTSBOOK CONTROL */}
+              {tab === 'games' && (
+                <div className="space-y-6">
+                  {/* Admin-Selectable Hot Games Manager (Local + Full 4,175+ API Catalog) */}
+                  <AdminHotGamesPicker
+                    dbGames={data.games}
+                    onRefresh={() => fetchOverview(false)}
+                    onSyncFrontend={onSyncFrontend}
+                    notify={notify}
+                  />
+
+                  {/* Add Game Form */}
+                  <form
+                    onSubmit={handleAddGame}
+                    className="p-4 rounded-2xl bg-[#002a33] border border-[#0b5d66] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end"
+                  >
+                    <div className="lg:col-span-2">
+                      <label className="text-[11px] text-slate-300 block mb-1">New Game Title</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Mega Ace Deluxe"
+                        value={newGameTitle}
+                        onChange={(e) => setNewGameTitle(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] text-slate-300 block mb-1">Category</label>
+                      <select
+                        value={newGameCategory}
+                        onChange={(e) => setNewGameCategory(e.target.value as CategoryId)}
+                        className="w-full px-2.5 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-white"
+                      >
+                        <option value="slots">Slots</option>
+                        <option value="crash">Crash</option>
+                        <option value="live">Live Casino</option>
+                        <option value="cricket">Cricket</option>
+                        <option value="poker">Poker</option>
+                        <option value="fishing">Fishing</option>
+                        <option value="sports">Sports</option>
+                        <option value="lottery">Lottery</option>
+                        <option value="my_games">My Games (In-House)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[11px] text-slate-300 block mb-1">Provider</label>
+                      <select
+                        value={newGameProvider}
+                        onChange={(e) => setNewGameProvider(e.target.value as ProviderId)}
+                        className="w-full px-2.5 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-white"
+                      >
+                        <option value="JILI">JILI</option>
+                        <option value="PG Soft">PG Soft</option>
+                        <option value="Pragmatic Play">Pragmatic</option>
+                        <option value="Evolution">Evolution</option>
+                        <option value="Spribe">Spribe</option>
+                        <option value="FC">FC</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[11px] text-slate-300 block mb-1">Cover Art</label>
+                      <select
+                        value={newGameImage}
+                        onChange={(e) => setNewGameImage(e.target.value)}
+                        className="w-full px-2.5 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-[#23ffc8]"
+                      >
+                        {GAME_PRESET_IMAGES.map((img) => (
+                          <option key={img.url} value={img.url}>
+                            {img.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex gap-2">
+                      <div className="w-20">
+                        <label className="text-[11px] text-slate-300 block mb-1">RTP%</label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          value={newGameRtp}
+                          onChange={(e) => setNewGameRtp(parseFloat(e.target.value) || 97)}
+                          className="w-full px-2 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs font-mono text-[#ffe600]"
+                        />
+                      </div>
+                      <button type="submit" className="flex-1 ck-gold-btn px-3 py-2 text-xs flex items-center justify-center gap-1">
+                        <Plus className="w-4 h-4" />
+                        Add
+                      </button>
+                    </div>
+                  </form>
+
+                  {/* Games List */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {data.games.map((g) => (
+                      <div
+                        key={g.id}
+                        className="p-3 rounded-xl bg-[#013941] border border-[#0b5d66] flex items-center justify-between gap-2"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {g.image ? (
+                            <img
+                              src={g.image}
+                              alt={g.title}
+                              className="w-10 h-12 rounded-lg object-cover border border-[#0b5d66] shrink-0"
+                            />
+                          ) : (
+                            <span className="text-2xl">{g.coverEmoji}</span>
+                          )}
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-white truncate">{g.title}</div>
+                            <div className="text-[10px] text-[#23ffc8] font-mono">
+                              {g.provider} · {g.category} · Min ৳{g.minBet}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <input
+                            type="number"
+                            step="0.5"
+                            defaultValue={g.rtp}
+                            onBlur={(e) =>
+                              void handleUpdateGame(g.id, { rtp: parseFloat(e.target.value) || 97 })
+                            }
+                            className="w-14 px-1.5 py-1 rounded bg-[#001f26] border border-[#0b5d66] text-[11px] font-mono text-[#ffe600] text-center"
+                            title="RTP %"
+                          />
+                          <button
+                            onClick={() => void handleUpdateGame(g.id, { isHot: !g.isHot })}
+                            className={`px-2 py-1 rounded text-[10px] font-bold ${
+                              g.isHot ? 'bg-red-600 text-white' : 'bg-slate-800 text-slate-400'
+                            }`}
+                          >
+                            HOT
+                          </button>
+                          <button
+                            onClick={() => void handleUpdateGame(g.id, { active: !g.active })}
+                            className={`px-2 py-1 rounded text-[10px] font-bold ${
+                              g.active ? 'bg-emerald-600 text-white' : 'bg-slate-700 text-slate-300'
+                            }`}
+                          >
+                            {g.active ? 'ON' : 'OFF'}
+                          </button>
+                          <button
+                            onClick={() => void handleDeleteGame(g.id)}
+                            className="p-1.5 text-rose-400 hover:text-rose-300"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Live Sports Fixtures & Match Settler */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-[#002a33] border border-[#0b5d66] space-y-4">
+                    <h3 className="text-sm font-bold text-[#ffe600] flex items-center gap-2">
+                      <Trophy className="w-4 h-4" />
+                      <span>Sportsbook Match Manager & Result Settler</span>
+                    </h3>
+
+                    <form onSubmit={handleAddSportsMatch} className="grid grid-cols-1 sm:grid-cols-6 gap-2 items-end">
+                      <input
+                        type="text"
+                        placeholder="Tournament (BPL)"
+                        value={newMatchTournament}
+                        onChange={(e) => setNewMatchTournament(e.target.value)}
+                        className="px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-white"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Team 1"
+                        value={newMatchTeam1}
+                        onChange={(e) => setNewMatchTeam1(e.target.value)}
+                        className="px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-white"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Team 2"
+                        value={newMatchTeam2}
+                        onChange={(e) => setNewMatchTeam2(e.target.value)}
+                        className="px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-white"
+                      />
+                      <input
+                        type="number"
+                        step="0.05"
+                        value={newMatchOdds1}
+                        onChange={(e) => setNewMatchOdds1(parseFloat(e.target.value) || 1.9)}
+                        className="px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-[#ffe600] font-mono"
+                        title="Odds 1"
+                      />
+                      <input
+                        type="number"
+                        step="0.05"
+                        value={newMatchOdds2}
+                        onChange={(e) => setNewMatchOdds2(parseFloat(e.target.value) || 1.9)}
+                        className="px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-[#ffe600] font-mono"
+                        title="Odds 2"
+                      />
+                      <button type="submit" className="ck-gold-btn px-3 py-2 text-xs">
+                        + Add Match
+                      </button>
+                    </form>
+
+                    <div className="space-y-2.5">
+                      {data.sportsMatches.map((m) => (
+                        <div
+                          key={m.id}
+                          className="p-3.5 rounded-xl bg-[#013941] border border-[#0b5d66] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div>
+                            <div className="text-xs font-bold text-white">
+                              {m.team1} vs {m.team2}{' '}
+                              <span className="text-[10px] font-mono text-[#23ffc8] ml-1">
+                                ({m.status})
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-300 font-mono">
+                              {m.tournament} · Odds: {m.odds1} / {m.odds2}
+                              {m.winner && <span className="text-[#ffe600] ml-2">Winner: {m.winner}</span>}
+                            </div>
+                          </div>
+
+                          {m.status !== 'FINISHED' && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                onClick={() => void handleSettleMatch(m.id, m.team1)}
+                                className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold"
+                              >
+                                Win: {m.team1}
+                              </button>
+                              <button
+                                onClick={() => void handleSettleMatch(m.id, 'Draw')}
+                                className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold"
+                              >
+                                Draw
+                              </button>
+                              <button
+                                onClick={() => void handleSettleMatch(m.id, m.team2)}
+                                className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold"
+                              >
+                                Win: {m.team2}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 5A. ANNOUNCEMENTS / NOTIFICATIONS (ঘোষণা) A-TO-Z CRUD */}
+              {tab === 'announcements' && (
+                <AdminAnnouncementsSection
+                  announcements={data.announcements || []}
+                  showOnVisit={settingsDraft.showAnnouncementOnVisit !== false}
+                  onToggleShowOnVisit={async (val) => {
+                    await handleToggleSettingBool('showAnnouncementOnVisit', val);
+                  }}
+                  onRefresh={() => fetchOverview(false)}
+                  onSyncFrontend={onSyncFrontend}
+                  notify={notify}
+                  presetImages={BANNER_PRESET_IMAGES}
+                />
+              )}
+
+              {/* 5. BANNERS, PROMOTIONS & MISSIONS */}
+              {tab === 'marketing' && (
+                <div className="space-y-6">
+                  {/* Banners */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-[#002a33] border border-[#0b5d66] space-y-4">
+                    <h3 className="text-sm font-bold text-[#ffe600]">Hero Carousel Banners (Add & Edit)</h3>
+                    <form onSubmit={handleAddBanner} className="space-y-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                        <input
+                          type="text"
+                          placeholder="Banner headline (Bangla or English)..."
+                          value={newBannerTitle}
+                          onChange={(e) => setNewBannerTitle(e.target.value)}
+                          className="sm:col-span-2 px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-white"
+                        />
+                        <select
+                          value={BANNER_PRESET_IMAGES.some((p) => p.url === newBannerImage) ? newBannerImage : ''}
+                          onChange={(e) => {
+                            if (e.target.value) setNewBannerImage(e.target.value);
+                          }}
+                          className="px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-[#23ffc8]"
+                        >
+                          <option value="">Custom / Uploaded Image</option>
+                          {BANNER_PRESET_IMAGES.map((img) => (
+                            <option key={img.url} value={img.url}>
+                              {img.label}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            placeholder="1.5%"
+                            value={newBannerStat}
+                            onChange={(e) => setNewBannerStat(e.target.value)}
+                            className="w-20 px-2.5 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-[#ffe600] font-mono"
+                          />
+                          <button type="submit" className="flex-1 ck-gold-btn px-3 py-2 text-xs">
+                            + Add
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="text"
+                          placeholder="Or paste custom banner image URL..."
+                          value={newBannerImage}
+                          onChange={(e) => setNewBannerImage(e.target.value)}
+                          className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[11px] font-mono text-slate-200"
+                        />
+                        <label className="px-3 py-1.5 rounded-lg bg-[#013941] hover:bg-[#054c56] border border-[#0b5d66] text-[11px] font-bold text-[#23ffc8] flex items-center gap-1.5 cursor-pointer">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>Upload Banner</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) =>
+                              handleUploadImageFile(e.target.files?.[0], (url) =>
+                                setNewBannerImage(url)
+                              )
+                            }
+                          />
+                        </label>
+                      </div>
+                    </form>
+
+                    {/* Inline Edit Banner Form */}
+                    {editingBanner && (
+                      <form
+                        onSubmit={handleSaveBannerEdit}
+                        className="p-4 rounded-xl bg-[#001f26] border-2 border-[#ffe600]/60 space-y-3"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-black text-[#ffe600]">
+                            Editing Banner: {editingBanner.id}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setEditingBanner(null)}
+                            className="text-xs text-slate-400 hover:text-white"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                          <div>
+                            <label className="text-[10px] text-slate-400 block mb-1">
+                              Title (Bangla)
+                            </label>
+                            <input
+                              type="text"
+                              value={editingBanner.titleBn}
+                              onChange={(e) =>
+                                setEditingBanner({
+                                  ...editingBanner,
+                                  titleBn: e.target.value,
+                                  title: e.target.value,
+                                })
+                              }
+                              className="w-full px-3 py-2 rounded-lg bg-[#013941] border border-[#0b5d66] text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-slate-400 block mb-1">
+                              Subtitle (Bangla)
+                            </label>
+                            <input
+                              type="text"
+                              value={editingBanner.subtitleBn}
+                              onChange={(e) =>
+                                setEditingBanner({
+                                  ...editingBanner,
+                                  subtitleBn: e.target.value,
+                                  subtitle: e.target.value,
+                                })
+                              }
+                              className="w-full px-3 py-2 rounded-lg bg-[#013941] border border-[#0b5d66] text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-slate-400 block mb-1">
+                              Highlight Stat (e.g. 1.5%, VIP 8)
+                            </label>
+                            <input
+                              type="text"
+                              value={editingBanner.highlightStat}
+                              onChange={(e) =>
+                                setEditingBanner({ ...editingBanner, highlightStat: e.target.value })
+                              }
+                              className="w-full px-3 py-2 rounded-lg bg-[#013941] border border-[#0b5d66] text-[#ffe600] font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-slate-400 block mb-1">
+                              Badge Label
+                            </label>
+                            <input
+                              type="text"
+                              value={editingBanner.badge}
+                              onChange={(e) =>
+                                setEditingBanner({ ...editingBanner, badge: e.target.value })
+                              }
+                              className="w-full px-3 py-2 rounded-lg bg-[#013941] border border-[#0b5d66] text-[#23ffc8] font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-slate-400 block mb-1">
+                              Button Text (Bangla)
+                            </label>
+                            <input
+                              type="text"
+                              value={editingBanner.actionTextBn}
+                              onChange={(e) =>
+                                setEditingBanner({
+                                  ...editingBanner,
+                                  actionTextBn: e.target.value,
+                                  actionText: e.target.value,
+                                })
+                              }
+                              className="w-full px-3 py-2 rounded-lg bg-[#013941] border border-[#0b5d66] text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-slate-400 block mb-1">
+                              Button Action
+                            </label>
+                            <select
+                              value={editingBanner.actionType}
+                              onChange={(e) =>
+                                setEditingBanner({ ...editingBanner, actionType: e.target.value })
+                              }
+                              className="w-full px-3 py-2 rounded-lg bg-[#013941] border border-[#0b5d66] text-[#23ffc8]"
+                            >
+                              <option value="deposit">Deposit</option>
+                              <option value="vip">VIP Club</option>
+                              <option value="daily_wheel">Daily Wheel</option>
+                              <option value="lucky_spin">Lucky Spin</option>
+                              <option value="category_cricket">Cricket Betting</option>
+                              <option value="game_aviator">Play Aviator</option>
+                              <option value="promos">Promotions</option>
+                              <option value="agent">Invite Friends</option>
+                              <option value="app_download">App Download</option>
+                            </select>
+                          </div>
+                          <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
+                            <input
+                              type="text"
+                              value={editingBanner.image}
+                              onChange={(e) =>
+                                setEditingBanner({ ...editingBanner, image: e.target.value })
+                              }
+                              placeholder="Banner image URL"
+                              className="flex-1 min-w-[200px] px-3 py-2 rounded-lg bg-[#013941] border border-[#0b5d66] text-[11px] font-mono text-white"
+                            />
+                            <label className="px-3 py-2 rounded-lg bg-[#013941] hover:bg-[#054c56] border border-[#0b5d66] text-[11px] font-bold text-[#23ffc8] flex items-center gap-1.5 cursor-pointer">
+                              <Upload className="w-3.5 h-3.5" />
+                              <span>Upload</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) =>
+                                  handleUploadImageFile(e.target.files?.[0], (url) =>
+                                    setEditingBanner({ ...editingBanner, image: url })
+                                  )
+                                }
+                              />
+                            </label>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button type="submit" className="ck-gold-btn px-4 py-2 text-xs flex items-center gap-1.5">
+                            <Save className="w-3.5 h-3.5" />
+                            Save Banner Changes
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingBanner(null)}
+                            className="px-4 py-2 rounded-lg bg-[#013941] border border-[#0b5d66] text-xs text-slate-300"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    <div className="space-y-2">
+                      {data.banners.map((b) => (
+                        <div
+                          key={b.id}
+                          className="p-3 rounded-xl bg-[#013941] border border-[#0b5d66] flex items-center justify-between gap-3"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <img
+                              src={b.image}
+                              alt={b.title}
+                              referrerPolicy="no-referrer"
+                              className="w-16 h-10 rounded-lg object-cover border border-[#0b5d66] shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-white truncate">{b.titleBn}</div>
+                              <div className="text-[10px] text-[#23ffc8] font-mono">
+                                Stat: {b.highlightStat} · Badge: {b.badge}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              onClick={() => setEditingBanner({ ...b })}
+                              className="px-2.5 py-1 rounded bg-[#002830] hover:bg-[#054c56] border border-[#0b5d66] text-[#ffe600] text-xs font-bold flex items-center gap-1"
+                              title="Edit Banner"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              onClick={() => void handleToggleBanner(b)}
+                              className={`px-3 py-1 rounded text-xs font-bold ${
+                                b.active ? 'bg-emerald-600 text-white' : 'bg-slate-700 text-slate-300'
+                              }`}
+                            >
+                              {b.active ? 'Active' : 'Hidden'}
+                            </button>
+                            <button
+                              onClick={() => void handleDeleteBanner(b.id)}
+                              className="p-1.5 text-rose-400 hover:text-rose-300"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Promotions */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-[#002a33] border border-[#0b5d66] space-y-3">
+                    <h3 className="text-sm font-bold text-[#23ffc8]">Promotions & Bonus Codes</h3>
+                    <form onSubmit={handleAddPromo} className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                      <input
+                        type="text"
+                        placeholder="Promo Title..."
+                        value={newPromoTitle}
+                        onChange={(e) => setNewPromoTitle(e.target.value)}
+                        className="sm:col-span-2 px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-white"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Code"
+                        value={newPromoCode}
+                        onChange={(e) => setNewPromoCode(e.target.value)}
+                        className="px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs font-mono text-[#ffe600]"
+                      />
+                      <div className="flex gap-2">
+                        <input
+                          type="number"
+                          value={newPromoPercent}
+                          onChange={(e) => setNewPromoPercent(parseInt(e.target.value) || 10)}
+                          className="w-16 px-2 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs font-mono text-white"
+                        />
+                        <button type="submit" className="flex-1 ck-gold-btn px-3 py-2 text-xs">
+                          + Promo
+                        </button>
+                      </div>
+                    </form>
+                    {data.promotions.map((p) => (
+                      <div
+                        key={p.id}
+                        className="p-3 rounded-xl bg-[#013941] border border-[#0b5d66] flex items-center justify-between gap-3"
+                      >
+                        <div>
+                          <div className="text-xs font-bold text-white">{p.titleBn}</div>
+                          <div className="text-[10px] text-[#ffe600] font-mono">
+                            Code: {p.code} · {p.bonusPercent}% (Max ৳{p.maxAmount})
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => void handleTogglePromo(p)}
+                          className={`px-3 py-1 rounded text-xs font-bold ${
+                            p.active ? 'bg-emerald-600 text-white' : 'bg-slate-700 text-slate-300'
+                          }`}
+                        >
+                          {p.active ? 'Active' : 'Paused'}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Missions CRUD */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-[#002a33] border border-[#0b5d66] space-y-3">
+                    <h3 className="text-sm font-bold text-[#ffe600] flex items-center gap-2">
+                      <Target className="w-4 h-4" />
+                      <span>Daily Player Missions</span>
+                    </h3>
+                    <form onSubmit={handleAddMission} className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                      <input
+                        type="text"
+                        placeholder="Mission Title..."
+                        value={newMissionTitle}
+                        onChange={(e) => setNewMissionTitle(e.target.value)}
+                        className="sm:col-span-2 px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-white"
+                      />
+                      <input
+                        type="number"
+                        placeholder="Turnover Target"
+                        value={newMissionTarget}
+                        onChange={(e) => setNewMissionTarget(parseInt(e.target.value) || 1000)}
+                        className="px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs font-mono text-white"
+                      />
+                      <div className="flex gap-2">
+                        <input
+                          type="number"
+                          placeholder="Reward ৳"
+                          value={newMissionReward}
+                          onChange={(e) => setNewMissionReward(parseInt(e.target.value) || 88)}
+                          className="w-20 px-2 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs font-mono text-[#ffe600]"
+                        />
+                        <button type="submit" className="flex-1 ck-gold-btn px-3 py-2 text-xs">
+                          + Mission
+                        </button>
+                      </div>
+                    </form>
+                    {data.missions.map((m) => (
+                      <div
+                        key={m.id}
+                        className="p-3 rounded-xl bg-[#013941] border border-[#0b5d66] flex items-center justify-between gap-2"
+                      >
+                        <div>
+                          <div className="text-xs font-bold text-white">{m.titleBn}</div>
+                          <div className="text-[10px] text-[#23ffc8] font-mono">
+                            Target: {m.targetValue.toLocaleString()} ({m.targetType}) · Reward: ৳{m.rewardAmount}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            onClick={() => void handleToggleMission(m)}
+                            className={`px-3 py-1 rounded text-xs font-bold ${
+                              m.active ? 'bg-emerald-600 text-white' : 'bg-slate-700 text-slate-300'
+                            }`}
+                          >
+                            {m.active ? 'Active' : 'Paused'}
+                          </button>
+                          <button
+                            onClick={() => void handleDeleteMission(m.id)}
+                            className="p-1.5 text-rose-400 hover:text-rose-300"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* 6. 24/7 LIVE SUPPORT INBOX */}
+              {tab === 'support' && (
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 min-h-[460px]">
+                  <div className="md:col-span-4 bg-[#002a33] border border-[#0b5d66] rounded-2xl p-3 overflow-y-auto max-h-[220px] md:max-h-[480px] space-y-2">
+                    <h4 className="text-xs font-bold text-[#23ffc8] px-2 pb-1 border-b border-[#075a51]">
+                      Player Support Threads
+                    </h4>
+                    {data.users.map((u) => (
+                      <button
+                        key={u.id}
+                        onClick={() => setSelectedChatUserId(u.id)}
+                        className={`w-full text-left p-2.5 rounded-xl text-xs transition-colors ${
+                          selectedChatUserId === u.id
+                            ? 'bg-[#004e56] border border-[#ffe600] text-white'
+                            : 'bg-[#013941] text-slate-300 hover:bg-[#05444d]'
+                        }`}
+                      >
+                        <div className="font-bold">{u.username}</div>
+                        <div className="text-[10px] font-mono text-[#23ffc8]">{u.phone}</div>
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="md:col-span-8 bg-[#002a33] border border-[#0b5d66] rounded-2xl flex flex-col overflow-hidden h-[380px] md:h-[480px]">
+                    <div className="flex-1 p-4 overflow-y-auto space-y-2.5">
+                      {data.supportMessages
+                        .filter((m) => m.userId === selectedChatUserId)
+                        .map((m) => (
+                          <div
+                            key={m.id}
+                            className={`flex flex-col ${
+                              m.sender === 'admin' ? 'items-end' : 'items-start'
+                            }`}
+                          >
+                            <div
+                              className={`max-w-[82%] px-3.5 py-2 rounded-xl text-xs ${
+                                m.sender === 'admin'
+                                  ? 'bg-[#ffe600] text-[#421700] font-bold'
+                                  : 'bg-[#013941] text-white border border-[#0b5d66]'
+                              }`}
+                            >
+                              {m.text}
+                            </div>
+                            <span className="text-[9px] text-slate-400 mt-0.5">
+                              {m.sender === 'admin' ? 'Admin Reply' : m.username}
+                            </span>
+                          </div>
+                        ))}
+                    </div>
+
+                    {/* Quick Canned Support Replies */}
+                    <div className="px-3 py-1.5 bg-[#00242c] border-t border-[#075a51] flex gap-1.5 overflow-x-auto no-scrollbar">
+                      {[
+                        'আপনার ডিপোজিট যাচাই করা হচ্ছে, ১-২ মিনিট অপেক্ষা করুন।',
+                        'আপনার উইথড্র সফলভাবে অনুমোদন হয়েছে!',
+                        'Deposit approved & credited!',
+                      ].map((canned, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => void handleSendAdminReply(canned)}
+                          className="px-2.5 py-1 rounded-lg bg-[#013941] hover:bg-[#004e56] text-[10px] text-[#23ffc8] whitespace-nowrap border border-[#0b5d66]"
+                        >
+                          ⚡ {canned}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="p-3 bg-[#00352f] border-t border-[#0b5d66] flex items-center gap-2">
+                      <input
+                        type="text"
+                        placeholder="Reply to player as Support Admin..."
+                        value={adminReplyText}
+                        onChange={(e) => setAdminReplyText(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && void handleSendAdminReply()}
+                        className="flex-1 px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-white focus:outline-none"
+                      />
+                      <button
+                        onClick={() => void handleSendAdminReply()}
+                        className="ck-gold-btn px-4 py-2 text-xs flex items-center gap-1"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        Send
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 7. MOBILE & SITE A-TO-Z SETTINGS */}
+              {tab === 'settings' && (
+                <div className="space-y-5">
+                  <div className="p-4 sm:p-5 rounded-2xl bg-[#002a33] border border-[#0b5d66] space-y-4">
+                    <h3 className="text-sm font-bold text-[#23ffc8] flex items-center gap-2">
+                      <Smartphone className="w-4 h-4" />
+                      <span>Mobile & Frontend Display Controls</span>
+                    </h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                      <label className="p-3 rounded-xl bg-[#013941] border border-[#0b5d66] flex items-center justify-between cursor-pointer">
+                        <span className="font-bold text-white">Mobile Bottom Nav</span>
+                        <input
+                          type="checkbox"
+                          checked={settingsDraft.showMobileBottomNav}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              showMobileBottomNav: e.target.checked,
+                            })
+                          }
+                          className="w-4 h-4 accent-[#ffe600]"
+                        />
+                      </label>
+                      <label className="p-3 rounded-xl bg-[#013941] border border-[#0b5d66] flex items-center justify-between cursor-pointer">
+                        <span className="font-bold text-white">Featured Games Widget</span>
+                        <input
+                          type="checkbox"
+                          checked={settingsDraft.showFeaturedWidget}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              showFeaturedWidget: e.target.checked,
+                            })
+                          }
+                          className="w-4 h-4 accent-[#ffe600]"
+                        />
+                      </label>
+                      <label className="p-3 rounded-xl bg-[#013941] border border-[#0b5d66] flex items-center justify-between cursor-pointer">
+                        <span className="font-bold text-white">Live Jackpot Ticker</span>
+                        <input
+                          type="checkbox"
+                          checked={settingsDraft.showJackpotTicker}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              showJackpotTicker: e.target.checked,
+                            })
+                          }
+                          className="w-4 h-4 accent-[#ffe600]"
+                        />
+                      </label>
+                      <div className="p-3 rounded-xl bg-[#013941] border border-[#0b5d66] flex items-center justify-between">
+                        <span className="font-bold text-white">Default Language</span>
+                        <select
+                          value={settingsDraft.defaultLanguage}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              defaultLanguage: e.target.value as 'bn' | 'en',
+                            })
+                          }
+                          className="px-2 py-1 rounded bg-[#001f26] border border-[#0b5d66] text-[#ffe600] font-bold"
+                        >
+                          <option value="bn">বাংলা</option>
+                          <option value="en">English</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-4 sm:p-5 rounded-2xl bg-[#002a33] border border-[#0b5d66] space-y-4">
+                    <h3 className="text-sm font-bold text-[#ffe600]">
+                      Global Economy, Brand & Social Links (Controlled A-to-Z)
+                    </h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+                      <div className="sm:col-span-2 lg:col-span-3 p-3.5 rounded-xl bg-[#013941] border border-[#0b5d66] flex flex-col sm:flex-row sm:items-center gap-3">
+                        <div className="h-12 w-32 rounded-lg bg-[#001f26] border border-[#0b5d66] flex items-center justify-center overflow-hidden shrink-0 px-2">
+                          {settingsDraft.siteLogoUrl?.trim() ? (
+                            <img
+                              src={settingsDraft.siteLogoUrl}
+                              alt="Site Logo Preview"
+                              referrerPolicy="no-referrer"
+                              className="max-h-10 max-w-full object-contain"
+                            />
+                          ) : (
+                            <span className="text-xs font-black text-[#ffe600]">
+                              {settingsDraft.brandLeft} | {settingsDraft.brandRight}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex-1 space-y-1.5 min-w-0">
+                          <label className="text-[11px] font-bold text-[#23ffc8] block">
+                            Site Logo URL or Upload (Header & Footer)
+                          </label>
+                          <div className="flex flex-wrap gap-2">
+                            <input
+                              type="text"
+                              placeholder="https://... or upload logo image (leave empty for wordmark)"
+                              value={settingsDraft.siteLogoUrl || ''}
+                              onChange={(e) =>
+                                setSettingsDraft({ ...settingsDraft, siteLogoUrl: e.target.value })
+                              }
+                              className="flex-1 min-w-[180px] px-3 py-1.5 rounded-lg bg-[#001f26] border border-[#0b5d66] text-white font-mono text-[11px]"
+                            />
+                            <label className="px-3 py-1.5 rounded-lg bg-[#002830] hover:bg-[#054c56] border border-[#0b5d66] text-[#23ffc8] text-[11px] font-bold flex items-center gap-1 cursor-pointer">
+                              <Upload className="w-3.5 h-3.5" />
+                              <span>Upload</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) =>
+                                  handleUploadImageFile(e.target.files?.[0], (url) =>
+                                    setSettingsDraft({ ...settingsDraft, siteLogoUrl: url })
+                                  )
+                                }
+                              />
+                            </label>
+                            {settingsDraft.siteLogoUrl && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSettingsDraft({ ...settingsDraft, siteLogoUrl: '' })
+                                }
+                                className="px-2.5 py-1.5 rounded-lg bg-rose-950/60 border border-rose-500/40 text-rose-300 text-[11px] font-bold"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="text-slate-300 block mb-1">Brand Left Wordmark</label>
+                        <input
+                          type="text"
+                          value={settingsDraft.brandLeft}
+                          onChange={(e) =>
+                            setSettingsDraft({ ...settingsDraft, brandLeft: e.target.value })
+                          }
+                          className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-white font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-slate-300 block mb-1">Brand Right Wordmark</label>
+                        <input
+                          type="text"
+                          value={settingsDraft.brandRight}
+                          onChange={(e) =>
+                            setSettingsDraft({ ...settingsDraft, brandRight: e.target.value })
+                          }
+                          className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-emerald-400 font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-slate-300 block mb-1">Jackpot Pool (৳ BDT)</label>
+                        <input
+                          type="number"
+                          value={settingsDraft.jackpotPool}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              jackpotPool: parseFloat(e.target.value) || 0,
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#ffe600] font-mono"
+                        />
+                      </div>
+                      <div className="sm:col-span-3">
+                        <label className="text-slate-300 block mb-1">Announcement Marquee (Bangla)</label>
+                        <input
+                          type="text"
+                          value={settingsDraft.announcementBn}
+                          onChange={(e) =>
+                            setSettingsDraft({ ...settingsDraft, announcementBn: e.target.value })
+                          }
+                          className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-white"
+                        />
+                      </div>
+                      <div className="sm:col-span-3">
+                        <label className="text-slate-300 block mb-1">Announcement Marquee (English)</label>
+                        <input
+                          type="text"
+                          value={settingsDraft.announcementEn}
+                          onChange={(e) =>
+                            setSettingsDraft({ ...settingsDraft, announcementEn: e.target.value })
+                          }
+                          className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-slate-300 block mb-1">Signup Bonus (৳ BDT)</label>
+                        <input
+                          type="number"
+                          value={settingsDraft.signupBonus}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              signupBonus: parseInt(e.target.value) || 0,
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#ffe600] font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-slate-300 block mb-1">Referral Bonus (৳ BDT)</label>
+                        <input
+                          type="number"
+                          value={settingsDraft.referralBonus}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              referralBonus: parseInt(e.target.value) || 0,
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#ffe600] font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-slate-300 block mb-1">Affiliate Commission %</label>
+                        <input
+                          type="number"
+                          value={settingsDraft.affiliateCommissionPercent}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              affiliateCommissionPercent: parseInt(e.target.value) || 35,
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#23ffc8] font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-slate-300 block mb-1">Bet Rebate %</label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          value={settingsDraft.rebatePercent}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              rebatePercent: parseFloat(e.target.value) || 0,
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#23ffc8] font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-slate-300 block mb-1">Deposit Turnover Rule (x)</label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          value={settingsDraft.defaultTurnoverMultiplier ?? 1.1}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              defaultTurnoverMultiplier: parseFloat(e.target.value) || 1.1,
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#ffe600] font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-slate-300 block mb-1">Promo Bonus (WELCOME10 ৳)</label>
+                        <input
+                          type="number"
+                          value={settingsDraft.promoSignupBonus ?? 10}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              promoSignupBonus: parseInt(e.target.value) || 10,
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#ffe600] font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-slate-300 block mb-1">Promo Turnover Rule (x)</label>
+                        <input
+                          type="number"
+                          value={settingsDraft.promoTurnoverMultiplier ?? 10}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              promoTurnoverMultiplier: parseInt(e.target.value) || 10,
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#ffe600] font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-slate-300 block mb-1">3-Day Daily Login Bonus (৳)</label>
+                        <input
+                          type="number"
+                          value={settingsDraft.dailyLoginBonusAmount ?? 20}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              dailyLoginBonusAmount: parseInt(e.target.value) || 20,
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#23ffc8] font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-slate-300 block mb-1">Loss Recovery Cashback (%)</label>
+                        <input
+                          type="number"
+                          step="0.5"
+                          value={settingsDraft.lossCashbackPercent ?? 5}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              lossCashbackPercent: parseFloat(e.target.value) || 5,
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-emerald-400 font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-slate-300 block mb-1">Min Rebate Claim (৳)</label>
+                        <input
+                          type="number"
+                          value={settingsDraft.minRebateClaim ?? 10}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              minRebateClaim: Math.max(1, parseInt(e.target.value) || 1),
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#23ffc8] font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-slate-300 block mb-1">Min Loss Cashback Claim (৳)</label>
+                        <input
+                          type="number"
+                          value={settingsDraft.lossCashbackMinClaim ?? 20}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              lossCashbackMinClaim: Math.max(1, parseInt(e.target.value) || 1),
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-emerald-400 font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-slate-300 block mb-1">VIP Weekly Min Turnover (৳)</label>
+                        <input
+                          type="number"
+                          value={settingsDraft.vipMinTurnoverForWeekly ?? 1000}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              vipMinTurnoverForWeekly: Math.max(0, parseInt(e.target.value) || 0),
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#ffe600] font-mono"
+                        />
+                      </div>
+                      <div className="sm:col-span-2 lg:col-span-3 p-3.5 rounded-xl bg-[#001d24] border border-[#ffe600]/40 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="text-xs font-black text-[#ffe600]">
+                              {isBangla ? 'ডেইলি ফ্রি স্পিন ও হুইল কন্ট্রোল' : 'Daily Free Spin & Wheel Controls'}
+                            </div>
+                            <div className="text-[11px] text-slate-400">
+                              {isBangla
+                                ? 'সব ইউজারের জন্য ফ্রি স্পিন চালু/বন্ধ ও কুলডাউন ঘণ্টা নির্ধারণ করুন।'
+                                : 'Toggle daily spin availability, free mode vs deposit requirement, and cooldown hours.'}
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSettingsDraft({
+                                  ...settingsDraft,
+                                  spinEnabled: settingsDraft.spinEnabled === false ? true : false,
+                                })
+                              }
+                              className={`px-3 py-1.5 rounded-lg text-[11px] font-black border transition-colors ${
+                                settingsDraft.spinEnabled !== false
+                                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                                  : 'bg-rose-950/60 border-rose-500 text-rose-300'
+                              }`}
+                            >
+                              {settingsDraft.spinEnabled !== false
+                                ? 'Wheel: ON'
+                                : 'Wheel: OFF'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSettingsDraft({
+                                  ...settingsDraft,
+                                  spinFreeForAll: settingsDraft.spinFreeForAll === false ? true : false,
+                                })
+                              }
+                              className={`px-3 py-1.5 rounded-lg text-[11px] font-black border transition-colors ${
+                                settingsDraft.spinFreeForAll !== false
+                                  ? 'bg-[#ffe600]/20 border-[#ffe600] text-[#ffe600]'
+                                  : 'bg-[#013941] border-[#0b5d66] text-slate-300'
+                              }`}
+                            >
+                              {settingsDraft.spinFreeForAll !== false
+                                ? 'Mode: FREE Daily Spin'
+                                : 'Mode: Deposit Required'}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="text-slate-300 block mb-1">Spin Cooldown (Hours)</label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={168}
+                              value={settingsDraft.spinCooldownHours ?? 24}
+                              onChange={(e) =>
+                                setSettingsDraft({
+                                  ...settingsDraft,
+                                  spinCooldownHours: Math.max(1, parseInt(e.target.value) || 24),
+                                })
+                              }
+                              className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#23ffc8] font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-slate-300 block mb-1">
+                              Min Deposit if NOT Free (৳)
+                            </label>
+                            <input
+                              type="number"
+                              value={settingsDraft.spinMinDeposit ?? 100}
+                              onChange={(e) =>
+                                setSettingsDraft({
+                                  ...settingsDraft,
+                                  spinMinDeposit: Math.max(0, parseInt(e.target.value) || 0),
+                                })
+                              }
+                              className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#ffe600] font-mono"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="text-slate-300 block mb-1">App Download Bonus (৳)</label>
+                        <input
+                          type="number"
+                          value={settingsDraft.appBonusAmount ?? 88}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              appBonusAmount: Math.max(0, parseInt(e.target.value) || 0),
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#23ffc8] font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-slate-300 block mb-1">App Bonus Min Deposit (৳)</label>
+                        <input
+                          type="number"
+                          value={settingsDraft.appBonusMinDeposit ?? 100}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              appBonusMinDeposit: Math.max(0, parseInt(e.target.value) || 0),
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#ffe600] font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-slate-300 block mb-1">WhatsApp Support URL</label>
+                        <input
+                          type="text"
+                          value={settingsDraft.whatsappUrl}
+                          onChange={(e) =>
+                            setSettingsDraft({ ...settingsDraft, whatsappUrl: e.target.value })
+                          }
+                          className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-white font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-slate-300 block mb-1">Telegram Channel URL</label>
+                        <input
+                          type="text"
+                          value={settingsDraft.telegramUrl}
+                          onChange={(e) =>
+                            setSettingsDraft({ ...settingsDraft, telegramUrl: e.target.value })
+                          }
+                          className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-white font-mono"
+                        />
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={() => void handleSaveSettings()}
+                      className="ck-gold-btn px-6 py-3 text-xs flex items-center gap-2"
+                    >
+                      <Save className="w-4 h-4" />
+                      Save & Push All Settings Live
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* 8. GAMECLOUD API v1.1 */}
+              {tab === 'nexus' && (
+                <GameCloudAdminSection
+                  users={data.users}
+                  onRefreshParent={() => fetchOverview(false)}
+                  onSyncFrontend={onSyncFrontend}
+                  notify={notify}
+                />
+              )}
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

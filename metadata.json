@@ -1,0 +1,6 @@
+{
+  "name": "CK44.COM - Bangladesh Gaming & Entertainment",
+  "description": "CK44.COM official platform replica featuring live casino, slots, crash games, cricket sports betting, bKash & Nagad payments, VIP rewards, and interactive playable games.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

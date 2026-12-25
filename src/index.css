@@ -1,0 +1,547 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Outfit', 'Noto Sans Bengali', sans-serif;
+    --font-body: 'Plus Jakarta Sans', 'Noto Sans Bengali', sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+
+  body {
+    font-family: var(--font-body);
+    background-color: #002b32;
+    background-image:
+      radial-gradient(ellipse 80% 45% at 50% 0%, rgba(16, 130, 128, 0.32) 0%, transparent 70%),
+      radial-gradient(circle at 15% 20%, rgba(0, 110, 112, 0.2) 0%, transparent 45%),
+      linear-gradient(180deg, #00353b 0%, #002830 55%, #001f26 100%);
+    background-attachment: fixed;
+    color: #e0fff7;
+    min-height: 100vh;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono, .tabular-nums {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Exact CK44 3D Golden Button ("নিবন্ধন করুন" / "ডিপোজিট") */
+.ck-gold-btn {
+  background: linear-gradient(180deg, #ffe600 0%, #ffb800 100%);
+  color: #421700;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+  border: 1px solid rgba(255, 242, 166, 0.65);
+  box-shadow: inset 0 2px 0 1px #fff4b2, 0 3px 0 0 #b64100, 0 6px 14px rgba(0, 0, 0, 0.35);
+  border-radius: 10px;
+  font-weight: 800;
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), filter 0.2s ease, box-shadow 0.2s ease;
+}
+.ck-gold-btn:hover {
+  filter: brightness(1.07);
+  transform: translateY(-2px);
+  box-shadow: inset 0 2px 0 1px #fff4b2, 0 5px 0 0 #b64100, 0 10px 20px rgba(255, 200, 0, 0.28);
+}
+.ck-gold-btn:active {
+  transform: translateY(1px) scale(0.98);
+  box-shadow: inset 0 1px 0 1px #fff4b2, 0 1px 0 0 #b64100;
+}
+
+/* Exact CK44 Teal Outline Button ("লগইন" / "আরও") */
+.ck-teal-btn {
+  background: linear-gradient(180deg, #0c6f78 0%, #00424a 100%);
+  color: #e0fff7;
+  border: 1px solid #1aa0ab;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.22), 0 2px 0 0 #002a30;
+  border-radius: 10px;
+  font-weight: 700;
+  transition: transform 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+}
+.ck-teal-btn:hover {
+  background: linear-gradient(180deg, #118994 0%, #045963 100%);
+  border-color: #23ffc8;
+  transform: translateY(-1px);
+}
+.ck-teal-btn:active {
+  transform: translateY(1px) scale(0.98);
+}
+
+/* Upgraded 3D Glossy Animated Sidebar & Category Tiles */
+.ck-tile-btn {
+  background: linear-gradient(160deg, #085966 0%, #033d47 55%, #022a33 100%);
+  border: 1px solid rgba(35, 255, 200, 0.28);
+  box-shadow:
+    inset 0 1.5px 0 0 rgba(180, 255, 240, 0.25),
+    0 3px 0 0 #012026,
+    0 6px 12px rgba(0, 14, 20, 0.42);
+  border-radius: 12px;
+  color: #e8fff9;
+  position: relative;
+  overflow: hidden;
+  transform-style: preserve-3d;
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.22s ease,
+    box-shadow 0.22s ease,
+    background 0.22s ease;
+}
+.ck-tile-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(120deg, transparent 20%, rgba(255, 255, 255, 0.18) 50%, transparent 80%);
+  transform: translateX(-120%);
+  transition: transform 0.55s ease;
+  pointer-events: none;
+}
+.ck-tile-btn:hover {
+  background: linear-gradient(160deg, #0d7483 0%, #05505c 55%, #023642 100%);
+  border-color: #23ffc8;
+  transform: translateY(-3px) scale(1.03);
+  box-shadow:
+    inset 0 1.5px 0 0 rgba(255, 255, 255, 0.35),
+    0 5px 0 0 #012026,
+    0 12px 22px rgba(35, 255, 200, 0.24);
+}
+.ck-tile-btn:hover::before {
+  transform: translateX(120%);
+}
+.ck-tile-btn:hover .ck-tile-icon {
+  transform: scale(1.16) rotate(-4deg);
+}
+.ck-tile-btn:active {
+  transform: translateY(1px) scale(0.96);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.2), 0 1px 0 0 #012026;
+}
+.ck-tile-btn.active {
+  background: linear-gradient(160deg, #0f7e8a 0%, #04545f 55%, #02333d 100%);
+  border-color: #ffe600;
+  box-shadow:
+    inset 0 1.5px 0 0 rgba(255, 244, 178, 0.6),
+    0 3px 0 0 #8a5600,
+    0 0 18px rgba(255, 230, 0, 0.35);
+  color: #ffe600;
+}
+.ck-tile-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
+  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.45));
+}
+
+/* Smooth 3D floating & slow spin animations for Dock & Wheel buttons */
+@keyframes ckFloat3d {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+@keyframes ckSlowSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+.animate-ck-float {
+  animation: ckFloat3d 3s ease-in-out infinite;
+}
+.animate-ck-slow-spin {
+  animation: ckSlowSpin 7s linear infinite;
+}
+
+/* Realistic looping animations for Category RealIcons */
+@keyframes ckFlameOuter {
+  0%, 100% {
+    transform: scale(1, 1) rotate(0deg);
+  }
+  25% {
+    transform: scale(1.04, 0.96) rotate(-2.5deg);
+  }
+  50% {
+    transform: scale(0.97, 1.07) rotate(2deg);
+  }
+  75% {
+    transform: scale(1.03, 0.99) rotate(-1.5deg);
+  }
+}
+@keyframes ckFlameInner {
+  0%, 100% {
+    transform: scale(1, 1) translateY(0px);
+    opacity: 0.95;
+  }
+  50% {
+    transform: scale(1.08, 1.12) translateY(-1.2px);
+    opacity: 1;
+  }
+}
+@keyframes ckSlotReel {
+  0%, 60%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  68% {
+    transform: translateY(-2.4px) scale(1.06);
+  }
+  78% {
+    transform: translateY(1px) scale(0.98);
+  }
+  88% {
+    transform: translateY(-0.8px) scale(1.03);
+  }
+}
+@keyframes ckSlotGlint {
+  0%, 100% {
+    opacity: 0.15;
+    transform: translateX(-18px) skewX(-20deg);
+  }
+  45%, 65% {
+    opacity: 0.65;
+    transform: translateX(30px) skewX(-20deg);
+  }
+}
+@keyframes ckChipRimSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes ckGemPulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  50% {
+    transform: scale(1.18);
+    opacity: 1;
+  }
+}
+@keyframes ckBallBounce {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  30% {
+    transform: translateY(-5px) rotate(120deg);
+  }
+  50% {
+    transform: translateY(0px) rotate(200deg);
+  }
+  70% {
+    transform: translateY(-2.2px) rotate(290deg);
+  }
+  85% {
+    transform: translateY(0px) rotate(360deg);
+  }
+}
+@keyframes ckFishSwim {
+  0%, 100% {
+    transform: translate(0px, 0px) rotate(-1.5deg);
+  }
+  50% {
+    transform: translate(-1.5px, -2px) rotate(2deg);
+  }
+}
+@keyframes ckTailWag {
+  0%, 100% {
+    transform: scaleX(1) rotate(0deg);
+  }
+  50% {
+    transform: scaleX(0.76) rotate(9deg);
+  }
+}
+@keyframes ckBubbleRise {
+  0% {
+    transform: translateY(4px) scale(0.7);
+    opacity: 0;
+  }
+  35% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateY(-9px) scale(1.15);
+    opacity: 0;
+  }
+}
+@keyframes ckTicketFloat {
+  0%, 100% {
+    transform: rotate(-3deg) translateY(0px);
+  }
+  50% {
+    transform: rotate(3deg) translateY(-1.8px);
+  }
+}
+@keyframes ckStarSparkle {
+  0%, 100% {
+    transform: scale(1) rotate(0deg);
+  }
+  50% {
+    transform: scale(1.16) rotate(18deg);
+  }
+}
+@keyframes ckPadHover {
+  0%, 100% {
+    transform: translateY(0px) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(-2px) rotate(2.5deg);
+  }
+}
+@keyframes ckBtnBlink {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(1.3);
+  }
+}
+@keyframes ckWheelFlapper {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-14deg);
+  }
+}
+
+.anim-flame-outer {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: ckFlameOuter 1.35s ease-in-out infinite;
+}
+.anim-flame-inner {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: ckFlameInner 0.72s ease-in-out infinite;
+}
+.anim-slot-reel {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ckSlotReel 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+.anim-slot-glint {
+  animation: ckSlotGlint 3.1s ease-in-out infinite;
+}
+.anim-chip-rim {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ckChipRimSpin 8s linear infinite;
+}
+.anim-gem-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ckGemPulse 1.8s ease-in-out infinite;
+}
+.anim-ball-bounce {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ckBallBounce 2.1s ease-in-out infinite;
+}
+.anim-fish-body {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ckFishSwim 2.4s ease-in-out infinite;
+}
+.anim-fish-tail {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: ckTailWag 0.65s ease-in-out infinite;
+}
+.anim-bubble-1 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ckBubbleRise 1.9s ease-out infinite;
+}
+.anim-bubble-2 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ckBubbleRise 1.9s ease-out 0.9s infinite;
+}
+.anim-ticket-float {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ckTicketFloat 2.8s ease-in-out infinite;
+}
+.anim-star-sparkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ckStarSparkle 1.8s ease-in-out infinite;
+}
+.anim-pad-hover {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ckPadHover 2.6s ease-in-out infinite;
+}
+.anim-btn-blink-a {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ckBtnBlink 1.2s ease-in-out infinite;
+}
+.anim-btn-blink-b {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ckBtnBlink 1.2s ease-in-out 0.6s infinite;
+}
+.anim-wheel-spin {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ckSlowSpin 4.5s linear infinite;
+}
+.anim-wheel-flapper {
+  transform-box: fill-box;
+  transform-origin: center top;
+  animation: ckWheelFlapper 0.56s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .anim-flame-outer,
+  .anim-flame-inner,
+  .anim-slot-reel,
+  .anim-slot-glint,
+  .anim-chip-rim,
+  .anim-gem-pulse,
+  .anim-ball-bounce,
+  .anim-fish-body,
+  .anim-fish-tail,
+  .anim-bubble-1,
+  .anim-bubble-2,
+  .anim-ticket-float,
+  .anim-star-sparkle,
+  .anim-pad-hover,
+  .anim-btn-blink-a,
+  .anim-btn-blink-b,
+  .anim-wheel-spin,
+  .anim-wheel-flapper {
+    animation: none;
+  }
+}
+
+/* Marquee animation for announcement bar */
+@keyframes ckMarquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+.animate-ck-marquee {
+  display: inline-flex;
+  white-space: nowrap;
+  animation: ckMarquee 28s linear infinite;
+}
+.animate-ck-marquee:hover {
+  animation-play-state: paused;
+}
+
+/* Luxury Jackpot Showcase motion-sliding games carousel */
+@keyframes ckJackpotMarquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+.animate-ck-jackpot-marquee {
+  display: flex;
+  width: max-content;
+  animation: ckJackpotMarquee 34s linear infinite;
+  will-change: transform;
+}
+.animate-ck-jackpot-marquee:hover,
+.animate-ck-jackpot-marquee:active {
+  animation-play-state: paused;
+}
+
+/* 3D Aviator plane soar animation */
+@keyframes ckPlaneSoar {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-2deg) scale(1);
+  }
+  50% {
+    transform: translate3d(4px, -7px, 0) rotate(1.5deg) scale(1.035);
+  }
+}
+.animate-ck-plane-soar {
+  animation: ckPlaneSoar 4.2s ease-in-out infinite;
+}
+
+/* Mechanical split-flap digit flip when jackpot increments */
+@keyframes ckFlipDigit {
+  0% {
+    transform: perspective(180px) rotateX(65deg);
+    opacity: 0.45;
+  }
+  100% {
+    transform: perspective(180px) rotateX(0deg);
+    opacity: 1;
+  }
+}
+.animate-ck-flip-digit {
+  animation: ckFlipDigit 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: center;
+}
+
+/* Metallic gold shimmer sweep on Jackpot title */
+@keyframes ckGoldSheen {
+  0% {
+    background-position: -200% center;
+  }
+  100% {
+    background-position: 200% center;
+  }
+}
+.ck-jackpot-title-glow {
+  background: linear-gradient(
+    90deg,
+    #ffb800 0%,
+    #fff4b0 28%,
+    #ff7a00 50%,
+    #ffe600 72%,
+    #fff8c4 100%
+  );
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: ckGoldSheen 4s linear infinite;
+  filter: drop-shadow(0 3px 0 rgba(120, 38, 0, 0.9)) drop-shadow(0 0 18px rgba(255, 200, 0, 0.45));
+}
+
+/* Hide scrollbars cleanly */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Sleek custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #001c22;
+}
+::-webkit-scrollbar-thumb {
+  background: #0a5b63;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #14818c;
+}
