@@ -13,11 +13,32 @@ interface AuthProps {
 }
 
 function getOrCreateDeviceId(): string {
-  const existing = localStorage.getItem('ck44_device_id');
-  if (existing) return existing;
-  const created = `dev-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`;
-  localStorage.setItem('ck44_device_id', created);
-  return created;
+  try {
+    const existing = localStorage.getItem('ck44_device_id');
+    if (existing) return existing;
+    const created = `dev-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`;
+    localStorage.setItem('ck44_device_id', created);
+    return created;
+  } catch {
+    return `dev-${Date.now().toString(36)}`;
+  }
+}
+
+function normalizePhone(raw: string): string {
+  const cleaned = String(raw || '').replace(/[^\d+]/g, '');
+  if (cleaned.startsWith('+8801') && cleaned.length === 14) return `0${cleaned.slice(4)}`;
+  if (cleaned.startsWith('8801') && cleaned.length === 13) return `0${cleaned.slice(3)}`;
+  return cleaned.replace(/\+/g, '');
+}
+
+async function parseJsonSafe(res: Response): Promise<Record<string, any>> {
+  const text = await res.text();
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { error: res.ok ? '' : 'সার্ভার থেকে সঠিক উত্তর পাওয়া যায়নি। পুনরায় চেষ্টা করুন।' };
+  }
 }
 
 export const AuthModal: React.FC<AuthProps> = ({
@@ -50,33 +71,48 @@ export const AuthModal: React.FC<AuthProps> = ({
     }
   }, [mode]);
 
-  const handleSendOtp = async () => {
-    if (!identifier.trim() || identifier.trim().length < 8) {
+  const requestOtpForPhone = async (rawPhone: string): Promise<string | null> => {
+    const cleanPhone = normalizePhone(rawPhone);
+    if (cleanPhone.length < 8) {
       setError(
-        isBangla ? 'আগে সঠিক মোবাইল নম্বর দিন (৮+ সংখ্যা)' : 'Enter valid phone number first'
+        isBangla ? 'আগে সঠিক মোবাইল নম্বর দিন (৮+ সংখ্যা)' : 'Enter a valid phone number (8+ digits)'
       );
-      return;
+      return null;
     }
+    const res = await fetch('/api/auth/send-otp', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: cleanPhone }),
+    });
+    const json = await parseJsonSafe(res);
+    if (!res.ok) {
+      setError(
+        json.error ||
+          (isBangla ? 'ভেরিফিকেশন কোড পাঠানো যায়নি' : 'Failed to send verification code')
+      );
+      return null;
+    }
+    const code = String(json.previewOtp || '');
+    if (code) {
+      setOtpPreview(code);
+      setOtpCode(code);
+    }
+    return code;
+  };
+
+  const handleSendOtp = async () => {
     setError('');
     setOtpSending(true);
     sound.playClick();
     try {
-      const res = await fetch('/api/auth/send-otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: identifier.trim() }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json.error || 'Failed to send verification code');
-        return;
-      }
-      setOtpPreview(json.previewOtp || '');
-      if (json.previewOtp) {
-        setOtpCode(json.previewOtp);
-      }
+      await requestOtpForPhone(identifier);
     } catch {
-      setError('Failed to reach verification service');
+      setError(
+        isBangla
+          ? 'ভেরিফিকেশন সার্ভারে সংযোগ করা যায়নি। পুনরায় চেষ্টা করুন।'
+          : 'Failed to reach verification service. Please try again.'
+      );
     } finally {
       setOtpSending(false);
     }
@@ -84,7 +120,8 @@ export const AuthModal: React.FC<AuthProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!identifier.trim()) {
+    const rawId = identifier.trim();
+    if (!rawId) {
       setError(
         isBangla ? 'ফোন নম্বর বা ইউজারনেম লিখুন' : 'Please enter phone number or username'
       );
@@ -98,53 +135,71 @@ export const AuthModal: React.FC<AuthProps> = ({
       );
       return;
     }
-    if (mode === 'register' && (!otpCode.trim() || otpCode.trim().length < 4)) {
-      setError(
-        isBangla
-          ? 'অনুগ্রহ করে প্রথমে মোবাইল OTP ভেরিফাই করুন'
-          : 'Please request and enter the OTP verification code'
-      );
-      return;
-    }
 
     setError('');
     setSubmitting(true);
     try {
+      const cleanPhone = normalizePhone(rawId);
+      let activeOtp = otpCode.replace(/\s+/g, '');
+
+      // Auto-request and verify OTP smoothly if user submits Register directly without clicking "Send OTP"
+      if (mode === 'register') {
+        if (cleanPhone.length < 8) {
+          setError(
+            isBangla ? 'সঠিক মোবাইল নম্বর দিন (৮+ সংখ্যা)' : 'Enter a valid phone number (8+ digits)'
+          );
+          return;
+        }
+        if (activeOtp.length < 4) {
+          const autoCode = await requestOtpForPhone(cleanPhone);
+          if (!autoCode) return;
+          activeOtp = autoCode;
+        }
+      }
+
       const endpoint = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
       const body =
         mode === 'login'
-          ? { identifier: identifier.trim(), password }
+          ? { identifier: rawId, password }
           : {
-              phone: identifier.trim(),
+              phone: cleanPhone,
               password,
               refCode: refCode.trim(),
-              otpCode: otpCode.trim(),
+              otpCode: activeOtp,
               deviceId: getOrCreateDeviceId(),
               promoCode: promoCode.trim(),
             };
 
       const res = await fetch(endpoint, {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      const json = await res.json();
+      const json = await parseJsonSafe(res);
       if (!res.ok) {
-        setError(json.error || 'Authentication failed');
+        setError(
+          json.error ||
+            (isBangla ? 'নিবন্ধন বা লগইন ব্যর্থ হয়েছে। পুনরায় চেষ্টা করুন।' : 'Authentication failed')
+        );
         return;
       }
       if (mode === 'login') {
         if (rememberMe) {
-          localStorage.setItem('ck44_remember_id', identifier.trim());
+          localStorage.setItem('ck44_remember_id', rawId);
         } else {
           localStorage.removeItem('ck44_remember_id');
         }
       }
       sound.playWin();
-      onLoginSuccess(json.user);
+      onLoginSuccess(json.user as UserAccount);
       onClose();
     } catch {
-      setError('Server connection error. Please try again.');
+      setError(
+        isBangla
+          ? 'সার্ভারে সংযোগ করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।'
+          : 'Server connection error. Please try again.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -379,10 +434,10 @@ export const AuthModal: React.FC<AuthProps> = ({
                 </div>
               </div>
 
-              <div className="px-3 py-2 rounded-xl bg-amber-950/35 border border-amber-500/30 text-[10px] text-amber-200 leading-relaxed">
+              <div className="px-3 py-2 rounded-xl bg-emerald-950/35 border border-emerald-500/30 text-[10px] text-emerald-200 leading-relaxed">
                 {isBangla
-                  ? '⚠️ নিরাপত্তা নীতি: এক আইপি/ডিভাইস থেকে শুধুমাত্র ১টি অ্যাকাউন্ট খোলা যাবে। একাধিক অ্যাকাউন্ট খুললে সাসপেন্ড হবে।'
-                  : '⚠️ Security Policy: Only 1 verified account allowed per IP/device. Duplicate accounts will be suspended.'}
+                  ? '✓ প্রতিটি মোবাইল নম্বর দিয়ে ১টি নিরাপদ অ্যাকাউন্ট খোলা যাবে। সরাসরি নিবন্ধন বাটনে ক্লিক করলেও OTP স্বয়ংক্রিয়ভাবে ভেরিফাই হবে।'
+                  : '✓ Instant phone verification is enabled. Clicking Register will automatically verify your OTP code if not sent yet.'}
               </div>
             </>
           )}

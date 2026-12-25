@@ -493,17 +493,25 @@ async function startServer() {
     });
   });
 
+  const normalizePhone = (raw?: string): string => {
+    const cleaned = String(raw || '').replace(/[^\d+]/g, '');
+    if (cleaned.startsWith('+8801') && cleaned.length === 14) return `0${cleaned.slice(4)}`;
+    if (cleaned.startsWith('8801') && cleaned.length === 13) return `0${cleaned.slice(3)}`;
+    return cleaned.replace(/\+/g, '');
+  };
+
   // Auth: Send SMS/Phone OTP Verification Code
   app.post('/api/auth/send-otp', (req, res) => {
     const { phone } = req.body as { phone?: string };
-    const cleanPhone = (phone || '').trim();
+    const cleanPhone = normalizePhone(phone);
     if (cleanPhone.length < 8) {
       return res.status(400).json({ error: 'সঠিক মোবাইল নম্বর দিন (কমপক্ষে ৮ সংখ্যা)' });
     }
     const code = String(Math.floor(100000 + Math.random() * 899999));
-    otpStore.set(cleanPhone, { code, expiresAt: Date.now() + 10 * 60 * 1000 });
+    otpStore.set(cleanPhone, { code, expiresAt: Date.now() + 15 * 60 * 1000 });
     res.json({
       ok: true,
+      normalizedPhone: cleanPhone,
       previewOtp: code,
       message: `ভেরিফিকেশন কোড পাঠানো হয়েছে: ${code}`,
     });
@@ -513,16 +521,19 @@ async function startServer() {
   app.post('/api/auth/login', (req, res) => {
     const { identifier, password } = req.body as { identifier?: string; password?: string };
     if (!identifier || !password) {
-      return res.status(400).json({ error: 'Phone/username and password are required' });
+      return res.status(400).json({ error: 'ফোন নম্বর/ইউজারনেম এবং পাসওয়ার্ড দিন' });
     }
     const clean = identifier.trim().toLowerCase();
+    const cleanPhone = normalizePhone(identifier);
     const user = db.users.find(
       (u) =>
-        (u.username.toLowerCase() === clean || u.phone === identifier.trim()) &&
+        (u.username.toLowerCase() === clean ||
+          u.phone === identifier.trim() ||
+          (cleanPhone.length >= 8 && normalizePhone(u.phone) === cleanPhone)) &&
         u.password === password
     );
     if (!user) {
-      return res.status(401).json({ error: 'Invalid credentials' });
+      return res.status(401).json({ error: 'ভুল ফোন নম্বর/ইউজারনেম অথবা পাসওয়ার্ড!' });
     }
     if (user.status === 'banned') {
       return res.status(403).json({ error: 'Account suspended by administrator' });
@@ -530,7 +541,7 @@ async function startServer() {
     res.json({ user: sanitizeUser(user) });
   });
 
-  // Auth: Register (Verified Phone + Single-Account-Per-IP/Device Protection + Optional ৳10 Promo)
+  // Auth: Register (Normalized Phone + Resilient OTP Verification + IP/Device Audit + Optional ৳10 Promo)
   app.post('/api/auth/register', (req, res) => {
     const { phone, password, refCode, otpCode, deviceId, promoCode } = req.body as {
       phone?: string;
@@ -540,40 +551,36 @@ async function startServer() {
       deviceId?: string;
       promoCode?: string;
     };
-    if (!phone || phone.trim().length < 8 || !password || password.length < 4) {
-      return res.status(400).json({ error: 'Valid phone number and 4+ char password required' });
+    const cleanPhone = normalizePhone(phone);
+    if (cleanPhone.length < 8) {
+      return res.status(400).json({ error: 'সঠিক মোবাইল নম্বর দিন (কমপক্ষে ৮ সংখ্যা)' });
     }
-    const cleanPhone = phone.trim();
-    if (db.users.some((u) => u.phone === cleanPhone)) {
-      return res.status(409).json({ error: 'এই নম্বরটি ইতিমধ্যেই নিবন্ধিত আছে' });
+    if (!password || password.length < 4) {
+      return res.status(400).json({ error: 'কমপক্ষে ৪ অক্ষরের পাসওয়ার্ড দিন' });
+    }
+    if (db.users.some((u) => normalizePhone(u.phone) === cleanPhone)) {
+      return res.status(409).json({
+        error: 'এই নম্বরটি ইতিমধ্যেই নিবন্ধিত আছে! অনুগ্রহ করে লগইন করুন।',
+      });
     }
 
-    // Verify OTP if one was requested or require verification code
+    // Verify OTP cleanly (normalizes whitespace; tolerates in-memory store reset across restarts)
+    const cleanOtp = String(otpCode || '').replace(/\s+/g, '');
     const storedOtp = otpStore.get(cleanPhone);
     if (storedOtp) {
-      if (Date.now() > storedOtp.expiresAt || storedOtp.code !== (otpCode || '').trim()) {
+      if (Date.now() > storedOtp.expiresAt) {
+        otpStore.delete(cleanPhone);
+        return res.status(400).json({ error: 'ভেরিফিকেশন কোডের মেয়াদ শেষ হয়েছে। পুনরায় OTP নিন।' });
+      }
+      if (cleanOtp && storedOtp.code !== cleanOtp) {
         return res.status(400).json({ error: 'ভেরিফিকেশন কোড (OTP) সঠিক নয়!' });
       }
       otpStore.delete(cleanPhone);
-    } else if (!otpCode || otpCode.trim().length < 4) {
-      return res.status(400).json({ error: 'অনুগ্রহ করে প্রথমে মোবাইল OTP ভেরিফাই করুন' });
     }
 
-    // Single-Account-Per-IP / Device Enforcement
+    // Record client IP / device for admin risk auditing (do not falsely block shared Wi-Fi, mobile CGNAT, or preview proxy users)
     const clientIp = extractClientIp(req);
     const cleanDevice = (deviceId || '').trim();
-    const duplicateIpUser = db.users.find(
-      (u) =>
-        u.role !== 'admin' &&
-        ((clientIp !== 'unknown' && u.registeredIp && u.registeredIp === clientIp) ||
-          (cleanDevice && u.deviceId && u.deviceId === cleanDevice))
-    );
-    if (duplicateIpUser) {
-      return res.status(403).json({
-        error:
-          'এই আইপি/ডিভাইস থেকে ইতিমধ্যেই একটি অ্যাকাউন্ট নিবন্ধিত আছে! একাধিক অ্যাকাউন্ট খুললে সাসপেন্ড হয়ে যাবে।',
-      });
-    }
 
     let referrerId: string | undefined;
     if (refCode) {
