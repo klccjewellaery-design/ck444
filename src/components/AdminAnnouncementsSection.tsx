@@ -1,3 +1,4 @@
+import { authFetch } from '../utils/authSession';
 import React, { useState } from 'react';
 import {
   Bell,
@@ -50,7 +51,7 @@ export const AdminAnnouncementsSection: React.FC<AdminAnnouncementsSectionProps>
   const [tabTitle, setTabTitle] = useState('');
   const [titleBn, setTitleBn] = useState('');
   const [title, setTitle] = useState('');
-  const [badge, setBadge] = useState('CK44 PRO · বিশেষ ঘোষণা');
+  const [badge, setBadge] = useState('NAGODJET.COM · বিশেষ ঘোষণা');
   const [dateLabel, setDateLabel] = useState('');
   const [subtitleBn, setSubtitleBn] = useState('');
   const [contentBn, setContentBn] = useState('');
@@ -70,7 +71,7 @@ export const AdminAnnouncementsSection: React.FC<AdminAnnouncementsSectionProps>
     setTabTitle('');
     setTitleBn('');
     setTitle('');
-    setBadge('CK44 PRO · বিশেষ ঘোষণা');
+    setBadge('NAGODJET.COM · বিশেষ ঘোষণা');
     setDateLabel('');
     setSubtitleBn('');
     setContentBn('');
@@ -135,7 +136,7 @@ export const AdminAnnouncementsSection: React.FC<AdminAnnouncementsSectionProps>
       tabTitle: tabTitle.trim() || tabTitleBn.trim() || finalTitleBn,
       titleBn: finalTitleBn,
       title: title.trim() || finalTitleBn,
-      badge: badge.trim() || 'CK44 PRO',
+      badge: badge.trim() || 'NagodJet',
       dateLabel: dateLabel.trim(),
       subtitleBn: subtitleBn.trim(),
       subtitle: subtitleBn.trim(),
@@ -155,7 +156,7 @@ export const AdminAnnouncementsSection: React.FC<AdminAnnouncementsSectionProps>
         ? `/api/admin/announcements/${editingId}`
         : '/api/admin/announcements';
       const method = editingId ? 'PUT' : 'POST';
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -178,7 +179,7 @@ export const AdminAnnouncementsSection: React.FC<AdminAnnouncementsSectionProps>
 
   const handleToggleActive = async (item: AnnouncementItem) => {
     sound.playClick();
-    await fetch(`/api/admin/announcements/${item.id}`, {
+    await authFetch(`/api/admin/announcements/${item.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ active: !item.active }),
@@ -190,7 +191,7 @@ export const AdminAnnouncementsSection: React.FC<AdminAnnouncementsSectionProps>
 
   const handleDelete = async (id: string) => {
     sound.playClick();
-    await fetch(`/api/admin/announcements/${id}`, { method: 'DELETE' });
+    await authFetch(`/api/admin/announcements/${id}`, { method: 'DELETE' });
     if (editingId === id) resetForm();
     notify('Announcement deleted');
     await onRefresh();
@@ -209,12 +210,12 @@ export const AdminAnnouncementsSection: React.FC<AdminAnnouncementsSectionProps>
     const newSwapOrder = currOrder === swapOrder ? index + 1 : currOrder;
 
     await Promise.all([
-      fetch(`/api/admin/announcements/${curr.id}`, {
+      authFetch(`/api/admin/announcements/${curr.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ order: newCurrOrder }),
       }),
-      fetch(`/api/admin/announcements/${swap.id}`, {
+      authFetch(`/api/admin/announcements/${swap.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ order: newSwapOrder }),
@@ -308,7 +309,7 @@ export const AdminAnnouncementsSection: React.FC<AdminAnnouncementsSectionProps>
             <label className="text-[10px] text-slate-300 block mb-1">Badge Label</label>
             <input
               type="text"
-              placeholder="CK44 PRO · বিশেষ উৎসব"
+              placeholder="NAGODJET.COM · বিশেষ উৎসব"
               value={badge}
               onChange={(e) => setBadge(e.target.value)}
               className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#ffe600]"

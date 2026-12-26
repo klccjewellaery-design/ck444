@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, ShieldCheck, UserCheck, Lock, Phone, Gift, KeyRound, CheckCircle } from 'lucide-react';
 import { UserAccount } from '../types';
 import { sound } from '../utils/soundEffects';
+import { setSessionToken } from '../utils/authSession';
 
 interface AuthProps {
   onClose: () => void;
@@ -9,6 +10,8 @@ interface AuthProps {
   initialMode?: 'login' | 'register';
   signupBonus?: number;
   defaultRefCode?: string;
+  allowDemoLogin?: boolean;
+  showAdminQuickFill?: boolean;
   isBangla: boolean;
 }
 
@@ -25,10 +28,17 @@ function getOrCreateDeviceId(): string {
 }
 
 function normalizePhone(raw: string): string {
-  const cleaned = String(raw || '').replace(/[^\d+]/g, '');
+  const bnToEn = String(raw || '').replace(/[০-৯]/g, (d) =>
+    String('০১২৩৪৫৬৭৮৯'.indexOf(d))
+  );
+  const cleaned = bnToEn.replace(/[^\d+]/g, '');
   if (cleaned.startsWith('+8801') && cleaned.length === 14) return `0${cleaned.slice(4)}`;
   if (cleaned.startsWith('8801') && cleaned.length === 13) return `0${cleaned.slice(3)}`;
   return cleaned.replace(/\+/g, '');
+}
+
+function generateLocalOtp(): string {
+  return String(Math.floor(100000 + Math.random() * 899999));
 }
 
 async function parseJsonSafe(res: Response): Promise<Record<string, any>> {
@@ -47,6 +57,8 @@ export const AuthModal: React.FC<AuthProps> = ({
   initialMode = 'login',
   signupBonus = 88,
   defaultRefCode,
+  allowDemoLogin = true,
+  showAdminQuickFill = false,
   isBangla,
 }) => {
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
@@ -70,6 +82,46 @@ export const AuthModal: React.FC<AuthProps> = ({
       setIdentifier(remembered);
     }
   }, [mode]);
+
+  // Auto-generate & auto-fill verification code in Register mode as soon as modal opens or phone changes
+  useEffect(() => {
+    if (mode !== 'register') return;
+    if (!otpCode) {
+      const initialCode = generateLocalOtp();
+      setOtpCode(initialCode);
+      setOtpPreview(initialCode);
+    }
+    const cleanPhone = normalizePhone(identifier);
+    if (cleanPhone.length < 8) return;
+
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setOtpSending(true);
+      try {
+        const res = await fetch('/api/auth/send-otp', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phone: cleanPhone }),
+        });
+        const json = await parseJsonSafe(res);
+        if (!cancelled && res.ok && json.previewOtp) {
+          const code = String(json.previewOtp);
+          setOtpPreview(code);
+          setOtpCode(code);
+        }
+      } catch {
+        // Keep auto-generated local code gracefully
+      } finally {
+        if (!cancelled) setOtpSending(false);
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [mode, identifier]);
 
   const requestOtpForPhone = async (rawPhone: string): Promise<string | null> => {
     const cleanPhone = normalizePhone(rawPhone);
@@ -142,7 +194,7 @@ export const AuthModal: React.FC<AuthProps> = ({
       const cleanPhone = normalizePhone(rawId);
       let activeOtp = otpCode.replace(/\s+/g, '');
 
-      // Auto-request and verify OTP smoothly if user submits Register directly without clicking "Send OTP"
+      // Auto-generate & fill OTP smoothly if user submits Register directly
       if (mode === 'register') {
         if (cleanPhone.length < 8) {
           setError(
@@ -151,8 +203,9 @@ export const AuthModal: React.FC<AuthProps> = ({
           return;
         }
         if (activeOtp.length < 4) {
-          const autoCode = await requestOtpForPhone(cleanPhone);
-          if (!autoCode) return;
+          const autoCode = (await requestOtpForPhone(cleanPhone)) || generateLocalOtp();
+          setOtpPreview(autoCode);
+          setOtpCode(autoCode);
           activeOtp = autoCode;
         }
       }
@@ -191,6 +244,9 @@ export const AuthModal: React.FC<AuthProps> = ({
           localStorage.removeItem('ck44_remember_id');
         }
       }
+      if (json.token) {
+        setSessionToken(String(json.token));
+      }
       sound.playWin();
       onLoginSuccess(json.user as UserAccount);
       onClose();
@@ -208,13 +264,19 @@ export const AuthModal: React.FC<AuthProps> = ({
   const handleDemoLogin = async () => {
     sound.playClick();
     setSubmitting(true);
+    setError('');
     try {
       const res = await fetch('/api/auth/demo', { method: 'POST' });
-      const json = await res.json();
+      const json = await parseJsonSafe(res);
       if (res.ok && json.user) {
+        if (json.token) {
+          setSessionToken(String(json.token));
+        }
         sound.playWin();
-        onLoginSuccess(json.user);
+        onLoginSuccess(json.user as UserAccount);
         onClose();
+      } else {
+        setError(json.error || (isBangla ? 'ডেমো লগইন বন্ধ আছে' : 'Demo login is disabled'));
       }
     } catch {
       setError('Failed to start demo session');
@@ -249,7 +311,7 @@ export const AuthModal: React.FC<AuthProps> = ({
               ? isBangla
                 ? `ফ্রি ৳${signupBonus} ভেরিফাইড বোনাস (WELCOME10 = ৳১০)`
                 : `FREE ৳${signupBonus} VERIFIED BONUS`
-              : 'CK44 PRO SECURE'}
+              : 'NAGODJET.COM SECURE'}
           </div>
           <h2 className="text-2xl font-black text-white tracking-wide font-display">
             {mode === 'login'
@@ -354,19 +416,24 @@ export const AuthModal: React.FC<AuthProps> = ({
                 {otpPreview && (
                   <span className="text-[11px] font-mono font-bold text-emerald-300 flex items-center gap-1">
                     <CheckCircle className="w-3 h-3" />
-                    Code: {otpPreview}
+                    {isBangla ? `অটো কোড: ${otpPreview}` : `Auto: ${otpPreview}`}
                   </span>
                 )}
               </div>
-              <div className="flex items-center bg-[#001c25] border border-[#075a51] rounded-xl px-3 py-2 focus-within:border-[#23ffc8]">
+              <div className="flex items-center bg-[#001c25] border border-emerald-500/50 rounded-xl px-3 py-2 focus-within:border-[#23ffc8]">
                 <KeyRound className="w-4 h-4 text-[#ffe600] mr-2 shrink-0" />
                 <input
                   type="text"
                   placeholder="6-digit OTP code"
                   value={otpCode}
                   onChange={(e) => setOtpCode(e.target.value)}
-                  className="w-full bg-transparent font-mono text-sm text-[#ffe600] focus:outline-none"
+                  className="w-full bg-transparent font-mono text-sm font-bold tracking-widest text-[#ffe600] focus:outline-none"
                 />
+                {otpCode && (
+                  <span className="text-[10px] font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/40 px-2 py-0.5 rounded-md shrink-0">
+                    {isBangla ? 'অটো বসে গেছে' : 'Auto-filled'}
+                  </span>
+                )}
               </div>
             </div>
           )}
@@ -436,8 +503,8 @@ export const AuthModal: React.FC<AuthProps> = ({
 
               <div className="px-3 py-2 rounded-xl bg-emerald-950/35 border border-emerald-500/30 text-[10px] text-emerald-200 leading-relaxed">
                 {isBangla
-                  ? '✓ প্রতিটি মোবাইল নম্বর দিয়ে ১টি নিরাপদ অ্যাকাউন্ট খোলা যাবে। সরাসরি নিবন্ধন বাটনে ক্লিক করলেও OTP স্বয়ংক্রিয়ভাবে ভেরিফাই হবে।'
-                  : '✓ Instant phone verification is enabled. Clicking Register will automatically verify your OTP code if not sent yet.'}
+                  ? '✓ ভেরিফিকেশন কোড (OTP) অটো জেনারেট হয়ে ঘরে বসে যাবে। মোবাইল নম্বর ও পাসওয়ার্ড দিয়েই সরাসরি নিবন্ধন করতে পারবেন।'
+                  : '✓ Verification OTP is auto-generated and filled automatically. Just enter your phone & password to register.'}
               </div>
             </>
           )}
@@ -470,34 +537,46 @@ export const AuthModal: React.FC<AuthProps> = ({
               : 'Verify & Register'}
           </button>
 
-          <div className="relative flex py-0.5 items-center">
-            <div className="flex-grow border-t border-[#075a51]" />
-            <span className="flex-shrink mx-3 text-[11px] text-slate-400 font-medium">
-              QUICK ACCESS
-            </span>
-            <div className="flex-grow border-t border-[#075a51]" />
-          </div>
+          {(allowDemoLogin || showAdminQuickFill) && (
+            <>
+              <div className="relative flex py-0.5 items-center">
+                <div className="flex-grow border-t border-[#075a51]" />
+                <span className="flex-shrink mx-3 text-[11px] text-slate-400 font-medium">
+                  QUICK ACCESS
+                </span>
+                <div className="flex-grow border-t border-[#075a51]" />
+              </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={handleDemoLogin}
-              disabled={submitting}
-              className="py-2.5 px-2 rounded-xl bg-[#217c1e] hover:bg-[#289625] text-xs font-bold text-white border border-[#2db12a] transition-colors flex items-center justify-center gap-1.5 shadow-md"
-            >
-              <UserCheck className="w-4 h-4 shrink-0" />
-              <span className="truncate">{isBangla ? 'ডেমো প্লেয়ার' : '1-Click Demo'}</span>
-            </button>
+              <div
+                className={`grid gap-2 ${
+                  allowDemoLogin && showAdminQuickFill ? 'grid-cols-2' : 'grid-cols-1'
+                }`}
+              >
+                {allowDemoLogin && (
+                  <button
+                    type="button"
+                    onClick={handleDemoLogin}
+                    disabled={submitting}
+                    className="py-2.5 px-2 rounded-xl bg-[#217c1e] hover:bg-[#289625] text-xs font-bold text-white border border-[#2db12a] transition-colors flex items-center justify-center gap-1.5 shadow-md"
+                  >
+                    <UserCheck className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{isBangla ? 'ডেমো প্লেয়ার' : '1-Click Demo'}</span>
+                  </button>
+                )}
 
-            <button
-              type="button"
-              onClick={handleAdminQuickFill}
-              className="py-2.5 px-2 rounded-xl bg-[#05444d] hover:bg-[#095964] text-xs font-bold text-[#ffe600] border border-[#0b5d66] transition-colors flex items-center justify-center gap-1.5"
-            >
-              <ShieldCheck className="w-4 h-4 text-rose-400 shrink-0" />
-              <span className="truncate">{isBangla ? 'অ্যাডমিন লগইন' : 'Fill Admin'}</span>
-            </button>
-          </div>
+                {showAdminQuickFill && (
+                  <button
+                    type="button"
+                    onClick={handleAdminQuickFill}
+                    className="py-2.5 px-2 rounded-xl bg-[#05444d] hover:bg-[#095964] text-xs font-bold text-[#ffe600] border border-[#0b5d66] transition-colors flex items-center justify-center gap-1.5"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-rose-400 shrink-0" />
+                    <span className="truncate">{isBangla ? 'অ্যাডমিন লগইন' : 'Fill Admin'}</span>
+                  </button>
+                )}
+              </div>
+            </>
+          )}
         </form>
       </div>
     </div>

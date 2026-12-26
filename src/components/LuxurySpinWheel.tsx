@@ -279,7 +279,7 @@ export const LuxurySpinWheel: React.FC<LuxurySpinWheelProps> = ({
             {isSpinning ? '•••' : centerLabel}
           </span>
           <span className="text-[8px] font-black text-[#7c2d12] tracking-widest mt-0.5 leading-none">
-            CK44
+            NAGODJET
           </span>
         </button>
       </div>

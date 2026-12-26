@@ -3,13 +3,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Heart,
-  Loader2,
   Play,
   Search,
   Sparkles,
   X,
 } from 'lucide-react';
-import { CategoryId, GameItem, NexusPublicProvider } from '../types';
+import { CategoryId, GameItem } from '../types';
 import { PROVIDERS } from '../data/mockData';
 import { sound } from '../utils/soundEffects';
 
@@ -390,7 +389,7 @@ const PortraitGameCard: React.FC<{
       {/* Subtle bottom vignette for crisp title contrast */}
       <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/15" />
 
-      {/* Top-left Corner Provider Stamp matching CK44 JL / PG / FC ribbon */}
+      {/* Top-left Corner Provider Stamp NagodJet JL / PG / FC ribbon */}
       <div className="absolute top-0 left-0 z-10">
         <span className="inline-block px-2 py-0.5 rounded-br-lg bg-gradient-to-b from-[#ffe600] to-[#d97706] text-[#2a1200] font-black text-[10px] tracking-tighter shadow-md border-r border-b border-[#fff2a6]/80">
           {game.providerShort}
@@ -557,11 +556,6 @@ export const GameCatalog: React.FC<CatalogProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [browseAllMode, setBrowseAllMode] = useState(false);
   const [slotSubTab, setSlotSubTab] = useState<'all' | 'favorites'>('all');
-  const [publicProviders, setPublicProviders] = useState<NexusPublicProvider[]>([]);
-  const [allApiGames, setAllApiGames] = useState<GameItem[]>([]);
-  const [loadingAllGames, setLoadingAllGames] = useState(true);
-  const [liveProviderGames, setLiveProviderGames] = useState<Record<string, GameItem[]>>({});
-  const [loadingProvider, setLoadingProvider] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
 
   useEffect(() => {
@@ -574,75 +568,12 @@ export const GameCatalog: React.FC<CatalogProps> = ({
     }
   }, [externalProviderCode, onExternalProviderHandled]);
   const PAGE_SIZE = 25;
-  const fetchedCacheRef = useRef<Set<string>>(new Set());
 
-  // Load all 35 live providers AND all 4,175+ API games from nexusggr.games on mount
   useEffect(() => {
-    let active = true;
-
-    fetch('/api/nexus/public-providers')
-      .then((res) => res.json())
-      .then((json: { ok?: boolean; providers?: NexusPublicProvider[] }) => {
-        if (active && json.ok && Array.isArray(json.providers) && json.providers.length > 0) {
-          setPublicProviders(json.providers.filter((p) => Number(p.status ?? 1) === 1));
-        }
-      })
-      .catch(() => {
-        // Retain static PROVIDERS fallback gracefully
-      });
-
-    fetch('/api/nexus/public-all-games')
-      .then((res) => res.json())
-      .then((json: { ok?: boolean; games?: GameItem[] }) => {
-        if (active && json.ok && Array.isArray(json.games) && json.games.length > 0) {
-          setAllApiGames(json.games);
-        }
-      })
-      .catch(() => {
-        // Retain curated bootstrap games cleanly
-      })
-      .finally(() => {
-        if (active) setLoadingAllGames(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  // Load single provider list immediately if user clicks a provider before public-all-games resolves
-  useEffect(() => {
-    if (selectedProviderCode === 'ALL') return;
-    setCurrentPage(1);
-
-    if (allApiGames.length > 150 || fetchedCacheRef.current.has(selectedProviderCode)) {
-      return;
+    if (selectedProviderCode !== 'ALL') {
+      setCurrentPage(1);
     }
-
-    let active = true;
-    setLoadingProvider(true);
-    fetch(`/api/nexus/public-games?providerCode=${encodeURIComponent(selectedProviderCode)}`)
-      .then((res) => res.json())
-      .then((json: { ok?: boolean; games?: GameItem[] }) => {
-        if (active && json.ok && Array.isArray(json.games)) {
-          fetchedCacheRef.current.add(selectedProviderCode);
-          setLiveProviderGames((prev) => ({
-            ...prev,
-            [selectedProviderCode]: json.games || [],
-          }));
-        }
-      })
-      .catch(() => {
-        // Fall back gracefully
-      })
-      .finally(() => {
-        if (active) setLoadingProvider(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [selectedProviderCode, allApiGames.length]);
+  }, [selectedProviderCode]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -654,74 +585,51 @@ export const GameCatalog: React.FC<CatalogProps> = ({
     }
   }, [activeCategory, searchQuery]);
 
-  // Unified full catalog: curated/admin games first + all 4,175+ live NexusGGR games
-  const fullCatalog = useMemo(() => {
-    if (allApiGames.length === 0) return games;
-    const seen = new Set<string>();
-    const combined: GameItem[] = [];
-
-    for (const g of games) {
-      const key = g.gameCode
-        ? `${(g.providerCode || g.provider).toUpperCase()}:${g.gameCode}`
-        : g.id;
-      if (!seen.has(key)) {
-        seen.add(key);
-        combined.push(g);
-      }
-    }
-    for (const g of allApiGames) {
-      const key = g.gameCode
-        ? `${(g.providerCode || g.provider).toUpperCase()}:${g.gameCode}`
-        : g.id;
-      if (!seen.has(key)) {
-        seen.add(key);
-        combined.push(g);
-      }
-    }
-    return combined;
-  }, [games, allApiGames]);
+  const fullCatalog = games;
 
   const providerButtons = useMemo(() => {
-    if (publicProviders.length > 0) {
-      const totalCount = publicProviders.reduce((acc, p) => acc + (p.games || 0), 0);
+    const counts = new Map<string, { label: string; count: number }>();
+    for (const g of fullCatalog) {
+      const code = (g.providerCode || g.provider || '').toUpperCase();
+      if (!code) continue;
+      const existing = counts.get(code);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        counts.set(code, { label: g.provider || code, count: 1 });
+      }
+    }
+    if (counts.size > 0) {
       return [
         {
           code: 'ALL',
           label: isBangla
-            ? `সব প্রভাইডার (${Math.max(fullCatalog.length, totalCount).toLocaleString()})`
-            : `All Providers (${Math.max(fullCatalog.length, totalCount).toLocaleString()})`,
+            ? `সব প্রভাইডার (${fullCatalog.length.toLocaleString()})`
+            : `All Providers (${fullCatalog.length.toLocaleString()})`,
         },
-        ...publicProviders.map((p) => ({
-          code: p.code,
-          label: typeof p.games === 'number' && p.games > 0 ? `${p.name} (${p.games})` : p.name,
-        })),
+        ...Array.from(counts.entries())
+          .sort((a, b) => b[1].count - a[1].count)
+          .map(([code, info]) => ({
+            code,
+            label: `${info.label} (${info.count})`,
+          })),
       ];
     }
     return PROVIDERS.map((p) => ({
       code: p.code,
       label: p.code === 'ALL' && isBangla ? 'সব প্রভাইডার' : p.name,
     }));
-  }, [publicProviders, fullCatalog.length, isBangla]);
+  }, [fullCatalog, isBangla]);
 
-  // Combined game source filtered by selected provider
+  // Game source filtered by selected provider
   const activePool = useMemo(() => {
     if (selectedProviderCode === 'ALL') {
       return fullCatalog;
     }
-    const matchingFromFull = fullCatalog.filter(
+    return fullCatalog.filter(
       (g) => (g.providerCode || g.provider).toUpperCase() === selectedProviderCode
     );
-    const liveMatches = liveProviderGames[selectedProviderCode] || [];
-    if (liveMatches.length === 0) return matchingFromFull;
-
-    const seenKeys = new Set(
-      matchingFromFull.map((g) => `${(g.providerCode || '').toUpperCase()}:${g.gameCode || g.id}`)
-    );
-    const extras = liveMatches.filter(
-      (g) => !seenKeys.has(`${(g.providerCode || '').toUpperCase()}:${g.gameCode || g.id}`)
-    );
-    return [...matchingFromFull, ...extras];
-  }, [fullCatalog, selectedProviderCode, liveProviderGames]);
+  }, [fullCatalog, selectedProviderCode]);
 
   const filteredGames = useMemo(() => {
     return activePool.filter((game) => {
@@ -815,12 +723,6 @@ export const GameCatalog: React.FC<CatalogProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            {loadingAllGames && (
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#23ffc8]">
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#ffe600]" />
-                <span>{isBangla ? 'সব API গেম লোড হচ্ছে...' : 'Loading all API games...'}</span>
-              </span>
-            )}
             <button
               type="button"
               onClick={() => {
@@ -917,8 +819,8 @@ export const GameCatalog: React.FC<CatalogProps> = ({
                   ? activeProviderLabel
                   : browseAllMode
                   ? isBangla
-                    ? 'সকল API গেম (NexusGGR লাইভ ক্যাটালগ)'
-                    : 'All NexusGGR API Games'
+                    ? 'সকল গেম (GameCloud ক্যাটালগ)'
+                    : 'All GameCloud Games'
                   : activeCategory === 'favorites'
                   ? isBangla
                     ? 'প্রিয় স্লট গেম'
@@ -928,9 +830,6 @@ export const GameCatalog: React.FC<CatalogProps> = ({
                   : SECTION_CONFIG.find((s) => s.id === activeCategory)?.titleEn || 'Games'}
               </span>
               <span className="text-xs font-mono text-slate-400">({filteredGames.length.toLocaleString()})</span>
-              {(loadingProvider || loadingAllGames) && (
-                <Loader2 className="w-4 h-4 text-[#ffe600] animate-spin" />
-              )}
             </h3>
 
             <div className="flex items-center gap-2">
@@ -979,16 +878,7 @@ export const GameCatalog: React.FC<CatalogProps> = ({
             </div>
           </div>
 
-          {loadingProvider && filteredGames.length === 0 ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
-              {Array.from({ length: 10 }).map((_, idx) => (
-                <div
-                  key={idx}
-                  className="aspect-[3/4] w-full rounded-xl bg-[#013941]/70 border border-[#0b5d66] animate-pulse"
-                />
-              ))}
-            </div>
-          ) : filteredGames.length === 0 ? (
+          {filteredGames.length === 0 ? (
             <div className="p-10 rounded-2xl bg-[#01333b]/70 border border-[#0b5d66] text-center space-y-2">
               <p className="text-sm text-[#e0fff7]">
                 {activeCategory === 'favorites' || slotSubTab === 'favorites'

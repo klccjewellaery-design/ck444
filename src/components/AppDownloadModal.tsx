@@ -57,8 +57,8 @@ export const AppDownloadModal: React.FC<AppDownloadProps> = ({
           sound.playWin();
           setInstallNotice(
             isBangla
-              ? 'সফলভাবে CK44 PRO অ্যাপ ইনস্টল শুরু হয়েছে!'
-              : 'CK44 PRO App installed successfully!'
+              ? 'সফলভাবে NagodJet অ্যাপ ইনস্টল শুরু হয়েছে!'
+              : 'NagodJet App installed successfully!'
           );
         } else if (result === 'dismissed') {
           setInstallNotice(
@@ -125,15 +125,23 @@ export const AppDownloadModal: React.FC<AppDownloadProps> = ({
         </button>
 
         <img
-          src="/pwa-192x192.png"
-          alt="CK44 PRO App"
+          src="/icon.svg"
+          alt="NagodJet App"
           referrerPolicy="no-referrer"
           className="relative z-10 w-20 h-20 rounded-2xl shadow-[0_0_24px_rgba(255,230,0,0.3)] border-2 border-[#ffe600]/60 mb-3 object-cover"
         />
 
         <h3 className="text-xl font-black text-white font-display">
-          {isBangla ? 'CK44 PRO অফিসিয়াল অ্যাপ' : 'CK44 PRO Official App'}
+          {isBangla ? 'NagodJet অফিসিয়াল অ্যাপ (nagodjet.com)' : 'NagodJet Official App (nagodjet.com)'}
         </h3>
+        <a
+          href="https://nagodjet.com/"
+          target="_blank"
+          rel="noreferrer"
+          className="text-xs font-mono font-bold text-[#ffe600] hover:underline mt-0.5"
+        >
+          https://nagodjet.com/
+        </a>
         <p className="text-xs text-[#23ffc8] font-medium mt-1">
           {isBangla
             ? 'এক ক্লিকেই আপনার ফোনে বা পিসিতে অটো ইনস্টল করুন (PWA)'
@@ -148,7 +156,7 @@ export const AppDownloadModal: React.FC<AppDownloadProps> = ({
               <span>
                 {isBangla
                   ? 'অ্যাপ সফলভাবে ইনস্টল করা আছে!'
-                  : 'CK44 PRO App is Installed!'}
+                  : 'NagodJet App is Installed!'}
               </span>
             </div>
           ) : (

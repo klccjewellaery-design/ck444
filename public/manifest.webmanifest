@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "CK44 PRO - Official Gaming Platform",
-  "short_name": "CK44PRO",
-  "description": "CK44 | PRO official gaming platform with live casino, slots, crash games, sports betting, bKash/Nagad payments, and VIP rewards.",
+  "name": "NagodJet - nagodjet.com Official Gaming Platform",
+  "short_name": "NagodJet",
+  "description": "NagodJet (https://nagodjet.com/) official gaming platform with live casino, slots, crash games, sports betting, bKash/Nagad payments, and VIP rewards.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -12,6 +12,12 @@
   "lang": "bn",
   "categories": ["games", "entertainment"],
   "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
     {
       "src": "/pwa-192x192.png",
       "sizes": "192x192",

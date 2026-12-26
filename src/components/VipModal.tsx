@@ -77,7 +77,7 @@ export const VipModal: React.FC<VipProps> = ({
             </div>
             <div>
               <h3 className="text-base font-bold text-white font-display">
-                {isBangla ? 'CK44 ভিআইপি ক্লাব' : 'CK44 | PRO VIP Club'}
+                {isBangla ? 'NagodJet (nagodjet.com) ভিআইপি ক্লাব' : 'NAGOD | JET VIP Club'}
               </h3>
               <p className="text-[11px] text-[#23ffc8]">
                 {isBangla

@@ -65,9 +65,15 @@ export const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
           <h2 className="text-xl sm:text-2xl font-black text-[#ffe600] font-display tracking-wide">
             {isBangla ? 'ঘোষণা' : 'Announcements'}
           </h2>
-          <span className="hidden sm:inline-block text-[11px] font-bold text-[#23ffc8]/80">
-            {brandName} · {activeItems.length} {isBangla ? 'টি নোটিশ' : 'Notices'}
-          </span>
+          <a
+            href="https://nagodjet.com/"
+            target="_blank"
+            rel="noreferrer"
+            className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-bold text-[#23ffc8] hover:text-[#ffe600] transition-colors"
+          >
+            <span>{brandName} · nagodjet.com</span>
+            <span className="text-slate-400">({activeItems.length})</span>
+          </a>
         </div>
 
         {/* Two-Column Content Shell */}

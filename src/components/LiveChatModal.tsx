@@ -1,3 +1,4 @@
+import { authFetch } from '../utils/authSession';
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Send, MessageCircle } from 'lucide-react';
 import { SiteSettings, SupportMessage, UserAccount } from '../types';
@@ -25,15 +26,15 @@ export const LiveChatModal: React.FC<ChatProps> = ({ user, settings, onClose, is
           username: 'Guest',
           sender: 'admin',
           text: isBangla
-            ? 'আসসালামু আলাইকুম! CK44 ২৪/৭ লাইভ কাস্টমার কেয়ারে স্বাগতম। সরাসরি অ্যাডমিন সাপোর্ট পেতে অনুগ্রহ করে লগইন করুন অথবা নিচে হোয়াটসঅ্যাপ / টেলিগ্রামে যোগাযোগ করুন।'
-            : 'Welcome to CK44 24/7 Live Support! Log in for direct ticket history with our Admin team, or contact WhatsApp / Telegram below.',
+            ? 'আসসালামু আলাইকুম! NagodJet (nagodjet.com) ২৪/৭ লাইভ কাস্টমার কেয়ারে স্বাগতম। সরাসরি অ্যাডমিন সাপোর্ট পেতে অনুগ্রহ করে লগইন করুন অথবা নিচে হোয়াটসঅ্যাপ / টেলিগ্রামে যোগাযোগ করুন।'
+            : 'Welcome to NagodJet (nagodjet.com) 24/7 Live Support! Log in for direct ticket history with our Admin team, or contact WhatsApp / Telegram below.',
           createdAt: new Date().toISOString(),
         },
       ]);
       return;
     }
     try {
-      const res = await fetch(`/api/support/${user.id}`);
+      const res = await authFetch(`/api/support/${user.id}`);
       const json = await res.json();
       if (res.ok && Array.isArray(json.messages)) {
         if (json.messages.length === 0) {
@@ -105,7 +106,7 @@ export const LiveChatModal: React.FC<ChatProps> = ({ user, settings, onClose, is
 
     setSending(true);
     try {
-      const res = await fetch('/api/support/send', {
+      const res = await authFetch('/api/support/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId: user.id, text }),
@@ -142,7 +143,7 @@ export const LiveChatModal: React.FC<ChatProps> = ({ user, settings, onClose, is
                   ? isBangla
                     ? `অ্যাডমিন ইনবক্সের সাথে সরাসরি সংযুক্ত (${user.username})`
                     : `Connected to Admin Inbox (${user.username})`
-                  : 'CK44 Official Customer Care'}
+                  : 'NagodJet Official Care (nagodjet.com)'}
               </p>
             </div>
           </div>
@@ -166,7 +167,7 @@ export const LiveChatModal: React.FC<ChatProps> = ({ user, settings, onClose, is
             <span>WhatsApp 24/7</span>
           </a>
           <a
-            href={settings?.telegramUrl || 'https://t.me/ck44official'}
+            href={settings?.telegramUrl || 'https://t.me/nagodjetofficial'}
             target="_blank"
             rel="noopener noreferrer"
             className="py-1.5 px-3 rounded-xl bg-[#0088cc]/15 hover:bg-[#0088cc]/25 border border-[#0088cc]/50 text-[#38bdf8] text-xs font-bold flex items-center justify-center gap-1.5"

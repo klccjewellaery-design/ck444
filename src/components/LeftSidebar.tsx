@@ -252,15 +252,6 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
           </React.Fragment>
         ))}
       </div>
-
-      {/* Admin Control Panel Tile */}
-      <button
-        onClick={() => handleAction(onOpenAdmin)}
-        className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-rose-800 via-rose-700 to-rose-800 hover:brightness-110 border border-rose-400/60 text-white text-xs font-black flex items-center justify-center gap-2 shadow-[0_3px_0_0_#590922] hover:-translate-y-0.5 active:translate-y-0.5 transition-all"
-      >
-        <ShieldCheck className="w-4 h-4 text-[#ffe600]" />
-        <span>{isBangla ? 'অ্যাডমিন কন্ট্রোল (A-Z)' : 'Admin Control Panel'}</span>
-      </button>
     </div>
   );
 
@@ -282,9 +273,19 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
           />
           <aside className="relative z-10 w-[240px] max-w-[85vw] h-full bg-gradient-to-b from-[#002e35] to-[#001d24] border-r-2 border-[#0e747e] overflow-y-auto shadow-2xl animate-in slide-in-from-left duration-200">
             <div className="px-3.5 py-3 bg-[#003a38] border-b border-[#0e747e] flex items-center justify-between">
-              <span className="text-sm font-black text-[#ffe600] font-display">
-                CK44 | PRO
-              </span>
+              <a
+                href="https://nagodjet.com/"
+                target="_blank"
+                rel="noreferrer"
+                className="flex flex-col leading-tight"
+              >
+                <span className="text-sm font-black text-[#ffe600] font-display">
+                  NAGOD | JET
+                </span>
+                <span className="text-[9px] font-mono text-[#23ffc8]">
+                  nagodjet.com
+                </span>
+              </a>
               <button
                 onClick={onCloseMobile}
                 className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-[#05444d]"

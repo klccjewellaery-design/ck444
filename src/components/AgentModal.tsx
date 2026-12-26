@@ -1,3 +1,4 @@
+import { authFetch } from '../utils/authSession';
 import React, { useState } from 'react';
 import {
   X,
@@ -45,8 +46,8 @@ export const AgentModal: React.FC<AgentProps> = ({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const code = user?.referralCode || 'CK44VIP';
-  const referralLink = `${window.location.origin}/?r=${code}`;
+  const code = user?.referralCode || 'NAGODVIP';
+  const referralLink = `https://nagodjet.com/?r=${code}`;
 
   const handleCopy = () => {
     navigator.clipboard.writeText(referralLink);
@@ -65,7 +66,7 @@ export const AgentModal: React.FC<AgentProps> = ({
     setError(null);
     sound.playClick();
     try {
-      const res = await fetch(`/api/user/${user.id}/claim-affiliate`, {
+      const res = await authFetch(`/api/user/${user.id}/claim-affiliate`, {
         method: 'POST',
       });
       const json = await res.json();
@@ -301,7 +302,7 @@ export const AgentModal: React.FC<AgentProps> = ({
             <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
             <span>
               {isBangla
-                ? 'CK44 অনুমোদিত এজেন্টরা সরাসরি বিকাশ ও নগদের মাধ্যমে প্রতিদিন কমিশন উত্তোলন করতে পারেন।'
+                ? 'NagodJet (nagodjet.com) অনুমোদিত এজেন্টরা সরাসরি বিকাশ ও নগদের মাধ্যমে প্রতিদিন কমিশন উত্তোলন করতে পারেন।'
                 : 'Verified agents can transfer commission directly to main wallet and cash out via bKash/Nagad with 0% fee.'}
             </span>
           </div>

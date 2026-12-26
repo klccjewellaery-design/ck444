@@ -1,3 +1,4 @@
+import { authFetch } from '../utils/authSession';
 import React, { useState } from 'react';
 import {
   X,
@@ -19,8 +20,6 @@ import {
 import {
   BetRecord,
   MissionItem,
-  NexusBonusRecord,
-  NexusTourRecord,
   SiteSettings,
   SportsBetRecord,
   Transaction,
@@ -36,8 +35,6 @@ interface MyRewardsModalProps {
   transactions: Transaction[];
   bets: BetRecord[];
   sportsBets?: SportsBetRecord[];
-  nexusBonuses?: NexusBonusRecord[];
-  nexusTours?: NexusTourRecord[];
   settings: SiteSettings;
   onClose: () => void;
   onUserUpdate: (u: UserAccount) => void;
@@ -53,8 +50,6 @@ export const MyRewardsModal: React.FC<MyRewardsModalProps> = ({
   transactions,
   bets,
   sportsBets = [],
-  nexusBonuses = [],
-  nexusTours = [],
   settings,
   onClose,
   onUserUpdate,
@@ -96,7 +91,7 @@ export const MyRewardsModal: React.FC<MyRewardsModalProps> = ({
     setBusyId('rebate');
     sound.playClick();
     try {
-      const res = await fetch(`/api/user/${user.id}/claim-rebate`, {
+      const res = await authFetch(`/api/user/${user.id}/claim-rebate`, {
         method: 'POST',
       });
       const json = await res.json();
@@ -124,7 +119,7 @@ export const MyRewardsModal: React.FC<MyRewardsModalProps> = ({
     setBusyId('loss_cashback');
     sound.playClick();
     try {
-      const res = await fetch(`/api/user/${user.id}/claim-loss-cashback`, {
+      const res = await authFetch(`/api/user/${user.id}/claim-loss-cashback`, {
         method: 'POST',
       });
       const json = await res.json();
@@ -151,7 +146,7 @@ export const MyRewardsModal: React.FC<MyRewardsModalProps> = ({
     setBusyId('daily_login');
     sound.playClick();
     try {
-      const res = await fetch(`/api/user/${user.id}/claim-daily-login`, {
+      const res = await authFetch(`/api/user/${user.id}/claim-daily-login`, {
         method: 'POST',
       });
       const json = await res.json();
@@ -179,7 +174,7 @@ export const MyRewardsModal: React.FC<MyRewardsModalProps> = ({
     setBusyId('promo_code');
     sound.playClick();
     try {
-      const res = await fetch(`/api/user/${user.id}/claim-promo`, {
+      const res = await authFetch(`/api/user/${user.id}/claim-promo`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: promoCodeInput.trim().toUpperCase() }),
@@ -208,7 +203,7 @@ export const MyRewardsModal: React.FC<MyRewardsModalProps> = ({
     setBusyId(mission.id);
     sound.playClick();
     try {
-      const res = await fetch(`/api/user/${user.id}/claim-mission`, {
+      const res = await authFetch(`/api/user/${user.id}/claim-mission`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ missionId: mission.id }),
@@ -238,7 +233,7 @@ export const MyRewardsModal: React.FC<MyRewardsModalProps> = ({
     setBusyId('profile');
     sound.playClick();
     try {
-      const res = await fetch(`/api/user/${user.id}/profile`, {
+      const res = await authFetch(`/api/user/${user.id}/profile`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -494,70 +489,6 @@ export const MyRewardsModal: React.FC<MyRewardsModalProps> = ({
                 </button>
               </div>
 
-              {/* NexusGGR Bonus API & FreeSpin Tours granted to player */}
-              {(nexusBonuses.filter((b) => b.status !== 'cancelled').length > 0 ||
-                nexusTours.filter((t) => t.status !== 'cancelled').length > 0) && (
-                <div className="p-4 rounded-2xl bg-[#001f26] border border-[#0b5d66] space-y-2.5">
-                  <h4 className="text-xs font-black text-[#23ffc8] uppercase tracking-wider flex items-center gap-1.5">
-                    <Gift className="w-4 h-4 text-[#ffe600]" />
-                    <span>
-                      {isBangla ? 'সক্রিয় গেম বোনাস ও ফ্রি স্পিন' : 'Active Game Bonuses & Free Spins'}
-                    </span>
-                  </h4>
-                  <div className="space-y-2">
-                    {nexusBonuses
-                      .filter((b) => b.status !== 'cancelled')
-                      .map((b) => (
-                        <div
-                          key={b.id}
-                          className="p-3 rounded-xl bg-[#013941] border border-[#0b5d66] flex items-center justify-between text-xs"
-                        >
-                          <div>
-                            <div className="font-bold text-white">
-                              {b.providerCode} · {b.gameCode}
-                            </div>
-                            <div className="text-[10px] font-mono text-slate-300">
-                              ID: {b.bonusId} · Max Bet ৳{b.maxBet}
-                            </div>
-                          </div>
-                          <div className="text-right">
-                            <span className="font-mono font-black text-[#ffe600] block">
-                              ৳{b.amount.toLocaleString()}
-                            </span>
-                            <span className="text-[10px] uppercase text-emerald-300 font-bold">
-                              {b.status === 'active' ? 'ACTIVE' : 'GRANTED'}
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    {nexusTours
-                      .filter((t) => t.status !== 'cancelled')
-                      .map((t) => (
-                        <div
-                          key={t.id}
-                          className="p-3 rounded-xl bg-[#013941] border border-[#0b5d66] flex items-center justify-between text-xs"
-                        >
-                          <div>
-                            <div className="font-bold text-white">
-                              {t.spinCount} Free Spins · {t.providerCode} ({t.gameCode})
-                            </div>
-                            <div className="text-[10px] font-mono text-slate-300">
-                              Expires: {new Date(t.expirationTime).toLocaleDateString()}
-                            </div>
-                          </div>
-                          <div className="text-right">
-                            <span className="font-mono font-black text-[#23ffc8] block">
-                              ৳{t.amount.toLocaleString()}
-                            </span>
-                            <span className="text-[10px] uppercase text-[#ffe600] font-bold">
-                              {t.spinCount}x TOUR
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                  </div>
-                </div>
-              )}
             </div>
           )}
 

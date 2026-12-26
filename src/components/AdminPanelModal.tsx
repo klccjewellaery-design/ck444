@@ -1,3 +1,4 @@
+import { authFetch } from '../utils/authSession';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   X,
@@ -95,7 +96,7 @@ type AdminTab =
   | 'payments'
   | 'users'
   | 'games'
-  | 'nexus'
+  | 'gamecloud'
   | 'announcements'
   | 'marketing'
   | 'support'
@@ -196,7 +197,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
   const fetchOverview = useCallback(
     async (syncDraft = false) => {
       try {
-        const res = await fetch('/api/admin/overview');
+        const res = await authFetch('/api/admin/overview');
         const json = (await res.json()) as AdminOverview;
         setData(json);
         if (syncDraft || !settingsDraft) {
@@ -253,7 +254,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
   const handleSaveSettings = async () => {
     if (!settingsDraft) return;
     sound.playClick();
-    const res = await fetch('/api/admin/settings', {
+    const res = await authFetch('/api/admin/settings', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(settingsDraft),
@@ -272,7 +273,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
     if (!settingsDraft) return;
     const next = { ...settingsDraft, [key]: val };
     setSettingsDraft(next);
-    await fetch('/api/admin/settings', {
+    await authFetch('/api/admin/settings', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ [key]: val }),
@@ -286,7 +287,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
   const handleRunDailyWheelDraw = async () => {
     sound.playClick();
     try {
-      const res = await fetch('/api/admin/daily-wheel/draw', {
+      const res = await authFetch('/api/admin/daily-wheel/draw', {
         method: 'POST',
       });
       const json = await res.json();
@@ -309,7 +310,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
     sound.playClick();
     setTxBusyId(txId);
     try {
-      const res = await fetch(`/api/admin/transactions/${txId}/action`, {
+      const res = await authFetch(`/api/admin/transactions/${txId}/action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action }),
@@ -339,7 +340,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
   const handleUpdateGateway = async (gw: PaymentGateway, patch: Partial<PaymentGateway>) => {
     sound.playClick();
     try {
-      const res = await fetch(`/api/admin/gateways/${gw.id}`, {
+      const res = await authFetch(`/api/admin/gateways/${gw.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
@@ -369,7 +370,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
   ) => {
     sound.playClick();
     try {
-      const res = await fetch(`/api/admin/users/${userId}/adjust`, {
+      const res = await authFetch(`/api/admin/users/${userId}/adjust`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -390,7 +391,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
   const handleUpdateGame = async (gameId: string, patch: Partial<GameItem>) => {
     sound.playClick();
     try {
-      const res = await fetch(`/api/admin/games/${gameId}`, {
+      const res = await authFetch(`/api/admin/games/${gameId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
@@ -412,7 +413,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
     e.preventDefault();
     if (!newGameTitle.trim()) return;
     sound.playClick();
-    await fetch('/api/admin/games', {
+    await authFetch('/api/admin/games', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -433,7 +434,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
 
   const handleDeleteGame = async (id: string) => {
     sound.playClick();
-    await fetch(`/api/admin/games/${id}`, { method: 'DELETE' });
+    await authFetch(`/api/admin/games/${id}`, { method: 'DELETE' });
     notify('Game removed');
     await fetchOverview(false);
     onSyncFrontend();
@@ -443,7 +444,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
     e.preventDefault();
     if (!newMatchTeam1.trim() || !newMatchTeam2.trim()) return;
     sound.playClick();
-    await fetch('/api/admin/sports', {
+    await authFetch('/api/admin/sports', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -466,7 +467,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
 
   const handleSettleMatch = async (matchId: string, winner: string) => {
     sound.playWin();
-    const res = await fetch(`/api/admin/sports/${matchId}/settle`, {
+    const res = await authFetch(`/api/admin/sports/${matchId}/settle`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ winner }),
@@ -480,7 +481,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
   const handleAddBanner = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newBannerTitle.trim()) return;
-    await fetch('/api/admin/banners', {
+    await authFetch('/api/admin/banners', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -497,7 +498,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
   };
 
   const handleToggleBanner = async (b: BannerSlide) => {
-    await fetch(`/api/admin/banners/${b.id}`, {
+    await authFetch(`/api/admin/banners/${b.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ active: !b.active }),
@@ -510,7 +511,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
     e.preventDefault();
     if (!editingBanner) return;
     sound.playClick();
-    const res = await fetch(`/api/admin/banners/${editingBanner.id}`, {
+    const res = await authFetch(`/api/admin/banners/${editingBanner.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(editingBanner),
@@ -526,7 +527,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
   };
 
   const handleDeleteBanner = async (id: string) => {
-    await fetch(`/api/admin/banners/${id}`, { method: 'DELETE' });
+    await authFetch(`/api/admin/banners/${id}`, { method: 'DELETE' });
     if (editingBanner?.id === id) setEditingBanner(null);
     notify('Banner deleted');
     await fetchOverview(false);
@@ -536,13 +537,13 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
   const handleAddPromo = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPromoTitle.trim()) return;
-    await fetch('/api/admin/promotions', {
+    await authFetch('/api/admin/promotions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         title: newPromoTitle.trim(),
         titleBn: newPromoTitle.trim(),
-        code: newPromoCode.trim().toUpperCase() || 'CK44',
+        code: newPromoCode.trim().toUpperCase() || 'NAGOD',
         bonusPercent: newPromoPercent,
       }),
     });
@@ -553,7 +554,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
   };
 
   const handleTogglePromo = async (p: Promotion) => {
-    await fetch(`/api/admin/promotions/${p.id}`, {
+    await authFetch(`/api/admin/promotions/${p.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ active: !p.active }),
@@ -565,7 +566,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
   const handleAddMission = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newMissionTitle.trim()) return;
-    await fetch('/api/admin/missions', {
+    await authFetch('/api/admin/missions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -583,7 +584,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
   };
 
   const handleToggleMission = async (m: MissionItem) => {
-    await fetch(`/api/admin/missions/${m.id}`, {
+    await authFetch(`/api/admin/missions/${m.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ active: !m.active }),
@@ -593,7 +594,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
   };
 
   const handleDeleteMission = async (id: string) => {
-    await fetch(`/api/admin/missions/${id}`, { method: 'DELETE' });
+    await authFetch(`/api/admin/missions/${id}`, { method: 'DELETE' });
     notify('Mission removed');
     await fetchOverview(false);
     onSyncFrontend();
@@ -603,7 +604,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
     const txt = (customText ?? adminReplyText).trim();
     if (!selectedChatUserId || !txt) return;
     sound.playClick();
-    await fetch('/api/admin/support/reply', {
+    await authFetch('/api/admin/support/reply', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ userId: selectedChatUserId, text: txt }),
@@ -646,7 +647,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
       group: isBangla ? 'গেম ও এপিআই' : 'Games & API',
       items: [
         { id: 'games', label: isBangla ? 'গেম ও স্পোর্টস' : 'Games & Sports', icon: <Gamepad2 className="w-4 h-4 shrink-0" /> },
-        { id: 'nexus', label: 'GameCloud API', icon: <Plug className="w-4 h-4 shrink-0" /> },
+        { id: 'gamecloud', label: 'GameCloud API', icon: <Plug className="w-4 h-4 shrink-0" /> },
       ],
     },
     {
@@ -720,7 +721,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-black text-white font-display truncate">
-                {settingsDraft?.brandLeft || 'CK44'} | {settingsDraft?.brandRight || 'PRO'} — Master Back-Office
+                {settingsDraft?.brandLeft || 'NAGOD'} | {settingsDraft?.brandRight || 'JET'} — Master Back-Office
               </h2>
               <p className="text-[10px] sm:text-[11px] text-[#23ffc8] truncate">
                 {activeTabLabel} ·{' '}
@@ -997,7 +998,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
                           const nextMode =
                             settingsDraft.paymentGatewayMode === 'manual' ? 'api' : 'manual';
                           setSettingsDraft({ ...settingsDraft, paymentGatewayMode: nextMode });
-                          await fetch('/api/admin/settings', {
+                          await authFetch('/api/admin/settings', {
                             method: 'PUT',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ paymentGatewayMode: nextMode }),
@@ -1091,6 +1092,191 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
                             : 'PAUSED (OFF)'}
                         </div>
                       </button>
+                    </div>
+                  </div>
+
+                  {/* Security, Auth & Betting Rules Control Panel */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-[#002a33] border border-[#0b5d66] space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-xs sm:text-sm font-bold text-[#23ffc8] flex items-center gap-2 uppercase tracking-wider">
+                        <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                        Security, Auth & Betting Rules (Admin Controls)
+                      </h3>
+                      <span className="text-[10px] font-mono text-emerald-300 bg-emerald-950/60 border border-emerald-500/40 px-2.5 py-0.5 rounded-full">
+                        scrypt + Signed Session Active
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                      <button
+                        onClick={() =>
+                          handleToggleSettingBool(
+                            'sportsBettingEnabled',
+                            settingsDraft.sportsBettingEnabled === false
+                          )
+                        }
+                        className={`p-3.5 rounded-xl border text-left transition-all ${
+                          settingsDraft.sportsBettingEnabled !== false
+                            ? 'bg-emerald-950/50 border-emerald-400 text-emerald-300'
+                            : 'bg-rose-950/50 border-rose-500 text-rose-300'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">Sports Betting</div>
+                        <div className="text-sm font-black font-mono mt-1">
+                          {settingsDraft.sportsBettingEnabled !== false ? 'ON (OPEN)' : 'OFF (PAUSED)'}
+                        </div>
+                      </button>
+
+                      <button
+                        onClick={() =>
+                          handleToggleSettingBool(
+                            'localGamesEnabled',
+                            settingsDraft.localGamesEnabled === false
+                          )
+                        }
+                        className={`p-3.5 rounded-xl border text-left transition-all ${
+                          settingsDraft.localGamesEnabled !== false
+                            ? 'bg-emerald-950/50 border-emerald-400 text-emerald-300'
+                            : 'bg-rose-950/50 border-rose-500 text-rose-300'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">Local Simulator Games</div>
+                        <div className="text-sm font-black font-mono mt-1">
+                          {settingsDraft.localGamesEnabled !== false ? 'ON (OPEN)' : 'OFF (PAUSED)'}
+                        </div>
+                      </button>
+
+                      <button
+                        onClick={() =>
+                          handleToggleSettingBool(
+                            'welcomeBonusOncePerUser',
+                            settingsDraft.welcomeBonusOncePerUser === false
+                          )
+                        }
+                        className={`p-3.5 rounded-xl border text-left transition-all ${
+                          settingsDraft.welcomeBonusOncePerUser !== false
+                            ? 'bg-emerald-950/50 border-emerald-400 text-emerald-300'
+                            : 'bg-amber-950/50 border-amber-400 text-amber-300'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">Welcome Bonus Rule</div>
+                        <div className="text-sm font-black font-mono mt-1">
+                          {settingsDraft.welcomeBonusOncePerUser !== false
+                            ? '1ST DEPOSIT ONLY'
+                            : 'UNLIMITED'}
+                        </div>
+                      </button>
+
+                      <button
+                        onClick={() =>
+                          handleToggleSettingBool(
+                            'strictConsecutiveLoginDays',
+                            settingsDraft.strictConsecutiveLoginDays === false
+                          )
+                        }
+                        className={`p-3.5 rounded-xl border text-left transition-all ${
+                          settingsDraft.strictConsecutiveLoginDays !== false
+                            ? 'bg-emerald-950/50 border-emerald-400 text-emerald-300'
+                            : 'bg-amber-950/50 border-amber-400 text-amber-300'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">3-Day Login Bonus</div>
+                        <div className="text-sm font-black font-mono mt-1">
+                          {settingsDraft.strictConsecutiveLoginDays !== false
+                            ? 'STRICT STREAK'
+                            : 'ANY 3 DAYS'}
+                        </div>
+                      </button>
+
+                      <button
+                        onClick={() =>
+                          handleToggleSettingBool(
+                            'allowDemoLogin',
+                            settingsDraft.allowDemoLogin === false
+                          )
+                        }
+                        className={`p-3.5 rounded-xl border text-left transition-all ${
+                          settingsDraft.allowDemoLogin !== false
+                            ? 'bg-cyan-950/50 border-cyan-400 text-cyan-300'
+                            : 'bg-[#013941] border-[#0b5d66] text-slate-400'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">1-Click Demo Login</div>
+                        <div className="text-sm font-black font-mono mt-1">
+                          {settingsDraft.allowDemoLogin !== false ? 'ENABLED' : 'DISABLED'}
+                        </div>
+                      </button>
+
+                      <button
+                        onClick={() =>
+                          handleToggleSettingBool(
+                            'showAdminQuickFill',
+                            !settingsDraft.showAdminQuickFill
+                          )
+                        }
+                        className={`p-3.5 rounded-xl border text-left transition-all ${
+                          settingsDraft.showAdminQuickFill
+                            ? 'bg-rose-950/50 border-rose-400 text-rose-300'
+                            : 'bg-emerald-950/50 border-emerald-400 text-emerald-300'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">Admin Quick-Fill Btn</div>
+                        <div className="text-sm font-black font-mono mt-1">
+                          {settingsDraft.showAdminQuickFill ? 'VISIBLE (DEV)' : 'HIDDEN (SAFE)'}
+                        </div>
+                      </button>
+
+                      <button
+                        onClick={() =>
+                          handleToggleSettingBool(
+                            'requireGameCloudSecret',
+                            settingsDraft.requireGameCloudSecret === false
+                          )
+                        }
+                        className={`p-3.5 rounded-xl border text-left transition-all ${
+                          settingsDraft.requireGameCloudSecret !== false
+                            ? 'bg-emerald-950/50 border-emerald-400 text-emerald-300'
+                            : 'bg-rose-950/50 border-rose-500 text-rose-300'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">GameCloud Secret Gate</div>
+                        <div className="text-sm font-black font-mono mt-1">
+                          {settingsDraft.requireGameCloudSecret !== false
+                            ? 'REQUIRED (SAFE)'
+                            : 'OPTIONAL'}
+                        </div>
+                      </button>
+
+                      <div className="p-3 rounded-xl border border-[#0b5d66] bg-[#013941] flex flex-col justify-between gap-1.5">
+                        <label className="text-[11px] font-bold text-[#23ffc8]">
+                          Max Local Payout Mult (x)
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="number"
+                            min={2}
+                            max={200}
+                            value={settingsDraft.maxLocalGamePayoutMultiplier ?? 25}
+                            onChange={(e) =>
+                              setSettingsDraft({
+                                ...settingsDraft,
+                                maxLocalGamePayoutMultiplier: Math.max(
+                                  2,
+                                  Math.min(200, Number(e.target.value) || 25)
+                                ),
+                              })
+                            }
+                            className="w-full px-2.5 py-1 rounded-lg bg-[#001d24] border border-[#0b5d66] text-xs font-mono font-bold text-[#ffe600] focus:outline-none focus:border-[#23ffc8]"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleSaveSettings}
+                            className="px-2.5 py-1 rounded-lg bg-[#ffe600] text-[#421700] text-[10px] font-black shrink-0 hover:brightness-105"
+                          >
+                            Save
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   </div>
 
@@ -3040,7 +3226,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
               )}
 
               {/* 8. GAMECLOUD API v1.1 */}
-              {tab === 'nexus' && (
+              {tab === 'gamecloud' && (
                 <GameCloudAdminSection
                   users={data.users}
                   onRefreshParent={() => fetchOverview(false)}

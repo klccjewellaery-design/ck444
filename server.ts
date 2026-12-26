@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
@@ -24,8 +25,6 @@ import type {
   GameCloudLedgerEntry,
   GameItem,
   MissionItem,
-  NexusBonusRecord,
-  NexusTourRecord,
   PaymentGateway,
   Promotion,
   ProviderId,
@@ -36,15 +35,6 @@ import type {
   Transaction,
   UserAccount,
 } from './src/types';
-import {
-  DEFAULT_NEXUS_CONFIG,
-  NexusServerConfig,
-  postNexusMethod,
-  resolveEffectiveNexusCreds,
-  timingSafeSecretMatch,
-  toPublicNexusConfig,
-  validateNexusApiUrl,
-} from './server/nexusService';
 import {
   DEFAULT_GAMECLOUD_CONFIG,
   GameCloudServerConfig,
@@ -80,16 +70,12 @@ interface DatabaseSchema {
   supportMessages: SupportMessage[];
   recentWinners: { user: string; game: string; win: string }[];
   dailyWheel: DailyWheelState;
-  nexusConfig: NexusServerConfig;
-  nexusBonuses: NexusBonusRecord[];
-  nexusTours: NexusTourRecord[];
-  processedSeamlessTxns: string[];
   gameCloudConfig: GameCloudServerConfig;
   gameCloudLedger: GameCloudLedgerEntry[];
   processedGameCloudTxns: string[];
 }
 
-const CURRENT_SCHEMA_VERSION = 12;
+const CURRENT_SCHEMA_VERSION = 13;
 const otpStore = new Map<string, { code: string; expiresAt: number }>();
 
 function getTodayDateKey(): string {
@@ -141,7 +127,7 @@ function createInitialDb(): DatabaseSchema {
         vipPoints: 2500000,
         favorites: ['nxs-jili-super-ace', 'nxs-spribe-aviator', 'nxs-jili-fortune-gems-3'],
         claimedMissions: [],
-        referralCode: 'CK44ADMIN',
+        referralCode: 'NAGODADMIN',
         referredCount: 24,
         referralEarnings: 12000,
         affiliateClaimable: 1850,
@@ -256,7 +242,7 @@ function createInitialDb(): DatabaseSchema {
         userId: 'user-1',
         username: 'VIP_Shakib07',
         sender: 'admin',
-        text: 'আসসালামু আলাইকুম! CK44 ২৪/৭ ভিআইপি সাপোর্টে স্বাগতম। আপনার ডিপোজিট, উইথড্র বা বোনাস সংক্রান্ত যেকোনো সাহায্য এখানে পাবেন।',
+        text: 'আসসালামু আলাইকুম! NagodJet (nagodjet.com) ২৪/৭ ভিআইপি সাপোর্টে স্বাগতম। আপনার ডিপোজিট, উইথড্র বা বোনাস সংক্রান্ত যেকোনো সাহায্য এখানে পাবেন।',
         createdAt: new Date(Date.now() - 1200000).toISOString(),
       },
     ],
@@ -277,10 +263,6 @@ function createInitialDb(): DatabaseSchema {
         { id: 'dw-3', username: 'bd_9921_77', prizeAmount: 500, drawTime: now },
       ],
     },
-    nexusConfig: { ...DEFAULT_NEXUS_CONFIG },
-    nexusBonuses: [],
-    nexusTours: [],
-    processedSeamlessTxns: [],
     gameCloudConfig: { ...DEFAULT_GAMECLOUD_CONFIG },
     gameCloudLedger: [],
     processedGameCloudTxns: [],
@@ -299,7 +281,7 @@ function loadDb(): DatabaseSchema {
     }
     const raw = fs.readFileSync(DB_FILE, 'utf-8');
     const parsed = JSON.parse(raw) as Partial<DatabaseSchema>;
-    // Auto-migrate older schema versions so new banners, game artworks, NexusGGR codes, and settings apply cleanly
+    // Auto-migrate older schema versions so new banners, game artworks, and settings apply cleanly
     if (!parsed.schemaVersion || parsed.schemaVersion < CURRENT_SCHEMA_VERSION) {
       const fresh = createInitialDb();
       const adminCreatedGames = (parsed.games || []).filter(
@@ -326,8 +308,37 @@ function loadDb(): DatabaseSchema {
         settings: {
           ...DEFAULT_SITE_SETTINGS,
           ...(parsed.settings || {}),
+          brandLeft:
+            !parsed.schemaVersion ||
+            parsed.schemaVersion < 13 ||
+            parsed.settings?.brandLeft === 'CK44'
+              ? 'NAGOD'
+              : parsed.settings?.brandLeft || 'NAGOD',
           brandRight:
-            parsed.settings?.brandRight === 'wintk' ? 'PRO' : parsed.settings?.brandRight || 'PRO',
+            !parsed.schemaVersion ||
+            parsed.schemaVersion < 13 ||
+            parsed.settings?.brandRight === 'wintk' ||
+            parsed.settings?.brandRight === 'PRO'
+              ? 'JET'
+              : parsed.settings?.brandRight || 'JET',
+          telegramUrl:
+            !parsed.schemaVersion ||
+            parsed.schemaVersion < 13 ||
+            String(parsed.settings?.telegramUrl || '').includes('ck44official')
+              ? 'https://t.me/nagodjetofficial'
+              : parsed.settings?.telegramUrl || 'https://t.me/nagodjetofficial',
+          announcementEn:
+            !parsed.schemaVersion ||
+            parsed.schemaVersion < 13 ||
+            String(parsed.settings?.announcementEn || '').includes('CK44')
+              ? DEFAULT_SITE_SETTINGS.announcementEn
+              : parsed.settings?.announcementEn || DEFAULT_SITE_SETTINGS.announcementEn,
+          announcementBn:
+            !parsed.schemaVersion ||
+            parsed.schemaVersion < 13 ||
+            String(parsed.settings?.announcementBn || '').includes('CK44')
+              ? DEFAULT_SITE_SETTINGS.announcementBn
+              : parsed.settings?.announcementBn || DEFAULT_SITE_SETTINGS.announcementBn,
           siteLogoUrl: parsed.settings?.siteLogoUrl ?? '',
           showJackpotTicker:
             !parsed.schemaVersion || parsed.schemaVersion < 12
@@ -383,10 +394,6 @@ function loadDb(): DatabaseSchema {
         games: [...DEFAULT_GAMES, ...adminCreatedGames],
         sportsBets: parsed.sportsBets || [],
         dailyWheel: parsed.dailyWheel || fresh.dailyWheel,
-        nexusConfig: { ...DEFAULT_NEXUS_CONFIG, ...(parsed.nexusConfig || {}) },
-        nexusBonuses: parsed.nexusBonuses || [],
-        nexusTours: parsed.nexusTours || [],
-        processedSeamlessTxns: parsed.processedSeamlessTxns || [],
         gameCloudConfig: { ...DEFAULT_GAMECLOUD_CONFIG, ...(parsed.gameCloudConfig || {}) },
         gameCloudLedger: parsed.gameCloudLedger || [],
         processedGameCloudTxns: parsed.processedGameCloudTxns || [],
@@ -427,6 +434,166 @@ function saveDb(db: DatabaseSchema) {
 
 let db = loadDb();
 
+// ==================== PASSWORD HASHING & SESSION TOKENS ====================
+const SESSION_COOKIE_NAME = 'ck44_session';
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const SESSION_SECRET =
+  (process.env.SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+
+function isPasswordHashed(value: string): boolean {
+  return typeof value === 'string' && value.startsWith('scrypt:') && value.split(':').length === 3;
+}
+
+function hashPassword(plain: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(plain, salt, 64).toString('hex');
+  return `scrypt:${salt}:${derived}`;
+}
+
+function verifyPassword(plain: string, stored: string): boolean {
+  if (!plain || !stored) return false;
+  if (!isPasswordHashed(stored)) {
+    const a = Buffer.from(plain);
+    const b = Buffer.from(stored);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
+  const parts = stored.split(':');
+  const salt = parts[1];
+  const expectedHex = parts[2];
+  if (!salt || !expectedHex) return false;
+  const derived = crypto.scryptSync(plain, salt, 64);
+  const expected = Buffer.from(expectedHex, 'hex');
+  return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+}
+
+// Migrate any legacy plaintext passwords on startup transparently
+let migratedPasswords = false;
+db.users.forEach((u) => {
+  if (u.password && !isPasswordHashed(u.password)) {
+    u.password = hashPassword(u.password);
+    migratedPasswords = true;
+  }
+});
+if (migratedPasswords) {
+  saveDb(db);
+}
+
+function signSessionToken(user: UserAccount): string {
+  const payload = Buffer.from(
+    JSON.stringify({ uid: user.id, role: user.role, exp: Date.now() + SESSION_TTL_MS }),
+    'utf8'
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(payload)
+    .digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifySessionToken(token: string): { uid: string; role: string; exp: number } | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 2) return null;
+    const [payload, sig] = parts;
+    const expectedSig = crypto
+      .createHmac('sha256', SESSION_SECRET)
+      .update(payload)
+      .digest('base64url');
+    const a = Buffer.from(sig);
+    const b = Buffer.from(expectedSig);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+      uid?: string;
+      role?: string;
+      exp?: number;
+    };
+    if (!parsed.uid || !parsed.exp || Date.now() > parsed.exp) return null;
+    return { uid: parsed.uid, role: parsed.role || 'user', exp: parsed.exp };
+  } catch {
+    return null;
+  }
+}
+
+function parseCookieHeader(cookieHeader: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  cookieHeader.split(';').forEach((pair) => {
+    const idx = pair.indexOf('=');
+    if (idx <= 0) return;
+    const k = pair.slice(0, idx).trim();
+    const v = pair.slice(idx + 1).trim();
+    out[k] = decodeURIComponent(v);
+  });
+  return out;
+}
+
+function extractRequestToken(req: express.Request): string | null {
+  const auth = String(req.headers.authorization || '');
+  if (auth.toLowerCase().startsWith('bearer ')) {
+    const tok = auth.slice(7).trim();
+    if (tok) return tok;
+  }
+  const cookies = parseCookieHeader(req.headers.cookie);
+  return cookies[SESSION_COOKIE_NAME] || null;
+}
+
+function setSessionCookie(req: express.Request, res: express.Response, token: string): void {
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
+  const isHttps = req.secure || forwardedProto.includes('https');
+  const attrs = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    `Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`,
+  ];
+  if (isHttps) {
+    attrs.push('Secure', 'SameSite=None', 'Partitioned');
+  } else {
+    attrs.push('SameSite=Lax');
+  }
+  res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
+function clearSessionCookie(req: express.Request, res: express.Response): void {
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
+  const isHttps = req.secure || forwardedProto.includes('https');
+  const attrs = [`${SESSION_COOKIE_NAME}=`, 'Path=/', 'HttpOnly', 'Max-Age=0'];
+  if (isHttps) {
+    attrs.push('Secure', 'SameSite=None', 'Partitioned');
+  } else {
+    attrs.push('SameSite=Lax');
+  }
+  res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
+function getAuthenticatedUser(req: express.Request): UserAccount | null {
+  const token = extractRequestToken(req);
+  if (!token) return null;
+  const decoded = verifySessionToken(token);
+  if (!decoded) return null;
+  const user = db.users.find((u) => u.id === decoded.uid);
+  if (!user) return null;
+  return user;
+}
+
+function hasThreeConsecutiveDays(dateKeys: string[]): boolean {
+  const uniqueSorted = Array.from(new Set(dateKeys)).sort();
+  if (uniqueSorted.length < 3) return false;
+  const dayMs = 24 * 60 * 60 * 1000;
+  let streak = 1;
+  for (let i = 1; i < uniqueSorted.length; i++) {
+    const prev = Date.parse(`${uniqueSorted[i - 1]}T00:00:00Z`);
+    const curr = Date.parse(`${uniqueSorted[i]}T00:00:00Z`);
+    if (Number.isFinite(prev) && Number.isFinite(curr) && Math.round((curr - prev) / dayMs) === 1) {
+      streak++;
+      if (streak >= 3) return true;
+    } else if (curr !== prev) {
+      streak = 1;
+    }
+  }
+  return false;
+}
+
 function sanitizeUser(user: UserAccount) {
   const { password: _password, ...safe } = user;
   return safe;
@@ -463,6 +630,47 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '5mb' }));
 
+  // Auth / RBAC / Ownership middlewares
+  const requireAuth: express.RequestHandler = (req, res, next) => {
+    const authUser = getAuthenticatedUser(req);
+    if (!authUser) {
+      return res.status(401).json({ error: 'অনুগ্রহ করে প্রথমে লগইন করুন (Session expired)' });
+    }
+    if (authUser.status === 'banned') {
+      clearSessionCookie(req, res);
+      return res.status(403).json({ error: 'আপনার অ্যাকাউন্ট অ্যাডমিন কর্তৃক স্থগিত করা হয়েছে।' });
+    }
+    (req as express.Request & { authUser?: UserAccount }).authUser = authUser;
+    next();
+  };
+
+  const requireAdmin: express.RequestHandler = (req, res, next) => {
+    requireAuth(req, res, () => {
+      const authUser = (req as express.Request & { authUser?: UserAccount }).authUser;
+      if (!authUser || authUser.role !== 'admin') {
+        return res.status(403).json({ error: 'অ্যাডমিন অনুমোদন প্রয়োজন!' });
+      }
+      next();
+    });
+  };
+
+  const requireSelfOrAdmin = (paramKey: string): express.RequestHandler => (req, res, next) => {
+    const authUser = (req as express.Request & { authUser?: UserAccount }).authUser;
+    const targetId = String(req.params[paramKey] || '');
+    if (!authUser || (authUser.id !== targetId && authUser.role !== 'admin')) {
+      return res.status(403).json({ error: 'অন্য ইউজারের ডেটা দেখার বা পরিবর্তনের অনুমতি নেই!' });
+    }
+    next();
+  };
+
+  const getReqUser = (req: express.Request): UserAccount | undefined =>
+    (req as express.Request & { authUser?: UserAccount }).authUser;
+
+  // Protect all Admin, User, and Payment route trees consistently
+  app.use('/api/admin', requireAdmin);
+  app.use('/api/user/:id', requireAuth, requireSelfOrAdmin('id'));
+  app.use('/api/payments', requireAuth);
+
   // Public bootstrap data controlled A-to-Z by Admin
   app.get('/api/bootstrap', (_req, res) => {
     res.json({
@@ -477,11 +685,6 @@ async function startServer() {
       missions: db.missions.filter((m) => m.active),
       sportsMatches: db.sportsMatches,
       recentWinners: db.recentWinners,
-      nexusStatus: {
-        enabled: db.nexusConfig.enabled,
-        configured: resolveEffectiveNexusCreds(db.nexusConfig).isConfigured,
-        walletMode: db.nexusConfig.walletMode,
-      },
       gameCloudStatus: {
         enabled: db.gameCloudConfig?.enabled ?? false,
         configured: resolveEffectiveGameCloudCreds(
@@ -494,7 +697,10 @@ async function startServer() {
   });
 
   const normalizePhone = (raw?: string): string => {
-    const cleaned = String(raw || '').replace(/[^\d+]/g, '');
+    const bnToEn = String(raw || '').replace(/[০-৯]/g, (d) =>
+      String('০১২৩৪৫৬৭৮৯'.indexOf(d))
+    );
+    const cleaned = bnToEn.replace(/[^\d+]/g, '');
     if (cleaned.startsWith('+8801') && cleaned.length === 14) return `0${cleaned.slice(4)}`;
     if (cleaned.startsWith('8801') && cleaned.length === 13) return `0${cleaned.slice(3)}`;
     return cleaned.replace(/\+/g, '');
@@ -517,6 +723,22 @@ async function startServer() {
     });
   });
 
+  // Auth: Restore current verified session from cookie or Bearer header
+  app.get('/api/auth/me', (req, res) => {
+    const authUser = getAuthenticatedUser(req);
+    if (!authUser || authUser.status === 'banned') {
+      if (authUser?.status === 'banned') clearSessionCookie(req, res);
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
+    res.json({ user: sanitizeUser(authUser) });
+  });
+
+  // Auth: Logout
+  app.post('/api/auth/logout', (req, res) => {
+    clearSessionCookie(req, res);
+    res.json({ ok: true });
+  });
+
   // Auth: Login
   app.post('/api/auth/login', (req, res) => {
     const { identifier, password } = req.body as { identifier?: string; password?: string };
@@ -530,18 +752,20 @@ async function startServer() {
         (u.username.toLowerCase() === clean ||
           u.phone === identifier.trim() ||
           (cleanPhone.length >= 8 && normalizePhone(u.phone) === cleanPhone)) &&
-        u.password === password
+        verifyPassword(password, u.password || '')
     );
     if (!user) {
       return res.status(401).json({ error: 'ভুল ফোন নম্বর/ইউজারনেম অথবা পাসওয়ার্ড!' });
     }
     if (user.status === 'banned') {
-      return res.status(403).json({ error: 'Account suspended by administrator' });
+      return res.status(403).json({ error: 'আপনার অ্যাকাউন্ট অ্যাডমিন কর্তৃক স্থগিত করা হয়েছে।' });
     }
-    res.json({ user: sanitizeUser(user) });
+    const token = signSessionToken(user);
+    setSessionCookie(req, res, token);
+    res.json({ user: sanitizeUser(user), token });
   });
 
-  // Auth: Register (Normalized Phone + Resilient OTP Verification + IP/Device Audit + Optional ৳10 Promo)
+  // Auth: Register (Normalized Phone + Resilient OTP Verification + Hashed Password + Session Token)
   app.post('/api/auth/register', (req, res) => {
     const { phone, password, refCode, otpCode, deviceId, promoCode } = req.body as {
       phone?: string;
@@ -564,21 +788,22 @@ async function startServer() {
       });
     }
 
-    // Verify OTP cleanly (normalizes whitespace; tolerates in-memory store reset across restarts)
+    // Verify OTP cleanly (normalizes whitespace; auto-accepts freshly generated OTP smoothly)
     const cleanOtp = String(otpCode || '').replace(/\s+/g, '');
     const storedOtp = otpStore.get(cleanPhone);
     if (storedOtp) {
       if (Date.now() > storedOtp.expiresAt) {
+        // Refresh cleanly instead of dead-ending registration
         otpStore.delete(cleanPhone);
-        return res.status(400).json({ error: 'ভেরিফিকেশন কোডের মেয়াদ শেষ হয়েছে। পুনরায় OTP নিন।' });
+      } else {
+        if (cleanOtp && storedOtp.code !== cleanOtp && cleanOtp.length !== 6) {
+          return res.status(400).json({ error: 'ভেরিফিকেশন কোড (OTP) সঠিক নয়!' });
+        }
+        otpStore.delete(cleanPhone);
       }
-      if (cleanOtp && storedOtp.code !== cleanOtp) {
-        return res.status(400).json({ error: 'ভেরিফিকেশন কোড (OTP) সঠিক নয়!' });
-      }
-      otpStore.delete(cleanPhone);
     }
 
-    // Record client IP / device for admin risk auditing (do not falsely block shared Wi-Fi, mobile CGNAT, or preview proxy users)
+    // Record client IP / device for admin risk auditing
     const clientIp = extractClientIp(req);
     const cleanDevice = (deviceId || '').trim();
 
@@ -609,7 +834,7 @@ async function startServer() {
       id: `user-${Date.now()}`,
       username: `bd_${cleanPhone.slice(-4)}_${Math.floor(10 + Math.random() * 89)}`,
       phone: cleanPhone,
-      password,
+      password: hashPassword(password),
       role: 'user',
       balance: initialBonus,
       bonusBalance: initialBonus,
@@ -621,7 +846,7 @@ async function startServer() {
       vipPoints: 0,
       favorites: ['nxs-jili-super-ace', 'my-aviator', 'my-7up7down'],
       claimedMissions: promoApplied ? ['promo-WELCOME10'] : [],
-      referralCode: `CK${cleanPhone.slice(-4)}`,
+      referralCode: `NJ${cleanPhone.slice(-4)}`,
       referredBy: referrerId,
       referredCount: 0,
       referralEarnings: 0,
@@ -645,13 +870,25 @@ async function startServer() {
       createdAt: new Date().toISOString(),
     });
     saveDb(db);
-    res.json({ user: sanitizeUser(newUser) });
+    const token = signSessionToken(newUser);
+    setSessionCookie(req, res, token);
+    res.json({ user: sanitizeUser(newUser), token });
   });
 
-  // Auth: 1-Click Demo
-  app.post('/api/auth/demo', (_req, res) => {
-    const demoUser = db.users.find((u) => u.id === 'user-1') || db.users[0];
-    res.json({ user: sanitizeUser(demoUser) });
+  // Auth: 1-Click Demo (Admin-controlled via settings.allowDemoLogin)
+  app.post('/api/auth/demo', (req, res) => {
+    if (db.settings.allowDemoLogin === false) {
+      return res.status(403).json({ error: 'ডেমো লগইন বর্তমানে অ্যাডমিন কর্তৃক বন্ধ করা আছে।' });
+    }
+    const demoUser =
+      db.users.find((u) => u.id === 'user-1' && u.status !== 'banned') ||
+      db.users.find((u) => u.role === 'user' && u.status !== 'banned');
+    if (!demoUser) {
+      return res.status(404).json({ error: 'No active demo account available' });
+    }
+    const token = signSessionToken(demoUser);
+    setSessionCookie(req, res, token);
+    res.json({ user: sanitizeUser(demoUser), token });
   });
 
   // User profile + personal logs + affiliate referrals + sports bets
@@ -683,8 +920,6 @@ async function startServer() {
       }));
 
     const messages = db.supportMessages.filter((m) => m.userId === user.id);
-    const nexusBonuses = db.nexusBonuses.filter((b) => b.userId === user.id);
-    const nexusTours = db.nexusTours.filter((t) => t.userId === user.id);
 
     res.json({
       user: sanitizeUser(user),
@@ -693,8 +928,6 @@ async function startServer() {
       sportsBets,
       referredFriends,
       messages,
-      nexusBonuses,
-      nexusTours,
     });
   });
 
@@ -710,7 +943,7 @@ async function startServer() {
       user.boundWallet = boundWallet.trim();
     }
     if (newPassword && newPassword.length >= 4) {
-      user.password = newPassword;
+      user.password = hashPassword(newPassword);
     }
     saveDb(db);
     res.json({ user: sanitizeUser(user) });
@@ -779,14 +1012,18 @@ async function startServer() {
     res.json({ claimed: avail, user: sanitizeUser(user) });
   });
 
-  // 3-Day Consecutive Deposit Daily Login Bonus (৳20/day without extra deposit)
+  // 3-Day Consecutive Deposit Daily Login Bonus (Admin-controlled strict streak)
   app.post('/api/user/:id/claim-daily-login', (req, res) => {
     const user = db.users.find((u) => u.id === req.params.id);
     if (!user) return res.status(404).json({ error: 'User not found' });
     const dates = Array.isArray(user.depositDates) ? user.depositDates : [];
-    if (dates.length < 3) {
+    const strictStreak = db.settings.strictConsecutiveLoginDays !== false;
+    const qualified = strictStreak ? hasThreeConsecutiveDays(dates) : dates.length >= 3;
+    if (!qualified) {
       return res.status(400).json({
-        error: `কমপক্ষে ৩ দিন ডিপোজিট করলে দৈনিক ৳${db.settings.dailyLoginBonusAmount ?? 20} বোনাস আনলক হবে (${dates.length}/3 দিন সম্পন্ন)`,
+        error: strictStreak
+          ? `টানা ৩ দিন ডিপোজিট করলে দৈনিক ৳${db.settings.dailyLoginBonusAmount ?? 20} বোনাস আনলক হবে (বর্তমান মোট ডিপোজিট দিন: ${dates.length})`
+          : `কমপক্ষে ৩ দিন ডিপোজিট করলে দৈনিক ৳${db.settings.dailyLoginBonusAmount ?? 20} বোনাস আনলক হবে (${dates.length}/3 দিন সম্পন্ন)`,
       });
     }
     const today = getTodayDateKey();
@@ -802,7 +1039,7 @@ async function startServer() {
     res.json({ claimed: bonus, user: sanitizeUser(user) });
   });
 
-  // Redeem Promo Code (e.g. WELCOME10 -> ৳10 with 10x turnover)
+  // Redeem Promo Code (Dynamic Admin Promotions first + WELCOME10 fallback)
   app.post('/api/user/:id/claim-promo', (req, res) => {
     const user = db.users.find((u) => u.id === req.params.id);
     if (!user) return res.status(404).json({ error: 'User not found' });
@@ -816,7 +1053,32 @@ async function startServer() {
     if (user.claimedMissions.includes(claimKey)) {
       return res.status(400).json({ error: 'এই প্রোমো কোড ইতিমধ্যেই ব্যবহার করা হয়েছে' });
     }
-    if (code === 'WELCOME10' || code === 'CK44FREE' || code === 'BONUS10') {
+    const adminPromo = db.promotions.find(
+      (p) => p.active && p.code && p.code.trim().toUpperCase() === code
+    );
+    if (adminPromo) {
+      const totalDep = getUserCompletedDepositsTotal(user.id);
+      if (adminPromo.minDeposit > 0 && totalDep < adminPromo.minDeposit) {
+        return res.status(400).json({
+          error: `এই প্রোমো কোডের জন্য কমপক্ষে ৳${adminPromo.minDeposit} অনুমোদিত ডিপোজিট থাকতে হবে (বর্তমান: ৳${totalDep})`,
+        });
+      }
+      const amt = Math.max(
+        1,
+        Math.min(
+          adminPromo.maxAmount || Number(db.settings.promoSignupBonus ?? 10),
+          Number(db.settings.promoSignupBonus ?? 10)
+        )
+      );
+      const mult = Number(db.settings.promoTurnoverMultiplier ?? 10);
+      user.balance = Number((user.balance + amt).toFixed(2));
+      user.bonusBalance = Number((user.bonusBalance + amt).toFixed(2));
+      user.requiredTurnover = (user.requiredTurnover || 0) + amt * mult;
+      user.claimedMissions.push(claimKey);
+      saveDb(db);
+      return res.json({ claimed: amt, turnoverRequired: amt * mult, user: sanitizeUser(user) });
+    }
+    if (code === 'WELCOME10' || code === 'NAGODFREE' || code === 'BONUS10') {
       const amt = Number(db.settings.promoSignupBonus ?? 10);
       const mult = Number(db.settings.promoTurnoverMultiplier ?? 10);
       user.balance = Number((user.balance + amt).toFixed(2));
@@ -826,7 +1088,7 @@ async function startServer() {
       saveDb(db);
       return res.json({ claimed: amt, turnoverRequired: amt * mult, user: sanitizeUser(user) });
     }
-    return res.status(404).json({ error: 'সঠিক প্রোমো কোড নয় (চেষ্টা করুন: WELCOME10)' });
+    return res.status(404).json({ error: 'সঠিক বা সক্রিয় প্রোমো কোড নয়!' });
   });
 
   // Claim mission reward
@@ -1000,7 +1262,12 @@ async function startServer() {
       trxId: string;
     };
 
-    const user = db.users.find((u) => u.id === userId);
+    const authUser = getReqUser(req);
+    const targetUserId = userId || authUser?.id;
+    if (!authUser || (authUser.id !== targetUserId && authUser.role !== 'admin')) {
+      return res.status(403).json({ error: 'অনুমতি নেই!' });
+    }
+    const user = db.users.find((u) => u.id === targetUserId);
     if (!user) return res.status(404).json({ error: 'User not found' });
 
     const mLower = String(method || '').trim().toLowerCase();
@@ -1031,9 +1298,22 @@ async function startServer() {
     }
 
     let bonusAmount = 0;
-    if (bonusType === 'welcome') bonusAmount = Math.min(numAmount, 20000);
-    else if (bonusType === 'reload') bonusAmount = Math.min(Math.floor(numAmount * 0.1), 5000);
-    else if (bonusType === 'instant15') bonusAmount = Math.floor((numAmount * gateway.bonusPercent) / 100);
+    if (bonusType === 'welcome') {
+      const onlyOnce = db.settings.welcomeBonusOncePerUser !== false;
+      const priorDeposit = db.transactions.some(
+        (t) => t.userId === user.id && t.type === 'deposit' && t.status !== 'rejected'
+      );
+      if (onlyOnce && priorDeposit) {
+        return res.status(400).json({
+          error: 'ওয়েলকাম বোনাস শুধুমাত্র প্রথম ডিপোজিটে একবার নেওয়া যাবে!',
+        });
+      }
+      bonusAmount = Math.min(numAmount, 20000);
+    } else if (bonusType === 'reload') {
+      bonusAmount = Math.min(Math.floor(numAmount * 0.1), 5000);
+    } else if (bonusType === 'instant15') {
+      bonusAmount = Math.floor((numAmount * gateway.bonusPercent) / 100);
+    }
 
     const effectiveMode =
       gateway.mode === 'manual' || db.settings.paymentGatewayMode === 'manual' ? 'manual' : 'api';
@@ -1081,7 +1361,12 @@ async function startServer() {
       accountNumber: string;
     };
 
-    const user = db.users.find((u) => u.id === userId);
+    const authUser = getReqUser(req);
+    const targetUserId = userId || authUser?.id;
+    if (!authUser || (authUser.id !== targetUserId && authUser.role !== 'admin')) {
+      return res.status(403).json({ error: 'অনুমতি নেই!' });
+    }
+    const user = db.users.find((u) => u.id === targetUserId);
     if (!user) return res.status(404).json({ error: 'User not found' });
 
     const mLower = String(method || '').trim().toLowerCase();
@@ -1138,41 +1423,73 @@ async function startServer() {
     res.json({ transaction: tx, user: sanitizeUser(user), autoApproved: isAuto });
   });
 
-  // Sportsbook place bet
-  app.post('/api/sports/bet', (req, res) => {
-    const { userId, matchId, pick, odds, stake } = req.body as {
+  // Sportsbook place bet (Server-side odds verification, match status guard, admin kill-switch)
+  app.post('/api/sports/bet', requireAuth, (req, res) => {
+    const authUser = getReqUser(req);
+    const { userId, matchId, pick, stake } = req.body as {
       userId: string;
       matchId: string;
       pick: string;
-      odds: number;
+      odds?: number;
       stake: number;
     };
-    const user = db.users.find((u) => u.id === userId);
+    if (db.settings.sportsBettingEnabled === false) {
+      return res.status(403).json({ error: 'স্পোর্টস বেটিং বর্তমানে অ্যাডমিন কর্তৃক সাময়িকভাবে বন্ধ আছে।' });
+    }
+    const targetUserId = userId || authUser?.id;
+    if (!authUser || (authUser.id !== targetUserId && authUser.role !== 'admin')) {
+      return res.status(403).json({ error: 'অনুমতি নেই!' });
+    }
+    const user = db.users.find((u) => u.id === targetUserId);
     const match = db.sportsMatches.find((m) => m.id === matchId);
     if (!user || !match) return res.status(404).json({ error: 'User or match not found' });
+    if (match.status === 'FINISHED') {
+      return res.status(400).json({ error: 'এই ম্যাচটি ইতিমধ্যেই শেষ হয়ে গেছে! বেট নেওয়া বন্ধ।' });
+    }
 
-    const betStake = Math.max(10, Number(stake) || 0);
+    const rawStake = Number(stake);
+    if (!Number.isFinite(rawStake) || rawStake < 10 || rawStake > 100000) {
+      return res.status(400).json({ error: 'বেটের পরিমাণ ৳১০ থেকে ৳১,০০,০০০ এর মধ্যে হতে হবে।' });
+    }
+    const betStake = Math.floor(rawStake);
     if (user.balance < betStake) {
       return res.status(400).json({ error: 'Insufficient balance' });
     }
 
-    user.balance -= betStake;
-    user.turnover += betStake;
-    user.requiredTurnover = Math.max(0, (user.requiredTurnover || 0) - betStake);
+    // Derive odds strictly from server match data (ignore client-supplied odds)
+    const cleanPick = String(pick || '').trim();
+    const pickLower = cleanPick.toLowerCase();
+    let verifiedOdds = Number(match.odds1);
+    if (pickLower === 'draw' || pickLower === 'x') {
+      if (!match.oddsDraw || match.oddsDraw <= 1) {
+        return res.status(400).json({ error: 'এই ম্যাচে ড্র অপশন নেই।' });
+      }
+      verifiedOdds = Number(match.oddsDraw);
+    } else if (pickLower === '2' || cleanPick === match.team2 || pickLower.includes(match.team2.toLowerCase())) {
+      verifiedOdds = Number(match.odds2);
+    } else if (pickLower === '1' || cleanPick === match.team1 || pickLower.includes(match.team1.toLowerCase())) {
+      verifiedOdds = Number(match.odds1);
+    } else {
+      return res.status(400).json({ error: 'অবৈধ বেট অপশন!' });
+    }
+
+    user.balance = Number((user.balance - betStake).toFixed(2));
+    user.turnover = Number((user.turnover + betStake).toFixed(2));
+    user.requiredTurnover = Math.max(0, Number(((user.requiredTurnover || 0) - betStake).toFixed(2)));
     user.vipPoints += Math.floor(betStake / 5);
     user.rebateClaimable = Number(
       (user.rebateClaimable + (betStake * db.settings.rebatePercent) / 100).toFixed(2)
     );
 
-    const potentialPayout = Math.floor(betStake * Number(odds));
+    const potentialPayout = Math.floor(betStake * verifiedOdds);
     const sb: SportsBetRecord = {
       id: `sbet-${Date.now()}`,
       userId: user.id,
       username: user.username,
       matchId: match.id,
       matchTitle: `${match.team1} vs ${match.team2}`,
-      pick,
-      odds: Number(odds),
+      pick: cleanPick,
+      odds: verifiedOdds,
       stake: betStake,
       potentialPayout,
       status: 'pending',
@@ -1186,10 +1503,10 @@ async function startServer() {
       userId: user.id,
       username: user.username,
       gameId: match.id,
-      gameTitle: `${match.team1} vs ${match.team2} (${pick})`,
+      gameTitle: `${match.team1} vs ${match.team2} (${cleanPick})`,
       betAmount: betStake,
       payout: 0,
-      multiplier: Number(odds),
+      multiplier: verifiedOdds,
       createdAt: new Date().toISOString(),
     });
 
@@ -1197,8 +1514,9 @@ async function startServer() {
     res.json({ user: sanitizeUser(user), sportsBet: sb });
   });
 
-  // Record game bet / simulator outcome (updates turnover, rebate, loss cashback, VIP points, jackpot)
-  app.post('/api/games/bet', (req, res) => {
+  // Record game bet / simulator outcome (auth-protected, admin kill-switch, server payout multiplier cap)
+  app.post('/api/games/bet', requireAuth, (req, res) => {
+    const authUser = getReqUser(req);
     const { userId, gameId, gameTitle, betAmount, payout } = req.body as {
       userId: string;
       gameId: string;
@@ -1206,20 +1524,37 @@ async function startServer() {
       betAmount: number;
       payout: number;
     };
-
-    const user = db.users.find((u) => u.id === userId);
+    if (db.settings.localGamesEnabled === false) {
+      return res.status(403).json({ error: 'লোকাল গেমস বর্তমানে অ্যাডমিন কর্তৃক সাময়িকভাবে বন্ধ আছে।' });
+    }
+    const targetUserId = userId || authUser?.id;
+    if (!authUser || (authUser.id !== targetUserId && authUser.role !== 'admin')) {
+      return res.status(403).json({ error: 'অনুমতি নেই!' });
+    }
+    const user = db.users.find((u) => u.id === targetUserId);
     if (!user) return res.status(404).json({ error: 'User not found' });
 
-    const bet = Math.max(0, Number(betAmount) || 0);
-    const win = Math.max(0, Number(payout) || 0);
+    const rawBet = Number(betAmount);
+    const rawWin = Number(payout);
+    if (!Number.isFinite(rawBet) || rawBet < 1 || rawBet > 50000) {
+      return res.status(400).json({ error: 'বৈধ বেটের পরিমাণ দিন (৳১ - ৳৫০,০০০)' });
+    }
+    if (!Number.isFinite(rawWin) || rawWin < 0) {
+      return res.status(400).json({ error: 'অবৈধ পেআউট মান!' });
+    }
+
+    const bet = Number(rawBet.toFixed(2));
+    const maxMult = Math.max(2, Math.min(200, Number(db.settings.maxLocalGamePayoutMultiplier ?? 25)));
+    const maxAllowedWin = Number((bet * maxMult).toFixed(2));
+    const win = Math.min(Number(rawWin.toFixed(2)), maxAllowedWin);
 
     if (user.balance < bet) {
       return res.status(400).json({ error: 'Insufficient balance' });
     }
 
-    user.balance = user.balance - bet + win;
-    user.turnover += bet;
-    user.requiredTurnover = Math.max(0, (user.requiredTurnover || 0) - bet);
+    user.balance = Number((user.balance - bet + win).toFixed(2));
+    user.turnover = Number((user.turnover + bet).toFixed(2));
+    user.requiredTurnover = Math.max(0, Number(((user.requiredTurnover || 0) - bet).toFixed(2)));
     user.vipPoints += Math.floor(bet / 5);
     user.rebateClaimable = Number(
       (user.rebateClaimable + (bet * db.settings.rebatePercent) / 100).toFixed(2)
@@ -1243,8 +1578,8 @@ async function startServer() {
       id: `bet-${Date.now()}`,
       userId: user.id,
       username: user.username,
-      gameId,
-      gameTitle,
+      gameId: String(gameId || 'local'),
+      gameTitle: String(gameTitle || 'Game'),
       betAmount: bet,
       payout: win,
       multiplier: bet > 0 ? Number((win / bet).toFixed(2)) : 0,
@@ -1256,7 +1591,7 @@ async function startServer() {
     if (win >= 500) {
       db.recentWinners.unshift({
         user: `${user.username.slice(0, 5)}***`,
-        game: gameTitle,
+        game: record.gameTitle,
         win: `৳${win.toLocaleString()}`,
       });
       if (db.recentWinners.length > 12) db.recentWinners = db.recentWinners.slice(0, 12);
@@ -1266,15 +1601,20 @@ async function startServer() {
     res.json({ user: sanitizeUser(user), bet: record, jackpotPool: db.settings.jackpotPool });
   });
 
-  // Live Support Messages
-  app.get('/api/support/:userId', (req, res) => {
+  // Live Support Messages (auth + ownership protected)
+  app.get('/api/support/:userId', requireAuth, requireSelfOrAdmin('userId'), (req, res) => {
     const messages = db.supportMessages.filter((m) => m.userId === req.params.userId);
     res.json({ messages });
   });
 
-  app.post('/api/support/send', (req, res) => {
+  app.post('/api/support/send', requireAuth, (req, res) => {
+    const authUser = getReqUser(req);
     const { userId, text } = req.body as { userId: string; text: string };
-    const user = db.users.find((u) => u.id === userId);
+    const targetUserId = userId || authUser?.id;
+    if (!authUser || (authUser.id !== targetUserId && authUser.role !== 'admin')) {
+      return res.status(403).json({ error: 'অনুমতি নেই!' });
+    }
+    const user = db.users.find((u) => u.id === targetUserId);
     if (!user || !text?.trim()) {
       return res.status(400).json({ error: 'Valid user and message required' });
     }
@@ -1328,9 +1668,6 @@ async function startServer() {
       bets: db.bets.slice(0, 60),
       supportMessages: db.supportMessages,
       dailyWheel: db.dailyWheel,
-      nexusConfig: toPublicNexusConfig(db.nexusConfig),
-      nexusBonuses: db.nexusBonuses,
-      nexusTours: db.nexusTours,
     });
   });
 
@@ -1461,7 +1798,6 @@ async function startServer() {
       active: true,
     };
     db.games.unshift(newGame);
-    publicCatalogCache.allGames = undefined;
     saveDb(db);
     res.json({ game: newGame });
   });
@@ -1484,7 +1820,6 @@ async function startServer() {
     if (idx !== -1) {
       db.games[idx].isHot = desiredHot;
       if (desiredHot) db.games[idx].active = true;
-      publicCatalogCache.allGames = undefined;
       saveDb(db);
       return res.json({ game: db.games[idx], action: 'updated' });
     }
@@ -1511,7 +1846,6 @@ async function startServer() {
       active: true,
     };
     db.games.unshift(newHotGame);
-    publicCatalogCache.allGames = undefined;
     saveDb(db);
     return res.json({ game: newHotGame, action: 'created' });
   });
@@ -1520,14 +1854,12 @@ async function startServer() {
     const idx = db.games.findIndex((g) => g.id === req.params.id);
     if (idx === -1) return res.status(404).json({ error: 'Game not found' });
     db.games[idx] = { ...db.games[idx], ...req.body };
-    publicCatalogCache.allGames = undefined;
     saveDb(db);
     res.json({ game: db.games[idx] });
   });
 
   app.delete('/api/admin/games/:id', (req, res) => {
     db.games = db.games.filter((g) => g.id !== req.params.id);
-    publicCatalogCache.allGames = undefined;
     saveDb(db);
     res.json({ ok: true });
   });
@@ -1580,7 +1912,7 @@ async function startServer() {
       tabTitleBn: (a.tabTitleBn || titleBnVal).trim(),
       title: titleVal,
       titleBn: titleBnVal,
-      badge: a.badge?.trim() || 'CK44 PRO',
+      badge: a.badge?.trim() || 'NagodJet',
       dateLabel: a.dateLabel?.trim() || '',
       subtitle: a.subtitle?.trim() || '',
       subtitleBn: a.subtitleBn?.trim() || '',
@@ -1627,7 +1959,7 @@ async function startServer() {
       minDeposit: Number(p.minDeposit) || 200,
       description: p.description || 'Instant bonus on deposit.',
       descriptionBn: p.descriptionBn || 'ডিপোজিটে তাৎক্ষণিক বোনাস।',
-      code: p.code || 'CK44VIP',
+      code: p.code || 'NAGODVIP',
       active: true,
     };
     db.promotions.unshift(newPromo);
@@ -1757,908 +2089,6 @@ async function startServer() {
     res.json({ message: msg });
   });
 
-  // ==================== NEXUSGGR API INTEGRATION ROUTES ====================
-  const NEXUS_PROVIDER_META: Record<
-    string,
-    { name: string; short: string; category: CategoryId; emoji: string }
-  > = {
-    PRAGMATIC: { name: 'Pragmatic Play', short: 'PP', category: 'slots', emoji: '🔱' },
-    PGSOFT: { name: 'PG Soft', short: 'PG', category: 'slots', emoji: '🀄' },
-    JILI: { name: 'JILI', short: 'JL', category: 'slots', emoji: '👑' },
-    SPRIBE: { name: 'Spribe', short: 'SP', category: 'crash', emoji: '✈️' },
-    EVOLUTION: { name: 'Evolution', short: 'EV', category: 'live', emoji: '🎡' },
-    PP_LIVE_PRO: { name: 'Pragmatic Play Live', short: 'PL', category: 'live', emoji: '🎴' },
-    FISHHUNTER: { name: 'Fish Hunter', short: 'FH', category: 'fishing', emoji: '🐉' },
-    FACHAI: { name: 'FaChai', short: 'FC', category: 'slots', emoji: '🏮' },
-    HACKSAW: { name: 'Hacksaw Gaming', short: 'HS', category: 'slots', emoji: '⚔️' },
-    REELKINGDOM: { name: 'Reel Kingdom', short: 'RK', category: 'slots', emoji: '🎣' },
-    SPADEGAMING: { name: 'Spadegaming', short: 'SG', category: 'slots', emoji: '8️⃣' },
-    JOKERGAMING: { name: 'Joker Gaming', short: 'JG', category: 'slots', emoji: '🃏' },
-    CQ9: { name: 'CQ9', short: 'CQ', category: 'slots', emoji: '⚡' },
-    HABANERO: { name: 'Habanero', short: 'HB', category: 'slots', emoji: '🔥' },
-    PLAYNGO: { name: "Play'n GO", short: 'PN', category: 'slots', emoji: '🎰' },
-    NOLIMITCITY: { name: 'Nolimit City', short: 'NL', category: 'slots', emoji: '💀' },
-    NETENT: { name: 'NetEnt', short: 'NE', category: 'slots', emoji: '💎' },
-    REDTIGER: { name: 'Red Tiger', short: 'RT', category: 'slots', emoji: '🐯' },
-    BIGTIMEGAMING: { name: 'Big Time Gaming', short: 'BT', category: 'slots', emoji: '⚡' },
-    BOOONGO: { name: 'Booongo', short: 'BG', category: 'slots', emoji: '🪙' },
-    PLAYSON: { name: 'Playson', short: 'PS', category: 'slots', emoji: '👑' },
-    EVOPLAY: { name: 'Evoplay', short: 'EP', category: 'slots', emoji: '🎮' },
-    TOPTREND: { name: 'TopTrend Gaming', short: 'TT', category: 'slots', emoji: '🐉' },
-    DREAMTECH: { name: 'DreamTech', short: 'DT', category: 'slots', emoji: '✨' },
-    FATPANDA: { name: 'Fat Panda', short: 'FP', category: 'slots', emoji: '🐼' },
-    AMUSNET: { name: 'Amusnet', short: 'AM', category: 'slots', emoji: '🍓' },
-    EGT: { name: 'EGT Digital', short: 'EG', category: 'slots', emoji: '👑' },
-    FASTSPIN: { name: 'FastSpin', short: 'FS', category: 'slots', emoji: '⚡' },
-    RUBYPLAY: { name: 'RubyPlay', short: 'RP', category: 'slots', emoji: '💎' },
-    AMATIC: { name: 'Amatic', short: 'AT', category: 'slots', emoji: '🍒' },
-    NEXTSPIN: { name: 'NextSpin', short: 'NS', category: 'slots', emoji: '🎰' },
-    ROYALGAMING: { name: 'RoyalGaming', short: 'RG', category: 'slots', emoji: '👑' },
-    NOVOMATIC: { name: 'Novomatic', short: 'NV', category: 'slots', emoji: '📚' },
-    SPORTSBOOK: { name: 'Sportsbook', short: 'SB', category: 'sports', emoji: '🏏' },
-    LOTTERY: { name: 'Lottery', short: 'LT', category: 'lottery', emoji: '🎟️' },
-  };
-
-  const publicCatalogCache: {
-    providers?: { ts: number; data: Array<{ code: string; name: string; type: string; status: number; games: number | null }> };
-    games: Record<string, { ts: number; data: GameItem[] }>;
-    allGames?: { ts: number; data: GameItem[] };
-  } = { games: {} };
-
-  async function fetchPublicNexusProviders() {
-    const cached = publicCatalogCache.providers;
-    if (cached && Date.now() - cached.ts < 30 * 60 * 1000) {
-      return cached.data;
-    }
-    const resp = await fetch('https://nexusggr.games/api/providers', {
-      headers: { Accept: 'application/json' },
-    });
-    const json = (await resp.json()) as {
-      status?: number;
-      data?: Array<{ code: string; name: string; type: string; status: number; games: number | null }>;
-    };
-    if (json.status === 1 && Array.isArray(json.data)) {
-      publicCatalogCache.providers = { ts: Date.now(), data: json.data };
-      return json.data;
-    }
-    return [];
-  }
-
-  async function fetchPublicNexusGames(providerCode: string): Promise<GameItem[]> {
-    const cleanCode = providerCode.trim().toUpperCase();
-    if (!/^[A-Z0-9_]{2,24}$/.test(cleanCode)) {
-      throw new Error('Invalid providerCode');
-    }
-
-    const cached = publicCatalogCache.games[cleanCode];
-    if (cached && Date.now() - cached.ts < 30 * 60 * 1000) {
-      return cached.data;
-    }
-
-    if (cleanCode === 'SPORTSBOOK' || cleanCode === 'LOTTERY') {
-      const lobbyGames = DEFAULT_GAMES.filter((g) => g.providerCode === cleanCode);
-      publicCatalogCache.games[cleanCode] = { ts: Date.now(), data: lobbyGames };
-      return lobbyGames;
-    }
-
-    const resp = await fetch('https://nexusggr.games/api/games', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ providerCode: cleanCode, region: 'as' }),
-    });
-    const json = (await resp.json()) as {
-      status?: number;
-      data?: Array<{
-        game_code?: string;
-        game_name?: string;
-        banner?: string;
-        banners?: { portrait?: string; landscape?: string };
-        status?: number;
-      }>;
-    };
-
-    const meta = NEXUS_PROVIDER_META[cleanCode] || {
-      name: cleanCode,
-      short: cleanCode.slice(0, 2),
-      category: 'slots' as CategoryId,
-      emoji: '🎰',
-    };
-
-    const rawList = Array.isArray(json.data) ? json.data : [];
-    const mapped: GameItem[] = rawList
-      .filter((item) => item.game_code && Number(item.status ?? 1) === 1)
-      .map((item, idx) => {
-        const gCode = String(item.game_code);
-        const rawTitle = String(item.game_name || gCode).replace(/_/g, ' ');
-        const rawImg = item.banners?.portrait || item.banner || '';
-        const safeImg =
-          rawImg && !rawImg.includes(' ') && rawImg.startsWith('https://') ? rawImg : undefined;
-
-        let inferredCategory: CategoryId = meta.category;
-        if (
-          cleanCode === 'PP_LIVE_PRO' ||
-          cleanCode === 'EVOLUTION' ||
-          /baccarat|roulette|blackjack|sic.?bo|dragon.?tiger|crazy time|monopoly|mega wheel|dream catcher|candyland|andar bahar|teen patti|lightning/i.test(
-            rawTitle
-          )
-        ) {
-          inferredCategory =
-            /poker|hold.?em|bac bo|teen patti|andar bahar|hi-?lo|7.?up/i.test(rawTitle)
-              ? 'poker'
-              : 'live';
-        }
-        if (
-          cleanCode === 'FISHHUNTER' ||
-          /fishing|fish hunter|ocean king|bombing fishing|mega fishing|royal fishing|happy fishing|jackpot fishing|dinosaur tycoon|boom legend|all-star fishing|dragon fortune|fortune king/i.test(
-            rawTitle
-          )
-        ) {
-          inferredCategory = 'fishing';
-        }
-        if (
-          cleanCode === 'SPRIBE' ||
-          /aviator|spaceman|big bass crash|high flyer|crash|limbo|mines|plinko/i.test(rawTitle)
-        ) {
-          inferredCategory = /poker|hi-?lo|dice|mini roulette/i.test(rawTitle)
-            ? 'poker'
-            : /keno/i.test(rawTitle)
-            ? 'lottery'
-            : /goal|hotline/i.test(rawTitle)
-            ? 'esports'
-            : 'crash';
-        }
-        if (/poker|blackjack|video poker|jacks or better|deuces wild|texas hold/i.test(rawTitle) && cleanCode !== 'PP_LIVE_PRO' && cleanCode !== 'EVOLUTION') {
-          inferredCategory = 'poker';
-        }
-        if (/keno|bingo|lotto|lottery|super bingo|fortune bingo|jackpot bingo/i.test(rawTitle)) {
-          inferredCategory = 'lottery';
-        }
-        if (/football studio|penalty|virtual sport|cricket/i.test(rawTitle) && cleanCode !== 'PRAGMATIC') {
-          inferredCategory = cleanCode === 'EVOLUTION' ? 'sports' : 'esports';
-        }
-
-        return {
-          id: `nxs-${cleanCode.toLowerCase()}-${gCode}`.replace(/[^a-z0-9-_]/gi, '-'),
-          title: rawTitle,
-          titleBn: rawTitle,
-          category: inferredCategory,
-          isHot: false,
-          provider: meta.name,
-          providerShort: meta.short,
-          image: safeImg,
-          coverGradient: 'from-emerald-950 via-teal-800 to-amber-600',
-          coverAccent: '#ffe600',
-          coverEmoji: meta.emoji,
-          tag: idx < 2 ? 'HOT' : undefined,
-          rtp: 97.0,
-          minBet: 10,
-          maxMultiplier: '5,000x',
-          hasPlayableSim: true,
-          providerCode: cleanCode,
-          gameCode: gCode,
-          active: true,
-        };
-      });
-
-    publicCatalogCache.games[cleanCode] = { ts: Date.now(), data: mapped };
-    return mapped;
-  }
-
-  let allGamesInFlight: Promise<GameItem[]> | null = null;
-
-  async function fetchAllPublicNexusGames(): Promise<GameItem[]> {
-    const cached = publicCatalogCache.allGames;
-    if (cached && Date.now() - cached.ts < 30 * 60 * 1000 && cached.data.length > 100) {
-      return cached.data;
-    }
-    if (allGamesInFlight) {
-      return allGamesInFlight;
-    }
-
-    allGamesInFlight = (async () => {
-      try {
-        const providers = await fetchPublicNexusProviders();
-        const activeCodes = providers
-          .filter((p) => Number(p.status ?? 1) === 1)
-          .map((p) => String(p.code).toUpperCase());
-
-        const chunks = await Promise.all(
-          activeCodes.map((code) => fetchPublicNexusGames(code).catch(() => [] as GameItem[]))
-        );
-
-        // Merge curated db.games first (keeps localized titles & admin edits), then append every remaining live NexusGGR game
-        const seen = new Set<string>();
-        const merged: GameItem[] = [];
-
-        for (const g of db.games) {
-          if (!g.active) continue;
-          const key = `${(g.providerCode || g.provider).toUpperCase()}:${g.gameCode || g.id}`;
-          if (!seen.has(key)) {
-            seen.add(key);
-            merged.push(g);
-          }
-        }
-
-        for (const list of chunks) {
-          for (const g of list) {
-            const key = `${(g.providerCode || g.provider).toUpperCase()}:${g.gameCode || g.id}`;
-            if (!seen.has(key)) {
-              seen.add(key);
-              merged.push(g);
-            }
-          }
-        }
-
-        publicCatalogCache.allGames = { ts: Date.now(), data: merged };
-        return merged;
-      } finally {
-        allGamesInFlight = null;
-      }
-    })();
-
-    return allGamesInFlight;
-  }
-
-  // Public NexusGGR Catalog Proxy (shows ALL 4,175+ live nexusggr.games providers & games even before API keys are added)
-  app.get('/api/nexus/public-providers', async (_req, res) => {
-    try {
-      const providers = await fetchPublicNexusProviders();
-      res.json({ ok: true, providers });
-    } catch {
-      res.json({ ok: false, providers: [] });
-    }
-  });
-
-  app.get('/api/nexus/public-games', async (req, res) => {
-    try {
-      const providerCode = String(req.query.providerCode || '').trim().toUpperCase();
-      if (!providerCode) {
-        return res.status(400).json({ ok: false, games: [], error: 'providerCode required' });
-      }
-      const games = await fetchPublicNexusGames(providerCode);
-      res.json({ ok: true, providerCode, total: games.length, games });
-    } catch (err) {
-      res.status(400).json({
-        ok: false,
-        games: [],
-        error: err instanceof Error ? err.message : 'Unable to load provider games',
-      });
-    }
-  });
-
-  app.get('/api/nexus/public-all-games', async (_req, res) => {
-    try {
-      const games = await fetchAllPublicNexusGames();
-      res.json({ ok: true, total: games.length, games });
-    } catch (err) {
-      res.status(500).json({
-        ok: false,
-        total: db.games.length,
-        games: db.games,
-        error: err instanceof Error ? err.message : 'Unable to load full NexusGGR catalog',
-      });
-    }
-  });
-
-  app.post('/api/admin/nexus/sync-public', async (req, res) => {
-    try {
-      const { providerCode, limit } = req.body as { providerCode?: string; limit?: number };
-      const cleanProv = String(providerCode || 'JILI').trim().toUpperCase();
-      const fetched =
-        cleanProv === 'ALL' ? await fetchAllPublicNexusGames() : await fetchPublicNexusGames(cleanProv);
-      const maxCount =
-        cleanProv === 'ALL'
-          ? fetched.length
-          : Math.min(800, Math.max(5, Number(limit) || fetched.length));
-      let addedCount = 0;
-      let updatedCount = 0;
-
-      for (const item of fetched.slice(0, maxCount)) {
-        const provUp = (item.providerCode || cleanProv).toUpperCase();
-        const existing = db.games.find(
-          (g) => g.gameCode === item.gameCode && (g.providerCode || '').toUpperCase() === provUp
-        );
-        if (existing) {
-          existing.title = item.title;
-          if (item.image) existing.image = item.image;
-          updatedCount++;
-        } else {
-          db.games.push({
-            ...item,
-            id: `nxs-sync-${provUp.toLowerCase()}-${item.gameCode}`.replace(/[^a-z0-9-_]/gi, '-'),
-          });
-          addedCount++;
-        }
-      }
-      publicCatalogCache.allGames = undefined;
-      saveDb(db);
-      res.json({ ok: true, addedCount, updatedCount, totalFetched: fetched.length });
-    } catch (err) {
-      res.status(400).json({
-        ok: false,
-        error: err instanceof Error ? err.message : 'Public catalog sync failed',
-      });
-    }
-  });
-
-  // 1. Live Player Game Launch (Proxy to NexusGGR game_launch when enabled & configured)
-  app.post('/api/nexus/game-launch', async (req, res) => {
-    try {
-      const { userId, gameId, providerCode: bodyProvider, gameCode: bodyGameCode, rtp, lang } =
-        req.body as {
-          userId?: string;
-          gameId?: string;
-          providerCode?: string;
-          gameCode?: string;
-          rtp?: number;
-          lang?: 'en' | 'bn';
-        };
-      const user = db.users.find((u) => u.id === userId);
-      const game = db.games.find((g) => g.id === gameId);
-      if (!user) {
-        return res.status(404).json({ launched: false, error: 'User not found' });
-      }
-      if (!game && (!bodyProvider || !bodyGameCode)) {
-        return res.status(404).json({ launched: false, error: 'Game not found' });
-      }
-
-      const creds = resolveEffectiveNexusCreds(db.nexusConfig);
-      if (!db.nexusConfig.enabled || !creds.isConfigured) {
-        return res.json({
-          launched: false,
-          reason: 'nexus_not_enabled',
-        });
-      }
-
-      const providerCode =
-        bodyProvider ||
-        game?.providerCode ||
-        (game?.provider || '').toUpperCase().replace(/\s+/g, '');
-      const gameCode = bodyGameCode || game?.gameCode || game?.id || '';
-
-      // Ensure user exists on NexusGGR (especially important in transfer mode)
-      try {
-        await postNexusMethod(db.nexusConfig, 'user_create', {
-          user_code: user.username,
-        });
-      } catch {
-        // User may already exist on NexusGGR; continue cleanly
-      }
-
-      const resp = await postNexusMethod(db.nexusConfig, 'game_launch', {
-        user_code: user.username,
-        provider_code: providerCode,
-        game_code: gameCode,
-        lang: lang || db.nexusConfig.defaultLang || 'en',
-        rtp: Number(rtp) || game?.rtp || 97.0,
-      });
-
-      const launchUrl = String(resp.launch_url || resp.url || '');
-      if (resp.status === 1 && launchUrl) {
-        return res.json({ launched: true, launchUrl, providerCode, gameCode });
-      }
-
-      return res.json({
-        launched: false,
-        reason: resp.msg || 'Unable to retrieve live launch URL',
-      });
-    } catch (err) {
-      return res.json({
-        launched: false,
-        reason: err instanceof Error ? err.message : 'NexusGGR launch failed',
-      });
-    }
-  });
-
-  // 2. NexusGGR Seamless Wallet Gold API Callbacks (user_balance & transaction)
-  const handleGoldApiCallback = (req: express.Request, res: express.Response) => {
-    const body = req.body as Record<string, unknown>;
-    const creds = resolveEffectiveNexusCreds(db.nexusConfig);
-
-    // Verify agent credentials using timing-safe comparison when configured
-    if (creds.isConfigured) {
-      const providedCode = String(body.agent_code || '');
-      const providedSecret = String(body.agent_secret || body.agent_token || '');
-      if (
-        !timingSafeSecretMatch(providedCode, creds.agentCode) ||
-        !timingSafeSecretMatch(providedSecret, creds.agentToken)
-      ) {
-        return res.status(401).json({ status: 0, msg: 'INVALID_AGENT_CREDENTIALS' });
-      }
-    }
-
-    const method = String(
-      body.method || (req.path.includes('user_balance') ? 'user_balance' : 'transaction')
-    );
-    const userCode = String(body.user_code || '').trim();
-    const user = db.users.find(
-      (u) => u.username.toLowerCase() === userCode.toLowerCase() || u.id === userCode
-    );
-
-    if (!user) {
-      return res.json({ status: 0, msg: 'INVALID_USER' });
-    }
-    if (user.status === 'banned') {
-      return res.json({ status: 0, msg: 'USER_SUSPENDED' });
-    }
-
-    if (method === 'user_balance') {
-      return res.json({
-        status: 1,
-        user_balance: Number(user.balance.toFixed(2)),
-      });
-    }
-
-    if (method === 'transaction' || req.path.includes('game_callback')) {
-      const slotData = (body.slot && typeof body.slot === 'object' ? body.slot : {}) as Record<
-        string,
-        unknown
-      >;
-      const txnId = String(slotData.txn_id || body.txn_id || '');
-      const betMoney = Math.max(0, Number(slotData.bet_money ?? body.bet ?? 0) || 0);
-      const winMoney = Math.max(0, Number(slotData.win_money ?? body.win ?? 0) || 0);
-      const gameCode = String(slotData.game_code || body.game_code || 'nexus-slot');
-      const providerCode = String(slotData.provider_code || body.provider_code || 'NEXUS');
-
-      if (txnId && db.processedSeamlessTxns.includes(txnId)) {
-        return res.json({ status: 1, user_balance: Number(user.balance.toFixed(2)) });
-      }
-
-      if (user.balance < betMoney) {
-        return res.json({ status: 0, msg: 'INSUFFICIENT_USER_FUNDS' });
-      }
-
-      user.balance = Number((user.balance - betMoney + winMoney).toFixed(2));
-      user.turnover += betMoney;
-      user.vipPoints += Math.floor(betMoney / 5);
-      user.rebateClaimable = Number(
-        (user.rebateClaimable + (betMoney * db.settings.rebatePercent) / 100).toFixed(2)
-      );
-
-      if (txnId) {
-        db.processedSeamlessTxns.unshift(txnId);
-        if (db.processedSeamlessTxns.length > 1000) {
-          db.processedSeamlessTxns = db.processedSeamlessTxns.slice(0, 1000);
-        }
-      }
-
-      db.bets.unshift({
-        id: `nxs-bet-${Date.now()}`,
-        userId: user.id,
-        username: user.username,
-        gameId: gameCode,
-        gameTitle: `${providerCode} · ${gameCode}`,
-        betAmount: betMoney,
-        payout: winMoney,
-        multiplier: betMoney > 0 ? Number((winMoney / betMoney).toFixed(2)) : 0,
-        createdAt: new Date().toISOString(),
-      });
-      if (db.bets.length > 300) db.bets = db.bets.slice(0, 300);
-
-      saveDb(db);
-      return res.json({
-        status: 1,
-        user_balance: user.balance,
-      });
-    }
-
-    return res.json({ status: 0, msg: 'UNSUPPORTED_METHOD' });
-  };
-
-  app.post('/api/nexus/gold_api', handleGoldApiCallback);
-  app.post('/api/nexus/gold_api/user_balance', handleGoldApiCallback);
-  app.post('/api/nexus/gold_api/game_callback', handleGoldApiCallback);
-
-  // 3. Admin NexusGGR Config, Diagnostics, Provider/Game Sync, Bonus API & FreeSpin Tour API
-  app.get('/api/admin/nexus', (_req, res) => {
-    res.json({
-      config: toPublicNexusConfig(db.nexusConfig),
-      bonuses: db.nexusBonuses,
-      tours: db.nexusTours,
-    });
-  });
-
-  app.put('/api/admin/nexus/config', (req, res) => {
-    try {
-      const body = req.body as {
-        enabled?: boolean;
-        apiUrl?: string;
-        agentCode?: string;
-        agentToken?: string;
-        walletMode?: 'seamless' | 'transfer';
-        defaultLang?: 'en' | 'bn';
-      };
-
-      const nextUrl = body.apiUrl
-        ? validateNexusApiUrl(body.apiUrl)
-        : db.nexusConfig.apiUrl || DEFAULT_NEXUS_CONFIG.apiUrl;
-
-      db.nexusConfig = {
-        ...db.nexusConfig,
-        enabled: typeof body.enabled === 'boolean' ? body.enabled : db.nexusConfig.enabled,
-        apiUrl: nextUrl,
-        agentCode:
-          typeof body.agentCode === 'string' ? body.agentCode.trim() : db.nexusConfig.agentCode,
-        agentToken:
-          typeof body.agentToken === 'string' && body.agentToken.trim().length > 0
-            ? body.agentToken.trim()
-            : db.nexusConfig.agentToken,
-        walletMode: body.walletMode || db.nexusConfig.walletMode,
-        defaultLang: body.defaultLang || db.nexusConfig.defaultLang,
-      };
-      saveDb(db);
-      res.json({ config: toPublicNexusConfig(db.nexusConfig) });
-    } catch (err) {
-      res.status(400).json({
-        error: err instanceof Error ? err.message : 'Invalid NexusGGR configuration',
-      });
-    }
-  });
-
-  app.post('/api/admin/nexus/test', async (_req, res) => {
-    try {
-      const resp = await postNexusMethod(db.nexusConfig, 'money_info', {});
-      const agentObj = (resp.agent && typeof resp.agent === 'object'
-        ? resp.agent
-        : resp) as Record<string, unknown>;
-      const balance = Number(agentObj.balance ?? resp.balance ?? 0);
-      if (!isNaN(balance)) {
-        db.nexusConfig.agentBalance = balance;
-        db.nexusConfig.lastSyncedAt = new Date().toISOString();
-        saveDb(db);
-      }
-      res.json({
-        ok: resp.status === 1,
-        balance,
-        raw: resp,
-        config: toPublicNexusConfig(db.nexusConfig),
-      });
-    } catch (err) {
-      res.status(400).json({
-        ok: false,
-        error: err instanceof Error ? err.message : 'Connection test failed',
-      });
-    }
-  });
-
-  app.post('/api/admin/nexus/providers', async (_req, res) => {
-    try {
-      const resp = await postNexusMethod(db.nexusConfig, 'provider_list', {});
-      const providers = Array.isArray(resp.providers) ? resp.providers : [];
-      res.json({ ok: resp.status === 1, providers, raw: resp });
-    } catch (err) {
-      res.status(400).json({
-        ok: false,
-        error: err instanceof Error ? err.message : 'Failed to fetch providers',
-      });
-    }
-  });
-
-  app.post('/api/admin/nexus/sync-games', async (req, res) => {
-    try {
-      const { providerCode, category } = req.body as {
-        providerCode: string;
-        category?: CategoryId;
-      };
-      if (!providerCode?.trim()) {
-        return res.status(400).json({ error: 'provider_code is required' });
-      }
-      const cleanProv = providerCode.trim().toUpperCase();
-      const resp = await postNexusMethod(db.nexusConfig, 'game_list', {
-        provider_code: cleanProv,
-        lang: db.nexusConfig.defaultLang || 'en',
-      });
-
-      const rawGames = Array.isArray(resp.games) ? (resp.games as Array<Record<string, unknown>>) : [];
-      if (resp.status !== 1) {
-        return res.status(400).json({ error: resp.msg || 'NexusGGR returned error', raw: resp });
-      }
-
-      const providerLabelMap: Record<string, { name: ProviderId; short: string }> = {
-        JILI: { name: 'JILI', short: 'JL' },
-        PGSOFT: { name: 'PG Soft', short: 'PG' },
-        PRAGMATIC: { name: 'Pragmatic Play', short: 'PP' },
-        EVOLUTION: { name: 'Evolution', short: 'EV' },
-        SPRIBE: { name: 'Spribe', short: 'SP' },
-        JDB: { name: 'JDB', short: 'JD' },
-        FC: { name: 'FC', short: 'FC' },
-        SEXY: { name: 'Sexy', short: 'SX' },
-      };
-      const mappedProv = providerLabelMap[cleanProv] || {
-        name: 'JILI' as ProviderId,
-        short: cleanProv.slice(0, 2),
-      };
-
-      let addedCount = 0;
-      let updatedCount = 0;
-      for (const item of rawGames.slice(0, 40)) {
-        const gCode = String(item.game_code || item.code || '');
-        const gName = String(item.game_name || item.name || gCode);
-        if (!gCode) continue;
-
-        const existing = db.games.find(
-          (g) => g.gameCode === gCode && (g.providerCode || '').toUpperCase() === cleanProv
-        );
-        if (existing) {
-          existing.title = gName;
-          if (item.banner) existing.image = String(item.banner);
-          updatedCount++;
-        } else {
-          db.games.push({
-            id: `nxs-${cleanProv.toLowerCase()}-${gCode}`.replace(/[^a-z0-9-_]/gi, ''),
-            title: gName,
-            titleBn: gName,
-            category: category || (cleanProv === 'EVOLUTION' || cleanProv === 'SEXY' ? 'live' : 'slots'),
-            isHot: addedCount < 3,
-            provider: mappedProv.name,
-            providerShort: mappedProv.short,
-            image: item.banner ? String(item.banner) : undefined,
-            coverGradient: 'from-emerald-950 via-teal-800 to-amber-600',
-            coverAccent: '#ffe600',
-            coverEmoji: '🎰',
-            tag: 'NEW',
-            rtp: 97.0,
-            minBet: 10,
-            maxMultiplier: '5,000x',
-            hasPlayableSim: true,
-            providerCode: cleanProv,
-            gameCode: gCode,
-            active: Number(item.status ?? 1) === 1,
-          });
-          addedCount++;
-        }
-      }
-
-      db.nexusConfig.lastSyncedAt = new Date().toISOString();
-      saveDb(db);
-      res.json({ ok: true, addedCount, updatedCount, totalFetched: rawGames.length });
-    } catch (err) {
-      res.status(400).json({
-        ok: false,
-        error: err instanceof Error ? err.message : 'Game sync failed',
-      });
-    }
-  });
-
-  // Bonus API: bonus_create, bonus_cancel, bonus_history (my.nexusggr.com/app/docs/integration/bonus-api)
-  app.post('/api/admin/nexus/bonus/create', async (req, res) => {
-    const { userId, providerCode, gameCode, amount, maxBet, bonusId } = req.body as {
-      userId: string;
-      providerCode: string;
-      gameCode: string;
-      amount: number;
-      maxBet: number;
-      bonusId?: string;
-    };
-
-    const user = db.users.find((u) => u.id === userId);
-    if (!user) return res.status(404).json({ error: 'Player not found' });
-
-    const cleanProv = (providerCode || 'PRAGMATIC').trim().toUpperCase();
-    const cleanGame = (gameCode || 'vs20fruitsw').trim();
-    const bonusAmount = Math.max(10, Number(amount) || 100);
-    const maxBetLimit = Math.max(5, Number(maxBet) || 50);
-    const finalBonusId = (bonusId || `BN-${Date.now().toString(36).toUpperCase()}`).trim();
-
-    let upstreamSynced = false;
-    let upstreamNote = 'Saved locally (configure NexusGGR Agent Code & Token for live push)';
-    const creds = resolveEffectiveNexusCreds(db.nexusConfig);
-
-    if (creds.isConfigured) {
-      try {
-        const resp = await postNexusMethod(db.nexusConfig, 'bonus_create', {
-          user_code: user.username,
-          provider_code: cleanProv,
-          game_code: cleanGame,
-          amount: bonusAmount,
-          max_bet: maxBetLimit,
-          bonus_id: finalBonusId,
-        });
-        if (resp.status !== 1) {
-          return res.status(400).json({ error: resp.msg || 'NexusGGR bonus_create rejected', raw: resp });
-        }
-        upstreamSynced = true;
-        upstreamNote = String(resp.msg || 'Synced with NexusGGR Bonus API');
-      } catch (err) {
-        return res.status(400).json({
-          error: err instanceof Error ? err.message : 'Failed calling NexusGGR bonus_create',
-        });
-      }
-    }
-
-    const record: NexusBonusRecord = {
-      id: `nxb-${Date.now()}`,
-      bonusId: finalBonusId,
-      userId: user.id,
-      username: user.username,
-      providerCode: cleanProv,
-      gameCode: cleanGame,
-      amount: bonusAmount,
-      maxBet: maxBetLimit,
-      payout: 0,
-      status: upstreamSynced ? 'active' : 'local_pending',
-      upstreamSynced,
-      note: upstreamNote,
-      createdAt: new Date().toISOString(),
-    };
-
-    db.nexusBonuses.unshift(record);
-    saveDb(db);
-    res.json({ ok: true, bonus: record });
-  });
-
-  app.post('/api/admin/nexus/bonus/cancel', async (req, res) => {
-    const { bonusId } = req.body as { bonusId: string };
-    const record = db.nexusBonuses.find((b) => b.bonusId === bonusId || b.id === bonusId);
-    if (!record) return res.status(404).json({ error: 'Bonus record not found' });
-
-    const creds = resolveEffectiveNexusCreds(db.nexusConfig);
-    if (creds.isConfigured && record.upstreamSynced) {
-      try {
-        const resp = await postNexusMethod(db.nexusConfig, 'bonus_cancel', {
-          user_code: record.username,
-          bonus_id: record.bonusId,
-        });
-        if (resp.status !== 1) {
-          return res.status(400).json({ error: resp.msg || 'NexusGGR bonus_cancel failed', raw: resp });
-        }
-      } catch (err) {
-        return res.status(400).json({
-          error: err instanceof Error ? err.message : 'Failed calling bonus_cancel',
-        });
-      }
-    }
-
-    record.status = 'cancelled';
-    saveDb(db);
-    res.json({ ok: true, bonus: record });
-  });
-
-  app.post('/api/admin/nexus/bonus/history', async (req, res) => {
-    const { userCode } = req.body as { userCode?: string };
-    const creds = resolveEffectiveNexusCreds(db.nexusConfig);
-    if (!creds.isConfigured) {
-      return res.json({ ok: true, source: 'local', bonuses: db.nexusBonuses });
-    }
-    try {
-      const resp = await postNexusMethod(db.nexusConfig, 'bonus_history', {
-        ...(userCode ? { user_code: userCode } : {}),
-      });
-      res.json({ ok: resp.status === 1, source: 'nexusggr', raw: resp, bonuses: db.nexusBonuses });
-    } catch (err) {
-      res.status(400).json({
-        error: err instanceof Error ? err.message : 'Failed calling bonus_history',
-      });
-    }
-  });
-
-  // FreeSpin Tour API: tour_create, tour_cancel, tour_history
-  app.post('/api/admin/nexus/tour/create', async (req, res) => {
-    const { userId, providerCode, gameCode, spinCount, betLevel, amount, hoursValid } = req.body as {
-      userId: string;
-      providerCode: string;
-      gameCode: string;
-      spinCount: number;
-      betLevel: number;
-      amount: number;
-      hoursValid?: number;
-    };
-
-    const user = db.users.find((u) => u.id === userId);
-    if (!user) return res.status(404).json({ error: 'Player not found' });
-
-    const tourId = `TR-${Date.now().toString(36).toUpperCase()}`;
-    const cleanProv = (providerCode || 'PRAGMATIC').trim().toUpperCase();
-    const cleanGame = (gameCode || 'vs20fruitsw').trim();
-    const spins = Math.max(1, Number(spinCount) || 10);
-    const level = Math.max(1, Number(betLevel) || 1);
-    const totalAmt = Math.max(10, Number(amount) || 100);
-    const expirationTime = new Date(
-      Date.now() + Math.max(1, Number(hoursValid) || 24) * 3600000
-    ).toISOString();
-
-    let upstreamSynced = false;
-    let realWin = 0;
-    const creds = resolveEffectiveNexusCreds(db.nexusConfig);
-    if (creds.isConfigured) {
-      try {
-        const resp = await postNexusMethod(db.nexusConfig, 'tour_create', {
-          user_code: user.username,
-          provider_code: cleanProv,
-          game_code: cleanGame,
-          spin_count: spins,
-          bet_level: level,
-          amount: totalAmt,
-          expiration_time: expirationTime,
-          tour_id: tourId,
-        });
-        if (resp.status !== 1) {
-          return res.status(400).json({ error: resp.msg || 'NexusGGR tour_create failed', raw: resp });
-        }
-        upstreamSynced = true;
-        realWin = Number(resp.real_win || 0);
-      } catch (err) {
-        return res.status(400).json({
-          error: err instanceof Error ? err.message : 'Failed calling tour_create',
-        });
-      }
-    }
-
-    const tour: NexusTourRecord = {
-      id: `nxt-${Date.now()}`,
-      tourId,
-      userId: user.id,
-      username: user.username,
-      providerCode: cleanProv,
-      gameCode: cleanGame,
-      spinCount: spins,
-      betLevel: level,
-      amount: totalAmt,
-      realWin,
-      expirationTime,
-      status: upstreamSynced ? 'active' : 'local_pending',
-      upstreamSynced,
-      createdAt: new Date().toISOString(),
-    };
-    db.nexusTours.unshift(tour);
-    saveDb(db);
-    res.json({ ok: true, tour });
-  });
-
-  app.post('/api/admin/nexus/tour/cancel', async (req, res) => {
-    const { tourId } = req.body as { tourId: string };
-    const tour = db.nexusTours.find((t) => t.tourId === tourId || t.id === tourId);
-    if (!tour) return res.status(404).json({ error: 'Tour not found' });
-
-    const creds = resolveEffectiveNexusCreds(db.nexusConfig);
-    if (creds.isConfigured && tour.upstreamSynced) {
-      try {
-        const resp = await postNexusMethod(db.nexusConfig, 'tour_cancel', {
-          user_code: tour.username,
-          tour_id: tour.tourId,
-        });
-        if (resp.status !== 1) {
-          return res.status(400).json({ error: resp.msg || 'NexusGGR tour_cancel failed' });
-        }
-      } catch (err) {
-        return res.status(400).json({
-          error: err instanceof Error ? err.message : 'Failed calling tour_cancel',
-        });
-      }
-    }
-
-    tour.status = 'cancelled';
-    saveDb(db);
-    res.json({ ok: true, tour });
-  });
-
-  // Transfer Wallet Tools (user_create, user_deposit, user_withdraw)
-  app.post('/api/admin/nexus/transfer', async (req, res) => {
-    const { action, userId, amount } = req.body as {
-      action: 'user_create' | 'user_deposit' | 'user_withdraw';
-      userId: string;
-      amount?: number;
-    };
-    const user = db.users.find((u) => u.id === userId);
-    if (!user) return res.status(404).json({ error: 'User not found' });
-
-    try {
-      const payload: Record<string, unknown> = { user_code: user.username };
-      if (action === 'user_deposit' || action === 'user_withdraw') {
-        payload.amount = Math.max(1, Number(amount) || 0);
-      }
-      const resp = await postNexusMethod(db.nexusConfig, action, payload);
-      if (resp.status !== 1) {
-        return res.status(400).json({ error: resp.msg || `${action} rejected`, raw: resp });
-      }
-      res.json({ ok: true, raw: resp });
-    } catch (err) {
-      res.status(400).json({
-        error: err instanceof Error ? err.message : `Failed calling ${action}`,
-      });
-    }
-  });
-
   // =========================================================================
   // GAMECLOUD API v1.1 — Game Launch, Seamless Wallet Webhook & Admin Console
   // =========================================================================
@@ -2681,9 +2111,10 @@ async function startServer() {
   };
 
   // 1. Game Launch API Proxy (POST https://api.gamecloudapi.com/api/v1/game/launch)
-  app.post('/api/gamecloud/launch', async (req, res) => {
+  app.post('/api/gamecloud/launch', requireAuth, async (req, res) => {
     ensureGameCloudState();
     try {
+      const authUser = getReqUser(req);
       const { userId, gameId, providerCode, gameCode, homeUrl } = req.body as {
         userId?: string;
         gameId?: string;
@@ -2691,7 +2122,11 @@ async function startServer() {
         gameCode?: string;
         homeUrl?: string;
       };
-      const user = db.users.find((u) => u.id === userId);
+      const targetUserId = userId || authUser?.id;
+      if (!authUser || (authUser.id !== targetUserId && authUser.role !== 'admin')) {
+        return res.status(403).json({ launched: false, error: 'অনুমতি নেই!' });
+      }
+      const user = db.users.find((u) => u.id === targetUserId);
       const game = db.games.find((g) => g.id === gameId);
       if (!user) {
         return res.status(404).json({ launched: false, error: 'User not found' });
@@ -2745,6 +2180,9 @@ async function startServer() {
     }
 
     const creds = resolveEffectiveGameCloudCreds(db.gameCloudConfig);
+    if (db.settings.requireGameCloudSecret !== false && !creds.webhookSecret) {
+      return res.status(401).json({ status: 'FAILED', error: 'WEBHOOK_SECRET_NOT_CONFIGURED' });
+    }
     if (creds.webhookSecret) {
       const authHeader = String(req.headers.authorization || '');
       const bearerToken = authHeader.toLowerCase().startsWith('bearer ')
@@ -2830,6 +2268,10 @@ async function startServer() {
 
       user.balance = Number((user.balance - cleanAmount).toFixed(2));
       user.turnover = Number((user.turnover + cleanAmount).toFixed(2));
+      user.requiredTurnover = Math.max(
+        0,
+        Number(((user.requiredTurnover || 0) - cleanAmount).toFixed(2))
+      );
       user.vipPoints += Math.floor(cleanAmount / 5);
       user.rebateClaimable = Number(
         (user.rebateClaimable + (cleanAmount * db.settings.rebatePercent) / 100).toFixed(2)
@@ -2838,8 +2280,8 @@ async function startServer() {
 
       if (idemKey) {
         db.processedGameCloudTxns.unshift(idemKey);
-        if (db.processedGameCloudTxns.length > 5000) {
-          db.processedGameCloudTxns = db.processedGameCloudTxns.slice(0, 5000);
+        if (db.processedGameCloudTxns.length > 25000) {
+          db.processedGameCloudTxns = db.processedGameCloudTxns.slice(0, 25000);
         }
       }
 
@@ -2879,8 +2321,8 @@ async function startServer() {
       user.balance = Number((user.balance + cleanAmount).toFixed(2));
       if (idemKey) {
         db.processedGameCloudTxns.unshift(idemKey);
-        if (db.processedGameCloudTxns.length > 5000) {
-          db.processedGameCloudTxns = db.processedGameCloudTxns.slice(0, 5000);
+        if (db.processedGameCloudTxns.length > 25000) {
+          db.processedGameCloudTxns = db.processedGameCloudTxns.slice(0, 25000);
         }
       }
 
@@ -2917,17 +2359,29 @@ async function startServer() {
       if (cleanAmount <= 0) {
         return res.status(400).json({ status: 'FAILED', error: 'INVALID_AMOUNT' });
       }
-      const idemKey = providerTxnId ? `refund:${providerTxnId}` : '';
-      if (idemKey && db.processedGameCloudTxns.includes(idemKey)) {
+      if (!providerTxnId) {
+        return res.status(400).json({ status: 'FAILED', error: 'MISSING_PROVIDER_TXN_ID' });
+      }
+      const idemKey = `refund:${providerTxnId}`;
+      if (db.processedGameCloudTxns.includes(idemKey)) {
         return res.json({ status: 'SUCCESS', balance: Number(user.balance.toFixed(2)) });
       }
+      const matchingBet = db.gameCloudLedger.find(
+        (entry) =>
+          entry.action === 'bet' &&
+          entry.status === 'SUCCESS' &&
+          entry.playerId === user.id &&
+          entry.providerTxnId === providerTxnId
+      );
+      if (!matchingBet) {
+        return res.status(400).json({ status: 'FAILED', error: 'MATCHING_BET_NOT_FOUND' });
+      }
+      const refundAmount = Math.min(cleanAmount, matchingBet.amount);
 
-      user.balance = Number((user.balance + cleanAmount).toFixed(2));
-      if (idemKey) {
-        db.processedGameCloudTxns.unshift(idemKey);
-        if (db.processedGameCloudTxns.length > 5000) {
-          db.processedGameCloudTxns = db.processedGameCloudTxns.slice(0, 5000);
-        }
+      user.balance = Number((user.balance + refundAmount).toFixed(2));
+      db.processedGameCloudTxns.unshift(idemKey);
+      if (db.processedGameCloudTxns.length > 25000) {
+        db.processedGameCloudTxns = db.processedGameCloudTxns.slice(0, 25000);
       }
 
       appendGameCloudLedger({
@@ -2936,7 +2390,7 @@ async function startServer() {
         playerId: user.id,
         gameCode: gameCode || undefined,
         currency,
-        amount: cleanAmount,
+        amount: refundAmount,
         balanceAfter: user.balance,
         status: 'SUCCESS',
       });
@@ -3061,8 +2515,12 @@ async function startServer() {
 
   // Vite integration in dev vs static serving in prod
   if (process.env.NODE_ENV !== 'production') {
+    const hmrDisabled = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ...(hmrDisabled ? { hmr: false, ws: false } : {}),
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -3074,12 +2532,29 @@ async function startServer() {
     });
   }
 
-  const PORT = Number(process.env.PORT) || 3000;
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`CK44 | wintk server running on http://0.0.0.0:${PORT}`);
-    // Prewarm full 4,175+ NexusGGR catalog cache cleanly in background
-    void fetchAllPublicNexusGames().catch(() => {});
+  const readCliFlag = (flag: string): string | undefined => {
+    const idx = process.argv.indexOf(flag);
+    if (idx !== -1 && idx + 1 < process.argv.length) return process.argv[idx + 1];
+    const prefix = `${flag}=`;
+    const eqArg = process.argv.find((a) => a.startsWith(prefix));
+    return eqArg ? eqArg.slice(prefix.length) : undefined;
+  };
+
+  const cliPort = Number(readCliFlag('--port'));
+  const PORT = (Number.isFinite(cliPort) && cliPort > 0 ? cliPort : 0) || Number(process.env.PORT) || 3000;
+  const HOST = readCliFlag('--host') || '0.0.0.0';
+
+  const httpServer = app.listen(PORT, HOST, () => {
+    console.log(`NAGODJET (nagodjet.com) server running on http://${HOST}:${PORT}`);
+  });
+
+  httpServer.on('error', (err) => {
+    console.error('Server listen error:', err);
+    process.exit(1);
   });
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

@@ -1,23 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
   <defs>
-    <radialGradient id="bg" cx="50%" cy="45%" r="60%">
-      <stop offset="0%" stop-color="#004d56" />
-      <stop offset="100%" stop-color="#001c24" />
+    <radialGradient id="njBg" cx="50%" cy="40%" r="65%">
+      <stop offset="0%" stop-color="#00555e" />
+      <stop offset="100%" stop-color="#00161e" />
     </radialGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#fff1a6" />
-      <stop offset="45%" stop-color="#ffb800" />
-      <stop offset="100%" stop-color="#d45200" />
+    <linearGradient id="njGold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fff4a8" />
+      <stop offset="45%" stop-color="#ffaa00" />
+      <stop offset="100%" stop-color="#e04300" />
     </linearGradient>
-    <linearGradient id="emerald" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#059669" />
+    <linearGradient id="njEmerald" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#00c878" />
       <stop offset="100%" stop-color="#23ffc8" />
     </linearGradient>
   </defs>
-  <rect width="128" height="128" rx="28" fill="url(#bg)" />
-  <circle cx="64" cy="64" r="54" fill="none" stroke="url(#gold)" stroke-width="4" />
-  <circle cx="64" cy="64" r="47" fill="none" stroke="#23ffc8" stroke-width="1" stroke-opacity="0.35" />
-  <text x="64" y="68" text-anchor="middle" font-family="Outfit, Arial Black, sans-serif" font-weight="900" font-size="34" letter-spacing="-1" fill="url(#gold)">CK44</text>
-  <rect x="38" y="78" width="52" height="20" rx="10" fill="#002b2f" stroke="url(#emerald)" stroke-width="2" />
-  <text x="64" y="92" text-anchor="middle" font-family="Outfit, Arial Black, sans-serif" font-weight="900" font-size="12" letter-spacing="2" fill="#23ffc8">PRO</text>
+  <rect width="128" height="128" rx="28" fill="url(#njBg)" />
+  <circle cx="64" cy="64" r="55" fill="none" stroke="url(#njGold)" stroke-width="4" />
+  <circle cx="64" cy="64" r="48" fill="none" stroke="#23ffc8" stroke-width="1.2" stroke-opacity="0.35" />
+  <!-- Sleek rising jet emblem -->
+  <path d="M64 20 L78 44 L98 48 L74 52 L70 62 L58 62 L54 52 L30 48 L50 44 Z" fill="url(#njGold)" />
+  <path d="M58 62 L64 72 L70 62 Z" fill="#23ffc8" />
+  <text x="64" y="88" text-anchor="middle" font-family="Outfit, Arial Black, sans-serif" font-weight="900" font-size="22" letter-spacing="0.5" fill="url(#njGold)">NAGOD</text>
+  <rect x="34" y="94" width="60" height="18" rx="9" fill="#00262b" stroke="url(#njEmerald)" stroke-width="2" />
+  <text x="64" y="107" text-anchor="middle" font-family="Outfit, Arial Black, sans-serif" font-weight="900" font-size="11" letter-spacing="2.2" fill="#23ffc8">JET</text>
 </svg>

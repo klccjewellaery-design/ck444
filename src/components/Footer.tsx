@@ -22,6 +22,7 @@ import { PaymentLogo } from './PaymentLogo';
 import { LICENSED_PROVIDERS, ProviderLogoCard } from './ProviderLogo';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { sound } from '../utils/soundEffects';
+import { NagodJetLogo } from './NagodJetLogo';
 
 interface FooterProps {
   settings: SiteSettings;
@@ -171,8 +172,8 @@ export const Footer: React.FC<FooterProps> = ({
           <div className="relative flex flex-col md:flex-row items-center justify-between gap-5">
             <div className="flex items-center gap-4 text-center sm:text-left flex-col sm:flex-row">
               <img
-                src="/pwa-192x192.png"
-                alt="CK44 PRO App"
+                src="/icon.svg"
+                alt="NagodJet App"
                 referrerPolicy="no-referrer"
                 className="w-16 h-16 rounded-2xl border-2 border-[#ffe600]/70 shadow-[0_0_24px_rgba(255,230,0,0.3)] shrink-0 object-cover"
               />
@@ -251,23 +252,28 @@ export const Footer: React.FC<FooterProps> = ({
                   className="h-11 max-w-[200px] object-contain"
                 />
               ) : (
-                <>
-                  <span className="text-2xl sm:text-3xl font-black bg-gradient-to-b from-[#ff9852] via-[#ff5e2b] to-[#d42c00] bg-clip-text text-transparent font-display">
-                    {settings.brandLeft}
-                  </span>
-                  <span className="text-slate-400/70 text-2xl font-light mx-0.5">|</span>
-                  <span className="text-2xl sm:text-3xl font-black text-[#1fd655] font-display">
-                    {settings.brandRight}
-                  </span>
-                </>
+                <NagodJetLogo
+                  brandLeft={settings.brandLeft || 'NAGOD'}
+                  brandRight={settings.brandRight || 'JET'}
+                  size="lg"
+                  showDomain
+                />
               )}
             </div>
             <p className="text-slate-300 text-xs leading-relaxed max-w-md">
               {isBangla
-                ? `${settings.brandLeft} | ${settings.brandRight} বাংলাদেশের বিশ্বস্ত অনলাইন গেমিং প্ল্যাটফর্ম। ৪,১৭৫+ লাইসেন্সকৃত গেম, বিকাশ/নগদ/রকেট/উপায় নিরাপদ লেনদেন এবং ২৪/৭ কাস্টমার সাপোর্ট।`
-                : `${settings.brandLeft} | ${settings.brandRight} delivers 4,175+ certified studio games, verified local MFS payments, and round-the-clock live assistance.`}
+                ? `${settings.brandLeft}${settings.brandRight} (nagodjet.com) বাংলাদেশের বিশ্বস্ত অনলাইন গেমিং প্ল্যাটফর্ম। অফিসিয়াল GameCloud গেমস, বিকাশ/নগদ/রকেট/উপায় নিরাপদ লেনদেন এবং ২৪/৭ কাস্টমার সাপোর্ট।`
+                : `${settings.brandLeft}${settings.brandRight} (nagodjet.com) delivers official GameCloud studio games, verified local MFS payments, and round-the-clock live assistance.`}
             </p>
             <div className="flex flex-wrap items-center gap-2 pt-1">
+              <a
+                href="https://nagodjet.com/"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0b3c3c] hover:bg-[#105454] border border-[#ffe600]/50 text-[#ffe600] text-[11px] font-bold transition-colors"
+              >
+                <span>🌐 nagodjet.com</span>
+              </a>
               {settings.telegramUrl && (
                 <a
                   href={settings.telegramUrl}
@@ -332,15 +338,6 @@ export const Footer: React.FC<FooterProps> = ({
                   {isBangla ? '২৪/৭ গ্রাহক সেবা' : '24/7 Live Support'}
                 </button>
               </li>
-              <li>
-                <button
-                  onClick={onOpenAdmin}
-                  className="text-rose-300 hover:text-rose-200 font-bold transition-colors flex items-center gap-1.5"
-                >
-                  <Settings className="w-3 h-3" />
-                  <span>{isBangla ? 'অ্যাডমিন প্যানেল' : 'Admin Panel'}</span>
-                </button>
-              </li>
             </ul>
           </div>
 
@@ -379,9 +376,14 @@ export const Footer: React.FC<FooterProps> = ({
         <div className="pt-5 border-t border-[#075a51]/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-slate-400">
           <p className="text-center sm:text-left">
             © {new Date().getFullYear()}{' '}
-            <strong className="text-slate-200">
-              {settings.brandLeft} | {settings.brandRight}
-            </strong>{' '}
+            <a
+              href="https://nagodjet.com/"
+              target="_blank"
+              rel="noreferrer"
+              className="text-[#ffe600] hover:underline font-bold"
+            >
+              {settings.brandLeft}{settings.brandRight} (nagodjet.com)
+            </a>{' '}
             · {isBangla ? 'সর্বস্বত্ব সংরক্ষিত।' : 'All Rights Reserved.'}
           </p>
 

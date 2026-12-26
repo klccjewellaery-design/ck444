@@ -1,6 +1,6 @@
-/* CK44 PRO Service Worker — Fast offline shell + zero stale API caching */
-const SHELL_CACHE = 'ck44pro-shell-v1';
-const RUNTIME_CACHE = 'ck44pro-runtime-v1';
+/* NagodJet Service Worker — Fast offline shell + zero stale API caching */
+const SHELL_CACHE = 'nagodjet-shell-v1';
+const RUNTIME_CACHE = 'nagodjet-runtime-v1';
 
 const PRECACHE_URLS = [
   '/',

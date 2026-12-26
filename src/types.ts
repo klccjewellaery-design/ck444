@@ -15,14 +15,6 @@ export type CategoryId =
 
 export type ProviderId = string;
 
-export interface NexusPublicProvider {
-  code: string;
-  name: string;
-  type: string;
-  status: number;
-  games: number | null;
-}
-
 export interface GameItem {
   id: string;
   title: string;
@@ -268,6 +260,14 @@ export interface SiteSettings {
   showFeaturedWidget: boolean;
   showJackpotTicker: boolean;
   defaultLanguage: 'bn' | 'en';
+  allowDemoLogin?: boolean;
+  showAdminQuickFill?: boolean;
+  sportsBettingEnabled?: boolean;
+  localGamesEnabled?: boolean;
+  welcomeBonusOncePerUser?: boolean;
+  strictConsecutiveLoginDays?: boolean;
+  requireGameCloudSecret?: boolean;
+  maxLocalGamePayoutMultiplier?: number;
 }
 
 export interface SportsMatch {
@@ -284,59 +284,6 @@ export interface SportsMatch {
   odds1: number;
   oddsDraw?: number;
   odds2: number;
-}
-
-export interface NexusConfigPublic {
-  enabled: boolean;
-  apiUrl: string;
-  agentCode: string;
-  hasAgentToken: boolean;
-  tokenPreview: string;
-  usingEnvSecrets: boolean;
-  walletMode: 'seamless' | 'transfer';
-  defaultLang: 'en' | 'bn';
-  lastSyncedAt?: string;
-  agentBalance?: number;
-}
-
-export interface NexusBonusRecord {
-  id: string;
-  bonusId: string;
-  userId: string;
-  username: string;
-  providerCode: string;
-  gameCode: string;
-  amount: number;
-  maxBet: number;
-  payout: number;
-  status: 'active' | 'completed' | 'cancelled' | 'local_pending';
-  upstreamSynced: boolean;
-  note?: string;
-  createdAt: string;
-}
-
-export interface NexusTourRecord {
-  id: string;
-  tourId: string;
-  userId: string;
-  username: string;
-  providerCode: string;
-  gameCode: string;
-  spinCount: number;
-  betLevel: number;
-  amount: number;
-  realWin: number;
-  expirationTime: string;
-  status: 'active' | 'completed' | 'cancelled' | 'local_pending';
-  upstreamSynced: boolean;
-  createdAt: string;
-}
-
-export interface NexusProviderItem {
-  code: string;
-  name: string;
-  type: string;
-  status: number;
 }
 
 export interface GameCloudConfigPublic {

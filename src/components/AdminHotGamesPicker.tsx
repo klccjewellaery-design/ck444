@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { authFetch } from '../utils/authSession';
+import React, { useState, useMemo } from 'react';
 import { Flame, Search, Plus, X, RefreshCw } from 'lucide-react';
 import { GameItem } from '../types';
 import { sound } from '../utils/soundEffects';
@@ -16,30 +17,9 @@ export const AdminHotGamesPicker: React.FC<AdminHotGamesPickerProps> = ({
   onSyncFrontend,
   notify,
 }) => {
-  const [apiGames, setApiGames] = useState<GameItem[]>([]);
-  const [loadingApi, setLoadingApi] = useState(false);
   const [search, setSearch] = useState('');
   const [providerFilter, setProviderFilter] = useState('ALL');
   const [busyKey, setBusyKey] = useState<string | null>(null);
-
-  const loadApiCatalog = async () => {
-    setLoadingApi(true);
-    try {
-      const res = await fetch('/api/nexus/public-all-games');
-      const json = (await res.json()) as { ok?: boolean; games?: GameItem[] };
-      if (Array.isArray(json.games)) {
-        setApiGames(json.games);
-      }
-    } catch {
-      notify('Failed to load API game catalog');
-    } finally {
-      setLoadingApi(false);
-    }
-  };
-
-  useEffect(() => {
-    void loadApiCatalog();
-  }, []);
 
   const hotGames = useMemo(
     () => dbGames.filter((g) => g.isHot && g.active),
@@ -75,15 +55,8 @@ export const AdminHotGamesPicker: React.FC<AdminHotGamesPickerProps> = ({
         list.push(g);
       }
     }
-    for (const g of apiGames) {
-      const k = g.gameCode ? `${(g.providerCode || g.provider).toUpperCase()}:${g.gameCode}` : g.id;
-      if (!seen.has(k)) {
-        seen.add(k);
-        list.push(g);
-      }
-    }
     return list;
-  }, [dbGames, apiGames]);
+  }, [dbGames]);
 
   const providers = useMemo(() => {
     const set = new Set<string>();
@@ -116,7 +89,7 @@ export const AdminHotGamesPicker: React.FC<AdminHotGamesPickerProps> = ({
     setBusyKey(key);
     sound.playClick();
     try {
-      const res = await fetch('/api/admin/games/toggle-hot', {
+      const res = await authFetch('/api/admin/games/toggle-hot', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ game, isHot: nextHot }),
@@ -145,17 +118,16 @@ export const AdminHotGamesPicker: React.FC<AdminHotGamesPickerProps> = ({
             <span>Homepage Hot Games Selector ({hotGames.length} Selected)</span>
           </h3>
           <p className="text-[11px] text-slate-300">
-            Search any game from your site or the full 4,175+ NexusGGR API catalog and add/remove it from Homepage &ldquo;হট গেমস&rdquo;.
+            Search any game from your GameCloud catalog and add/remove it from Homepage &ldquo;হট গেমস&rdquo;.
           </p>
         </div>
         <button
           type="button"
-          onClick={() => void loadApiCatalog()}
-          disabled={loadingApi}
+          onClick={() => void onRefresh()}
           className="px-3 py-1.5 rounded-lg bg-[#013941] hover:bg-[#05444d] border border-[#0b5d66] text-xs font-bold text-[#23ffc8] flex items-center gap-1.5 shrink-0"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${loadingApi ? 'animate-spin' : ''}`} />
-          <span>{loadingApi ? 'Loading API...' : `Catalog (${mergedCatalog.length.toLocaleString()})`}</span>
+          <RefreshCw className="w-3.5 h-3.5" />
+          <span>Catalog ({mergedCatalog.length.toLocaleString()})</span>
         </button>
       </div>
 
@@ -191,13 +163,13 @@ export const AdminHotGamesPicker: React.FC<AdminHotGamesPickerProps> = ({
         )}
       </div>
 
-      {/* Search & Provider Filter across 4,175+ API Games */}
+      {/* Search & Provider Filter across GameCloud Games */}
       <div className="flex flex-col sm:flex-row gap-2">
         <div className="relative flex-1">
           <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
-            placeholder="Search any game from 4,175+ API catalog (e.g. Aviator, Super Ace, Gates...)"
+            placeholder="Search any game (e.g. Aviator, Super Ace, Gates...)"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-white focus:border-[#23ffc8] focus:outline-none"

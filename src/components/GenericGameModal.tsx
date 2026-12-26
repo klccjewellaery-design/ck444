@@ -87,7 +87,7 @@ const SvgCard: React.FC<{ card: PlayingCard | null; label: string; highlight?: b
         </>
       ) : (
         <div className="w-full h-full rounded-xl border border-dashed border-[#23ffc8]/40 flex items-center justify-center">
-          <span className="text-xs font-black tracking-widest text-[#ffe600]/75">CK44</span>
+          <span className="text-xs font-black tracking-widest text-[#ffe600]/75">NAGODJET</span>
         </div>
       )}
     </div>

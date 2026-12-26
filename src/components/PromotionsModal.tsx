@@ -26,7 +26,7 @@ export const PromotionsModal: React.FC<PromosProps> = ({
             </div>
             <div>
               <h3 className="text-base font-bold text-white font-display">
-                {isBangla ? 'CK44 স্পেশাল প্রমোশন ও অফার' : 'CK44 Promotions & Bonuses'}
+                {isBangla ? 'NagodJet (nagodjet.com) স্পেশাল প্রমোশন' : 'NagodJet (nagodjet.com) Promotions'}
               </h3>
               <p className="text-[11px] text-[#23ffc8]">
                 {isBangla

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { X, Maximize2, Minimize2, RotateCw } from 'lucide-react';
 import { GameItem } from '../types';
 
-interface NexusGamePlayerProps {
+interface LiveGamePlayerProps {
   game: GameItem;
   launchUrl: string;
   userBalance: number;
@@ -10,7 +10,7 @@ interface NexusGamePlayerProps {
   isBangla: boolean;
 }
 
-export const NexusGamePlayerModal: React.FC<NexusGamePlayerProps> = ({
+export const LiveGamePlayerModal: React.FC<LiveGamePlayerProps> = ({
   game,
   launchUrl,
   userBalance,

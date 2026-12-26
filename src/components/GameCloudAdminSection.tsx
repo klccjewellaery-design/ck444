@@ -1,3 +1,4 @@
+import { authFetch } from '../utils/authSession';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Plug,
@@ -7,7 +8,6 @@ import {
   ShieldCheck,
   PlayCircle,
   Activity,
-  Download,
   BookOpen,
   DollarSign,
 } from 'lucide-react';
@@ -31,22 +31,6 @@ const PROVIDER_CATALOG_PRICING = [
   { name: 'SABA', price: '₹3,500 / ₹4,000*' },
   { name: 'SPORTS API', price: '₹3,500 / ₹4,000*' },
   { name: 'LIVE CASINO', price: '₹3,500 / ₹4,000*' },
-];
-
-const PUBLIC_PROVIDERS = [
-  'ALL',
-  'JILI',
-  'PGSOFT',
-  'PRAGMATIC',
-  'EVOLUTION',
-  'SPRIBE',
-  'FACHAI',
-  'JDB',
-  'HACKSAW',
-  'CQ9',
-  'JOKERGAMING',
-  'REDTIGER',
-  'FISHHUNTER',
 ];
 
 export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
@@ -76,7 +60,6 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
   // Diagnostics / Test Launch
   const [testPlayerId, setTestPlayerId] = useState(users[1]?.id || users[0]?.id || 'user-1');
   const [testGameUid, setTestGameUid] = useState('spribe_aviator');
-  const [syncProvider, setSyncProvider] = useState('JILI');
 
   const [busy, setBusy] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<{ ok: boolean; text: string } | null>(null);
@@ -86,7 +69,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
 
   const loadData = useCallback(async () => {
     try {
-      const res = await fetch('/api/admin/gamecloud');
+      const res = await authFetch('/api/admin/gamecloud');
       if (!res.ok) return;
       const json = await res.json();
       if (json.config) {
@@ -120,7 +103,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
     setBusy('save');
     sound.playClick();
     try {
-      const res = await fetch('/api/admin/gamecloud/config', {
+      const res = await authFetch('/api/admin/gamecloud/config', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -153,7 +136,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
     setBusy('test_launch');
     sound.playClick();
     try {
-      const res = await fetch('/api/admin/gamecloud/test-launch', {
+      const res = await authFetch('/api/admin/gamecloud/test-launch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ playerId: testPlayerId, gameUid: testGameUid }),
@@ -171,33 +154,6 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
       }
     } catch {
       showStatus(false, 'Unable to reach GameCloud test endpoint');
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const handleSyncPublicCatalog = async () => {
-    setBusy('sync_public');
-    sound.playClick();
-    try {
-      const res = await fetch('/api/admin/nexus/sync-public', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ providerCode: syncProvider, limit: 35 }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.ok) {
-        showStatus(false, json.error || 'Public catalog import failed');
-      } else {
-        showStatus(
-          true,
-          `Imported (${syncProvider}): +${json.addedCount} added, ${json.updatedCount} updated (Total available: ${json.totalFetched})`
-        );
-        await onRefreshParent();
-        onSyncFrontend();
-      }
-    } catch {
-      showStatus(false, 'Network error importing games');
     } finally {
       setBusy(null);
     }
@@ -404,38 +360,36 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
         </div>
       </div>
 
-      {/* 3. Test Game Launch + Public Game Importer */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="p-4 rounded-2xl bg-[#013941] border border-[#0b5d66] space-y-3">
-          <h4 className="text-xs font-black text-[#23ffc8] uppercase tracking-wider flex items-center gap-1.5">
-            <PlayCircle className="w-4 h-4 text-[#ffe600]" />
-            Test Game Launch (POST /api/v1/game/launch)
-          </h4>
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            <div>
-              <label className="text-slate-300 block mb-1">Player ID</label>
-              <select
-                value={testPlayerId}
-                onChange={(e) => setTestPlayerId(e.target.value)}
-                className="w-full px-2.5 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-white"
-              >
-                {users.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.username} ({u.id})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="text-slate-300 block mb-1">game_uid</label>
-              <input
-                type="text"
-                value={testGameUid}
-                onChange={(e) => setTestGameUid(e.target.value)}
-                placeholder="spribe_aviator"
-                className="w-full px-2.5 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#ffe600] font-mono"
-              />
-            </div>
+      {/* 3. Test Game Launch */}
+      <div className="p-4 rounded-2xl bg-[#013941] border border-[#0b5d66] space-y-3">
+        <h4 className="text-xs font-black text-[#23ffc8] uppercase tracking-wider flex items-center gap-1.5">
+          <PlayCircle className="w-4 h-4 text-[#ffe600]" />
+          Test Game Launch (POST /api/v1/game/launch)
+        </h4>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs items-end">
+          <div>
+            <label className="text-slate-300 block mb-1">Player ID</label>
+            <select
+              value={testPlayerId}
+              onChange={(e) => setTestPlayerId(e.target.value)}
+              className="w-full px-2.5 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-white"
+            >
+              {users.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.username} ({u.id})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="text-slate-300 block mb-1">game_uid</label>
+            <input
+              type="text"
+              value={testGameUid}
+              onChange={(e) => setTestGameUid(e.target.value)}
+              placeholder="spribe_aviator"
+              className="w-full px-2.5 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#ffe600] font-mono"
+            />
           </div>
           <button
             type="button"
@@ -445,37 +399,6 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
           >
             {busy === 'test_launch' ? 'Testing Launch API...' : 'Run Test Launch'}
           </button>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-[#013941] border border-[#0b5d66] space-y-3">
-          <h4 className="text-xs font-black text-[#23ffc8] uppercase tracking-wider flex items-center gap-1.5">
-            <Download className="w-4 h-4 text-[#ffe600]" />
-            Import Game Posters & Titles (4,175+ Games)
-          </h4>
-          <div className="flex gap-2 text-xs">
-            <select
-              value={syncProvider}
-              onChange={(e) => setSyncProvider(e.target.value)}
-              className="flex-1 px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-white font-mono"
-            >
-              {PUBLIC_PROVIDERS.map((p) => (
-                <option key={p} value={p}>
-                  {p === 'ALL' ? 'ALL PROVIDERS' : p}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={() => void handleSyncPublicCatalog()}
-              disabled={busy === 'sync_public'}
-              className="ck-teal-btn px-4 py-2 text-xs shrink-0"
-            >
-              {busy === 'sync_public' ? 'Importing...' : 'Import Games'}
-            </button>
-          </div>
-          <p className="text-[11px] text-slate-300">
-            Keep your lobby stocked with official posters & titles anytime before going live on GameCloud.
-          </p>
         </div>
       </div>
 

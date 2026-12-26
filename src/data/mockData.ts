@@ -10,13 +10,13 @@ import {
 } from '../types';
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
-  brandLeft: 'CK44',
-  brandRight: 'PRO',
+  brandLeft: 'NAGOD',
+  brandRight: 'JET',
   siteLogoUrl: '',
   announcementBn:
     '📢 অফিসিয়াল রেফারেল পরিকল্পনা চালু হয়েছে! ডেইলি হুইল চ্যাম্পিয়নশিপ, ৩ দিন টানা ডিপোজিটে প্রতিদিন ৳২০ বোনাস এবং ১.৫% ইনস্ট্যান্ট ডিপোজিট বোনাস পান!',
   announcementEn:
-    '📢 CK44 Official Referral Plan & Daily Wheel Championship is LIVE! Deposit with bKash, Nagad, Rocket or Binance USDT with verified Admin processing!',
+    '📢 NagodJet (https://nagodjet.com/) Official Referral Plan & Daily Wheel Championship is LIVE! Deposit with bKash, Nagad, Rocket or Binance USDT with verified Admin processing!',
   showAnnouncementOnVisit: true,
   signupBonus: 88,
   referralBonus: 500,
@@ -40,7 +40,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   autoDepositApproval: false,
   autoWithdrawApproval: false,
   whatsappUrl: 'https://wa.me/8801798442211',
-  telegramUrl: 'https://t.me/ck44official',
+  telegramUrl: 'https://t.me/nagodjetofficial',
   facebookUrl: 'https://facebook.com',
   maintenanceMode: false,
   jackpotPool: 316011336.45,
@@ -48,6 +48,14 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   showFeaturedWidget: true,
   showJackpotTicker: true,
   defaultLanguage: 'bn',
+  allowDemoLogin: true,
+  showAdminQuickFill: false,
+  sportsBettingEnabled: true,
+  localGamesEnabled: true,
+  welcomeBonusOncePerUser: true,
+  strictConsecutiveLoginDays: true,
+  requireGameCloudSecret: true,
+  maxLocalGamePayoutMultiplier: 25,
 };
 
 export const DEFAULT_BANNERS: BannerSlide[] = [
@@ -55,7 +63,7 @@ export const DEFAULT_BANNERS: BannerSlide[] = [
     id: 'b-welcome-host',
     title: '100% Welcome Bonus + Instant Balance Offer!',
     titleBn: '১০০% ওয়েলকাম বোনাস — সাথে সাথে ব্যালেন্স দ্বিগুণ!',
-    subtitle: 'Join CK44 PRO today and enjoy verified bKash, Nagad, Rocket & upay instant payouts.',
+    subtitle: 'Join NagodJet today and enjoy verified bKash, Nagad, Rocket & upay instant payouts.',
     subtitleBn:
       'প্রথম ডিপোজিটে পান আকর্ষণীয় বোনাস অফার! বিকাশ, নগদ, রকেট ও উপায়ে দ্রুত নিরাপদ লেনদেন।',
     highlightStat: '100%',
@@ -209,7 +217,7 @@ export const DEFAULT_GATEWAYS: PaymentGateway[] = [
 ];
 
 export const DEFAULT_GAMES: GameItem[] = [
-  // ==================== HOT GAMES (Real NexusGGR Flagship Hits) ====================
+  // ==================== HOT GAMES (GameCloud Flagship Hits) ====================
   {
     id: 'nxs-jili-super-ace',
     title: 'Super Ace',
@@ -484,7 +492,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     active: true,
   },
 
-  // ==================== SLOTS (Real NexusGGR Studios) ====================
+  // ==================== SLOTS (GameCloud Partner Studios) ====================
   {
     id: 'nxs-jili-fortune-gems-2',
     title: 'Fortune Gems 2',
@@ -1712,8 +1720,8 @@ export const DEFAULT_GAMES: GameItem[] = [
   // ==================== SPORTSBOOK & LIVE SPORTS ====================
   {
     id: 'nxs-sportsbook-nexustrike',
-    title: 'Nexustrike Sportsbook',
-    titleBn: 'নেক্সাস-স্ট্রাইক স্পোর্টসবুক',
+    title: 'Pro Sportsbook',
+    titleBn: 'প্রো স্পোর্টসবুক',
     category: 'sports',
     isHot: true,
     provider: 'Sportsbook',
@@ -1774,8 +1782,8 @@ export const DEFAULT_GAMES: GameItem[] = [
   },
   {
     id: 'nxs-esports-nexustrike',
-    title: 'Nexustrike E-Sports',
-    titleBn: 'নেক্সাস-স্ট্রাইক ই-স্পোর্টস',
+    title: 'Pro E-Sports',
+    titleBn: 'প্রো ই-স্পোর্টস',
     category: 'esports',
     isHot: false,
     provider: 'Sportsbook',
@@ -1796,8 +1804,8 @@ export const DEFAULT_GAMES: GameItem[] = [
   // ==================== LOTTERY & KENO ====================
   {
     id: 'nxs-lottery-lobby',
-    title: 'NexusGGR Lottery',
-    titleBn: 'নেক্সাস লটারি',
+    title: 'Royal Lottery',
+    titleBn: 'রয়্যাল লটারি',
     category: 'lottery',
     isHot: true,
     provider: 'Lottery',
@@ -1901,7 +1909,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     titleBn: 'এভিয়েটর (মাই গেমস)',
     category: 'my_games',
     isHot: true,
-    provider: 'CK44 Originals',
+    provider: 'NagodJet Originals',
     providerShort: 'MY',
     image: '/src/assets/images/ck44_crash_aviator_1798117452235.jpg',
     coverGradient: 'from-rose-950 via-red-800 to-amber-700',
@@ -1920,7 +1928,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     titleBn: 'ফ্লাই-এক্স (রকেট ক্র্যাশ)',
     category: 'my_games',
     isHot: true,
-    provider: 'CK44 Originals',
+    provider: 'NagodJet Originals',
     providerShort: 'MY',
     image: 'https://cdn-img.wkuytxcg8.com/img/sp/600x800/aviator.webp',
     coverGradient: 'from-indigo-950 via-violet-800 to-fuchsia-800',
@@ -1939,7 +1947,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     titleBn: '৭ আপ ৭ ডাউন (ডাইস)',
     category: 'my_games',
     isHot: true,
-    provider: 'CK44 Originals',
+    provider: 'NagodJet Originals',
     providerShort: 'MY',
     coverGradient: 'from-amber-900 via-yellow-700 to-emerald-900',
     coverAccent: '#ffe600',
@@ -1957,7 +1965,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     titleBn: 'মাইনস প্রো (মাই গেমস)',
     category: 'my_games',
     isHot: false,
-    provider: 'CK44 Originals',
+    provider: 'NagodJet Originals',
     providerShort: 'MY',
     image: 'https://cdn-img.wkuytxcg8.com/img/sp/600x800/mines.webp',
     coverGradient: 'from-cyan-950 via-teal-800 to-emerald-900',
@@ -1976,7 +1984,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     titleBn: 'প্লিঙ্কো টার্বো (মাই গেমস)',
     category: 'my_games',
     isHot: false,
-    provider: 'CK44 Originals',
+    provider: 'NagodJet Originals',
     providerShort: 'MY',
     image: 'https://cdn-img.wkuytxcg8.com/img/sp/600x800/plinko.webp',
     coverGradient: 'from-emerald-950 via-green-800 to-cyan-900',
@@ -2043,7 +2051,7 @@ export const DEFAULT_PROMOTIONS: Promotion[] = [
     bonusPercent: 35,
     maxAmount: 500,
     minDeposit: 0,
-    description: 'Share your CK44 invite link. Get ৳500 when your friend joins, plus lifetime revenue commission.',
+    description: 'Share your NagodJet (https://nagodjet.com/) invite link. Get ৳500 when your friend joins, plus lifetime revenue commission.',
     descriptionBn: 'আপনার সিকে৪৪ রেফারেল লিঙ্ক শেয়ার করুন। বন্ধু যোগ দিলেই পাবেন ৳৫০০ ও আজীবন কমিশন।',
     code: 'SHARE44',
     active: true,
@@ -2193,20 +2201,20 @@ export const DEFAULT_ANNOUNCEMENTS: AnnouncementItem[] = [
     tabTitleBn: 'উইন্টার চ্যাম্পিয়নশিপ',
     title: 'Champions Showdown',
     titleBn: 'উইন্টার চ্যাম্পিয়নশিপ',
-    badge: 'CK44 PRO · বিশেষ উৎসব',
+    badge: 'NAGODJET.COM · বিশেষ উৎসব',
     dateLabel: 'আয়োজনের সময়: ১–৩১ ডিসেম্বর ২০২৬',
     subtitle: 'Special Cash Rewards for the Top 100 Members!',
     subtitleBn: 'শীর্ষ ১০০ সদস্যের জন্য বিশেষ পুরস্কার!',
     content:
-      'Play eligible Slots, Live Casino, and Crash games on CK44 PRO to climb the monthly leaderboard and unlock instant bonus prizes.',
+      'Play eligible Slots, Live Casino, and Crash games on NagodJet to climb the monthly leaderboard and unlock instant bonus prizes.',
     contentBn:
-      'CK44 PRO-তে নির্ধারিত হট গেমস, লাইভ ক্যাসিনো ও ক্র্যাশ গেমে অংশ নিয়ে আপনার বৈধ বেটিং বাড়ান এবং শীর্ষ ১০০-তে থেকে নিশ্চিত পুরস্কার জিতে নিন।',
+      'NagodJet (nagodjet.com)-এ নির্ধারিত হট গেমস, লাইভ ক্যাসিনো ও ক্র্যাশ গেমে অংশ নিয়ে আপনার বৈধ বেটিং বাড়ান এবং শীর্ষ ১০০-তে থেকে নিশ্চিত পুরস্কার জিতে নিন।',
     image: '/src/assets/images/ck44_banner_cricket_prize_1798127870227.jpg',
     cards: [
       {
         number: '01',
         title: 'খেলুন। এগিয়ে যান। জিতুন।',
-        body: 'CK44 PRO-এর অনুমোদিত প্রোভাইডার গেমগুলোতে খেলুন। ডিসেম্বর মাসে আপনার মোট বৈধ টার্নওভার সরাসরি র‍্যাঙ্কিংয়ে গণনা হবে।',
+        body: 'NagodJet (nagodjet.com)-এর অনুমোদিত প্রোভাইডার গেমগুলোতে খেলুন। ডিসেম্বর মাসে আপনার মোট বৈধ টার্নওভার সরাসরি র‍্যাঙ্কিংয়ে গণনা হবে।',
       },
       {
         number: '02',
@@ -2257,16 +2265,16 @@ export const DEFAULT_ANNOUNCEMENTS: AnnouncementItem[] = [
     id: 'ann-app-download',
     tabTitle: 'Download App & Claim ৳88',
     tabTitleBn: 'অ্যাপ ডাউনলোড করুন ও ৳৮৮ বোনাস নিন',
-    title: 'Official CK44 PRO Mobile App',
+    title: 'Official NagodJet App (nagodjet.com)',
     titleBn: 'Download the App & Claim 88 TAKA!',
     badge: 'MOBILE APP BONUS',
     dateLabel: 'Android ও iOS PWA সাপোর্ট',
     subtitle: 'Faster Loading, Smooth Games & One-Tap Login',
     subtitleBn: 'স্লো নেটওয়ার্কেও সুপার ফাস্ট গেমপ্লে ও ফ্রি অ্যাপ বোনাস!',
     content:
-      'Install the official CK44 PRO app directly on your phone for zero lag, push notifications, and exclusive mobile rewards.',
+      'Install the official NagodJet app directly on your phone for zero lag, push notifications, and exclusive mobile rewards.',
     contentBn:
-      'কোনো ব্লক বা বাফারিং ছাড়াই সব গেম উপভোগ করতে এখনই আমাদের অফিসিয়াল CK44 PRO অ্যাপ ইনস্টল করুন এবং সাথে সাথে এক্সক্লুসিভ অ্যাপ বোনাস দাবি করুন।',
+      'কোনো ব্লক বা বাফারিং ছাড়াই সব গেম উপভোগ করতে এখনই আমাদের অফিসিয়াল NagodJet অ্যাপ ইনস্টল করুন এবং সাথে সাথে এক্সক্লুসিভ অ্যাপ বোনাস দাবি করুন।',
     image: '/src/assets/images/ck44_banner_deposit15_1798127867528.jpg',
     actionText: 'Download App Now',
     actionTextBn: 'অ্যাপ ডাউনলোড করুন',
@@ -2390,7 +2398,7 @@ export const DEFAULT_ANNOUNCEMENTS: AnnouncementItem[] = [
     subtitle: 'Keep Your Account Safe & Avoid Duplicate Accounts',
     subtitleBn: 'একটি ডিভাইস/আইপিতে শুধুমাত্র একটি ভেরিফায়েড অ্যাকাউন্ট ব্যবহার করুন!',
     content:
-      'Use only official CK44 PRO support links (WhatsApp / Telegram) from our website footer. Creating multiple accounts from the same IP or device may result in automatic suspension.',
+      'Use only official NagodJet support links (WhatsApp / Telegram) from our website footer. Creating multiple accounts from the same IP or device may result in automatic suspension.',
     contentBn:
       'সবসময় আমাদের ওয়েবসাইটের অফিসিয়াল টেলিগ্রাম ও হোয়াটসঅ্যাপ সাপোর্ট লিঙ্ক ব্যবহার করুন। প্রতারক থেকে সতর্ক থাকুন এবং কখনো আপনার পাসওয়ার্ড বা OTP অন্য কারো সাথে শেয়ার করবেন না। একই আইপি বা ডিভাইস থেকে একাধিক অ্যাকাউন্ট খুলবেন না।',
     image: '/src/assets/images/ann_link_security_1798181800122.jpg',

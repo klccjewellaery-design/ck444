@@ -7,10 +7,10 @@ import {
   Plus,
   ArrowUpRight,
   User,
-  ShieldCheck,
 } from 'lucide-react';
 import { SiteSettings, UserAccount } from '../types';
 import { sound } from '../utils/soundEffects';
+import { NagodJetLogo } from './NagodJetLogo';
 
 interface HeaderProps {
   user: UserAccount | null;
@@ -87,15 +87,11 @@ export const Header: React.FC<HeaderProps> = ({
               className="h-7 sm:h-10 max-w-[100px] sm:max-w-[160px] object-contain"
             />
           ) : (
-            <>
-              <span className="text-lg sm:text-[26px] font-black tracking-tight bg-gradient-to-b from-[#ff9852] via-[#ff5e2b] to-[#d42c00] bg-clip-text text-transparent drop-shadow-[0_2px_2px_rgba(0,0,0,0.6)] font-display">
-                {settings.brandLeft}
-              </span>
-              <span className="text-slate-400/70 text-sm sm:text-xl font-light mx-0.5">|</span>
-              <span className="text-lg sm:text-[26px] font-black tracking-tight text-[#1fd655] drop-shadow-[0_2px_2px_rgba(0,0,0,0.6)] font-display">
-                {settings.brandRight}
-              </span>
-            </>
+            <NagodJetLogo
+              brandLeft={settings.brandLeft || 'NAGOD'}
+              brandRight={settings.brandRight || 'JET'}
+              showDomain
+            />
           )}
         </button>
       </div>
@@ -154,19 +150,6 @@ export const Header: React.FC<HeaderProps> = ({
               <span>{isBangla ? 'উত্তোলন' : 'Withdraw'}</span>
             </button>
 
-            {/* Admin Control Panel Button */}
-            <button
-              onClick={() => {
-                sound.playClick();
-                onOpenAdmin();
-              }}
-              className="px-2.5 py-1.5 sm:py-2 rounded-lg bg-rose-600/90 hover:bg-rose-500 border border-rose-400/50 text-white font-bold text-xs hidden md:flex items-center gap-1.5 shadow-md whitespace-nowrap shrink-0 transition-colors"
-              title="Open A-to-Z Admin Control Panel"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{isBangla ? 'অ্যাডমিন' : 'Admin'}</span>
-            </button>
-
             {/* Profile Dashboard Button */}
             <button
               onClick={() => {
@@ -184,18 +167,6 @@ export const Header: React.FC<HeaderProps> = ({
           </>
         ) : (
           <>
-            <button
-              onClick={() => {
-                sound.playClick();
-                onOpenAdmin();
-              }}
-              className="px-2.5 py-1.5 rounded-lg bg-[#05444d] border border-[#0b5d66] text-[#23ffc8] hover:text-white text-xs font-semibold hidden sm:flex items-center gap-1 whitespace-nowrap shrink-0"
-              title="Open Admin Control Panel"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-rose-400" />
-              <span>Admin</span>
-            </button>
-
             <button
               onClick={() => {
                 sound.playClick();

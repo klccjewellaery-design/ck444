@@ -425,15 +425,17 @@ export const UserDashboardModal: React.FC<UserDashboardModalProps> = ({
             ))}
           </div>
 
-          {/* Admin Panel & Logout Row */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-            <button
-              onClick={() => go(onOpenAdmin)}
-              className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-rose-700/80 to-rose-600/80 hover:from-rose-600 hover:to-rose-500 border border-rose-400/50 text-white text-xs font-black flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              <span>{isBangla ? 'অ্যাডমিন কন্ট্রোল প্যানেল' : 'Admin Control Panel'}</span>
-            </button>
+          {/* Admin Panel (admin role only) & Logout Row */}
+          <div className={`grid gap-2.5 pt-1 ${user.role === 'admin' ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
+            {user.role === 'admin' && (
+              <button
+                onClick={() => go(onOpenAdmin)}
+                className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-rose-700/80 to-rose-600/80 hover:from-rose-600 hover:to-rose-500 border border-rose-400/50 text-white text-xs font-black flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>{isBangla ? 'অ্যাডমিন কন্ট্রোল প্যানেল' : 'Admin Control Panel'}</span>
+              </button>
+            )}
 
             <button
               onClick={() => go(onLogout)}

@@ -173,7 +173,7 @@ export const HeroBanner: React.FC<HeroProps> = ({
         </button>
       </div>
 
-      {/* 3-Panel Coverflow Banner Carousel matching ck44n.com screenshot */}
+      {/* 3-Panel Coverflow Banner Carousel NagodJet (nagodjet.com) screenshot */}
       {activeSlide && (
         <div className="relative max-w-5xl mx-auto">
           <div className="flex items-center justify-center gap-2 sm:gap-3">

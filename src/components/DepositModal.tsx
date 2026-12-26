@@ -1,3 +1,4 @@
+import { authFetch } from '../utils/authSession';
 import React, { useState, useEffect } from 'react';
 import {
   X,
@@ -156,7 +157,7 @@ export const DepositModal: React.FC<DepositProps> = ({
     sound.playClick();
 
     try {
-      const res = await fetch('/api/payments/deposit', {
+      const res = await authFetch('/api/payments/deposit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

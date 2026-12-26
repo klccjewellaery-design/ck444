@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { ShieldCheck, Wrench } from 'lucide-react';
+import { Wrench } from 'lucide-react';
 import { Header } from './components/Header';
 import { LeftSidebar } from './components/LeftSidebar';
 import { HeroBanner } from './components/HeroBanner';
@@ -23,7 +23,8 @@ import { PromotionsModal } from './components/PromotionsModal';
 import { AgentModal, ReferredFriend } from './components/AgentModal';
 import { MyRewardsModal } from './components/MyRewardsModal';
 import { AdminPanelModal } from './components/AdminPanelModal';
-import { NexusGamePlayerModal } from './components/NexusGamePlayerModal';
+import { AdminLoginGate } from './components/AdminLoginGate';
+import { LiveGamePlayerModal } from './components/LiveGamePlayerModal';
 import { SevenUpDownModal } from './components/SevenUpDownModal';
 import { DailyWheelModal } from './components/DailyWheelModal';
 import { AnnouncementModal } from './components/AnnouncementModal';
@@ -48,8 +49,6 @@ import {
   CategoryId,
   GameItem,
   MissionItem,
-  NexusBonusRecord,
-  NexusTourRecord,
   PaymentGateway,
   Promotion,
   SiteSettings,
@@ -58,6 +57,10 @@ import {
   Transaction,
   UserAccount,
 } from './types';
+import { clearSessionToken, authFetch } from './utils/authSession';
+
+const isAdminRoutePath = () =>
+  typeof window !== 'undefined' && /^\/admin(\/|$)/i.test(window.location.pathname);
 
 export default function App() {
   const [isBangla, setIsBangla] = useState(true);
@@ -78,14 +81,7 @@ export default function App() {
   const [userTransactions, setUserTransactions] = useState<Transaction[]>([]);
   const [userBets, setUserBets] = useState<BetRecord[]>([]);
   const [userSportsBets, setUserSportsBets] = useState<SportsBetRecord[]>([]);
-  const [userNexusBonuses, setUserNexusBonuses] = useState<NexusBonusRecord[]>([]);
-  const [userNexusTours, setUserNexusTours] = useState<NexusTourRecord[]>([]);
   const [referredFriends, setReferredFriends] = useState<ReferredFriend[]>([]);
-  const [nexusStatus, setNexusStatus] = useState<{
-    enabled: boolean;
-    configured: boolean;
-    walletMode: string;
-  }>({ enabled: false, configured: false, walletMode: 'seamless' });
   const [gameCloudStatus, setGameCloudStatus] = useState<{
     enabled: boolean;
     configured: boolean;
@@ -119,7 +115,8 @@ export default function App() {
   const [rewardsTab, setRewardsTab] = useState<
     'rewards' | 'rebate' | 'missions' | 'history' | 'profile' | null
   >(null);
-  const [showAdmin, setShowAdmin] = useState(false);
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => isAdminRoutePath());
+  const [showAdmin, setShowAdmin] = useState<boolean>(() => isAdminRoutePath());
   const [showDailyWheel, setShowDailyWheel] = useState(false);
   const [showAnnouncementPopup, setShowAnnouncementPopup] = useState(false);
   const [showUserDashboard, setShowUserDashboard] = useState(false);
@@ -133,8 +130,8 @@ export default function App() {
       if (outcome === 'accepted') {
         showToastNotification(
           isBangla
-            ? 'CK44 PRO অ্যাপ ইনস্টল শুরু হয়েছে!'
-            : 'CK44 PRO App install started!'
+            ? 'NagodJet অ্যাপ ইনস্টল শুরু হয়েছে!'
+            : 'NagodJet App install started!'
         );
         return;
       }
@@ -151,7 +148,7 @@ export default function App() {
 
   const fetchBootstrap = useCallback(async () => {
     try {
-      const res = await fetch('/api/bootstrap');
+      const res = await authFetch('/api/bootstrap');
       if (!res.ok) return;
       const json = await res.json();
       if (json.settings) {
@@ -167,7 +164,6 @@ export default function App() {
       if (Array.isArray(json.promotions)) setPromotions(json.promotions);
       if (Array.isArray(json.missions)) setMissions(json.missions);
       if (Array.isArray(json.sportsMatches)) setSportsMatches(json.sportsMatches);
-      if (json.nexusStatus) setNexusStatus(json.nexusStatus);
       if (json.gameCloudStatus) setGameCloudStatus(json.gameCloudStatus);
 
       // Show multi-tab announcement popup automatically on first site visit (Admin controlled)
@@ -176,6 +172,7 @@ export default function App() {
       if (
         autoShow &&
         activeList.length > 0 &&
+        !isAdminRoutePath() &&
         !sessionStorage.getItem('ck44_announcement_seen')
       ) {
         sessionStorage.setItem('ck44_announcement_seen', '1');
@@ -188,9 +185,10 @@ export default function App() {
 
   const fetchUserState = useCallback(async (userId: string) => {
     try {
-      const res = await fetch(`/api/user/${userId}`);
+      const res = await authFetch(`/api/user/${userId}`);
       if (!res.ok) {
-        if (res.status === 404) {
+        if (res.status === 401 || res.status === 403 || res.status === 404) {
+          clearSessionToken();
           localStorage.removeItem('ck44_user_id');
           setUser(null);
         }
@@ -202,8 +200,6 @@ export default function App() {
       if (Array.isArray(json.bets)) setUserBets(json.bets);
       if (Array.isArray(json.sportsBets)) setUserSportsBets(json.sportsBets);
       if (Array.isArray(json.referredFriends)) setReferredFriends(json.referredFriends);
-      if (Array.isArray(json.nexusBonuses)) setUserNexusBonuses(json.nexusBonuses);
-      if (Array.isArray(json.nexusTours)) setUserNexusTours(json.nexusTours);
     } catch {
       // Ignore transient network errors
     }
@@ -217,13 +213,51 @@ export default function App() {
     }
 
     void fetchBootstrap();
-    const savedUserId = localStorage.getItem('ck44_user_id');
-    if (savedUserId) {
-      void fetchUserState(savedUserId);
-    } else if (r) {
-      setShowAuth({ open: true, mode: 'register' });
-    }
+    // Restore verified session via HttpOnly cookie (/api/auth/me)
+    void (async () => {
+      try {
+        const res = await authFetch('/api/auth/me');
+        if (res.ok) {
+          const json = await res.json();
+          if (json.user?.id) {
+            setUser(json.user);
+            await fetchUserState(json.user.id);
+            return;
+          }
+        }
+      } catch {
+        // Ignore transient errors
+      }
+      localStorage.removeItem('ck44_user_id');
+      if (r && !isAdminRoutePath()) {
+        setShowAuth({ open: true, mode: 'register' });
+      }
+    })();
+
+    const handlePopState = () => {
+      const adminNow = isAdminRoutePath();
+      setIsAdminRoute(adminNow);
+      setShowAdmin(adminNow);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
   }, [fetchBootstrap, fetchUserState]);
+
+  const openAdminRoute = useCallback(() => {
+    if (typeof window !== 'undefined' && !isAdminRoutePath()) {
+      window.history.pushState({}, '', '/admin');
+    }
+    setIsAdminRoute(true);
+    setShowAdmin(true);
+  }, []);
+
+  const closeAdminRoute = useCallback(() => {
+    if (typeof window !== 'undefined' && isAdminRoutePath()) {
+      window.history.replaceState({}, '', '/');
+    }
+    setIsAdminRoute(false);
+    setShowAdmin(false);
+  }, []);
 
   const handleSyncFrontend = useCallback(async () => {
     await fetchBootstrap();
@@ -244,13 +278,13 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    void authFetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    clearSessionToken();
     localStorage.removeItem('ck44_user_id');
     setUser(null);
     setUserTransactions([]);
     setUserBets([]);
     setUserSportsBets([]);
-    setUserNexusBonuses([]);
-    setUserNexusTours([]);
     setReferredFriends([]);
     showToastNotification(isBangla ? 'লগআউট সম্পন্ন হয়েছে' : 'Logged out');
   };
@@ -272,7 +306,7 @@ export default function App() {
       return;
     }
     try {
-      const res = await fetch(`/api/user/${user.id}/favorite`, {
+      const res = await authFetch(`/api/user/${user.id}/favorite`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ gameId }),
@@ -293,7 +327,7 @@ export default function App() {
     payout: number
   ) => {
     if (!user) return;
-    const res = await fetch('/api/games/bet', {
+    const res = await authFetch('/api/games/bet', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -322,7 +356,7 @@ export default function App() {
       setShowAuth({ open: true, mode: 'login' });
       throw new Error('Login required');
     }
-    const res = await fetch('/api/sports/bet', {
+    const res = await authFetch('/api/sports/bet', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -349,7 +383,7 @@ export default function App() {
   }> => {
     if (!user) return { ok: false, error: isBangla ? 'প্রথমে লগইন করুন' : 'Please login first' };
     try {
-      const res = await fetch(`/api/user/${user.id}/spin`, { method: 'POST' });
+      const res = await authFetch(`/api/user/${user.id}/spin`, { method: 'POST' });
       const json = await res.json();
       if (!res.ok) {
         return { ok: false, error: json.error || 'Unable to spin right now' };
@@ -382,7 +416,7 @@ export default function App() {
   }> => {
     if (!user) return { ok: false, error: isBangla ? 'প্রথমে লগইন করুন' : 'Please login first' };
     try {
-      const res = await fetch(`/api/user/${user.id}/claim-vip`, { method: 'POST' });
+      const res = await authFetch(`/api/user/${user.id}/claim-vip`, { method: 'POST' });
       const json = await res.json();
       if (!res.ok) {
         return { ok: false, error: json.error || 'Not eligible for VIP bonus yet' };
@@ -409,7 +443,7 @@ export default function App() {
       return { ok: false, error: isBangla ? 'প্রথমে লগইন বা নিবন্ধন করুন' : 'Please login first' };
     }
     try {
-      const res = await fetch(`/api/user/${user.id}/claim-app-bonus`, { method: 'POST' });
+      const res = await authFetch(`/api/user/${user.id}/claim-app-bonus`, { method: 'POST' });
       const json = await res.json();
       if (!res.ok) {
         return { ok: false, error: json.error || 'App bonus not eligible yet' };
@@ -489,7 +523,7 @@ export default function App() {
     setLiveLaunchUrl(null);
     if (gameCloudStatus.enabled && gameCloudStatus.configured) {
       try {
-        const res = await fetch('/api/gamecloud/launch', {
+        const res = await authFetch('/api/gamecloud/launch', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -498,29 +532,6 @@ export default function App() {
             providerCode: game.providerCode,
             gameCode: game.gameCode,
             homeUrl: window.location.origin,
-          }),
-        });
-        const json = await res.json();
-        if (json.launched && typeof json.launchUrl === 'string') {
-          setLiveLaunchUrl(json.launchUrl);
-          setLaunchedGame(game);
-          return;
-        }
-      } catch {
-        // Fall back smoothly to built-in playable simulator
-      }
-    } else if (nexusStatus.enabled && nexusStatus.configured) {
-      try {
-        const res = await fetch('/api/nexus/game-launch', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            userId: user.id,
-            gameId: game.id,
-            providerCode: game.providerCode,
-            gameCode: game.gameCode,
-            rtp: game.rtp,
-            lang: isBangla ? 'bn' : 'en',
           }),
         });
         const json = await res.json();
@@ -554,25 +565,30 @@ export default function App() {
           </p>
           <p className="text-xs text-slate-300">
             {isBangla
-              ? 'আমরা শীঘ্রই ফিরে আসছি। অ্যাডমিন প্যানেল থেকে যেকোনো সময় সাইট পুনরায় চালু করা যাবে।'
-              : 'We will be back online shortly. Administrators can unlock the site anytime.'}
+              ? 'আমরা শীঘ্রই ফিরে আসছি। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।'
+              : 'We will be back online shortly. Please check back soon.'}
           </p>
-          <button
-            onClick={() => setShowAdmin(true)}
-            className="ck-gold-btn px-6 py-3 text-xs inline-flex items-center gap-2"
-          >
-            <ShieldCheck className="w-4 h-4" />
-            <span>{isBangla ? 'অ্যাডমিন প্যানেল খুলুন' : 'Open Admin Panel'}</span>
-          </button>
         </div>
 
-        {showAdmin && (
-          <AdminPanelModal
-            onClose={() => setShowAdmin(false)}
-            onSyncFrontend={handleSyncFrontend}
-            isBangla={isBangla}
-          />
-        )}
+        {(showAdmin || isAdminRoute) &&
+          (user?.role === 'admin' ? (
+            <AdminPanelModal
+              onClose={closeAdminRoute}
+              onSyncFrontend={handleSyncFrontend}
+              isBangla={isBangla}
+            />
+          ) : (
+            <AdminLoginGate
+              brandName={`${settings.brandLeft} | ${settings.brandRight}`}
+              currentUser={user}
+              onAdminAuthenticated={async (adminUser) => {
+                await handleLoginSuccess(adminUser);
+                setShowAdmin(true);
+              }}
+              onBackHome={closeAdminRoute}
+              isBangla={isBangla}
+            />
+          ))}
       </div>
     );
   }
@@ -594,7 +610,7 @@ export default function App() {
       {/* Offline Connectivity Indicator (PWA) */}
       <OfflineIndicator isBangla={isBangla} />
 
-      {/* Top Sticky Bar matching ck44n.com */}
+      {/* Top Sticky Bar NagodJet (nagodjet.com) */}
       <Header
         user={user}
         settings={settings}
@@ -613,7 +629,7 @@ export default function App() {
         onOpenWithdraw={() => requireAuthThen(() => setShowWithdraw(true))}
         onOpenAuth={(mode = 'login') => setShowAuth({ open: true, mode })}
         onOpenDashboard={() => requireAuthThen(() => setShowUserDashboard(true))}
-        onOpenAdmin={() => setShowAdmin(true)}
+        onOpenAdmin={openAdminRoute}
         onRefreshUser={() => {
           void handleSyncFrontend();
           showToastNotification(isBangla ? 'ব্যালেন্স আপডেট হয়েছে' : 'Wallet synced');
@@ -645,7 +661,7 @@ export default function App() {
             showToastNotification(isBangla ? 'Switched to English' : 'বাংলা ভাষা চালু হয়েছে');
           }}
           onOpenAppDownload={() => void handleOpenAppDownload()}
-          onOpenAdmin={() => setShowAdmin(true)}
+          onOpenAdmin={openAdminRoute}
           isBangla={isBangla}
           favoritesCount={user?.favorites.length ?? 0}
           rebateClaimable={user?.rebateClaimable ?? 0}
@@ -720,13 +736,13 @@ export default function App() {
             onOpenLiveChat={() => setShowLiveChat(true)}
             onOpenAppDownload={() => void handleOpenAppDownload()}
             onOpenAgent={() => setShowAgent(true)}
-            onOpenAdmin={() => setShowAdmin(true)}
+            onOpenAdmin={openAdminRoute}
             onSelectProvider={(code) => setExternalProviderCode(code)}
           />
         </div>
       </div>
 
-      {/* Floating Right Dock matching ck44n.com */}
+      {/* Floating Right Dock NagodJet (nagodjet.com) */}
       <FloatingDock
         settings={settings}
         onOpenSupport={() => setShowLiveChat(true)}
@@ -749,11 +765,11 @@ export default function App() {
         />
       )}
 
-      {/* Interactive Game Simulators / Live NexusGGR Player */}
+      {/* Interactive Game Simulators / Live GameCloud Player */}
       {launchedGame && user && (
         <>
           {liveLaunchUrl ? (
-            <NexusGamePlayerModal
+            <LiveGamePlayerModal
               game={launchedGame}
               launchUrl={liveLaunchUrl}
               userBalance={user.balance}
@@ -868,6 +884,8 @@ export default function App() {
           initialMode={showAuth.mode}
           signupBonus={settings.signupBonus}
           defaultRefCode={urlRefCode}
+          allowDemoLogin={settings.allowDemoLogin !== false}
+          showAdminQuickFill={settings.showAdminQuickFill === true}
           onClose={() => setShowAuth({ open: false, mode: 'login' })}
           onLoginSuccess={handleLoginSuccess}
           isBangla={isBangla}
@@ -883,8 +901,6 @@ export default function App() {
           transactions={userTransactions}
           bets={userBets}
           sportsBets={userSportsBets}
-          nexusBonuses={userNexusBonuses}
-          nexusTours={userNexusTours}
           settings={settings}
           onClose={() => setRewardsTab(null)}
           onUserUpdate={(updated) => setUser(updated)}
@@ -1013,7 +1029,7 @@ export default function App() {
           onOpenPromos={() => setShowPromos(true)}
           onOpenSupport={() => setShowLiveChat(true)}
           onOpenAppDownload={() => void handleOpenAppDownload()}
-          onOpenAdmin={() => setShowAdmin(true)}
+          onOpenAdmin={openAdminRoute}
           onLogout={handleLogout}
           isBangla={isBangla}
         />
@@ -1030,14 +1046,26 @@ export default function App() {
         />
       )}
 
-      {/* Master Admin Control Center (A-to-Z) */}
-      {showAdmin && (
-        <AdminPanelModal
-          onClose={() => setShowAdmin(false)}
-          onSyncFrontend={handleSyncFrontend}
-          isBangla={isBangla}
-        />
-      )}
+      {/* Master Admin Control Center (accessible only via /admin or signed-in admin role) */}
+      {(showAdmin || isAdminRoute) &&
+        (user?.role === 'admin' ? (
+          <AdminPanelModal
+            onClose={closeAdminRoute}
+            onSyncFrontend={handleSyncFrontend}
+            isBangla={isBangla}
+          />
+        ) : (
+          <AdminLoginGate
+            brandName={`${settings.brandLeft} | ${settings.brandRight}`}
+            currentUser={user}
+            onAdminAuthenticated={async (adminUser) => {
+              await handleLoginSuccess(adminUser);
+              setShowAdmin(true);
+            }}
+            onBackHome={closeAdminRoute}
+            isBangla={isBangla}
+          />
+        ))}
     </div>
   );
 }

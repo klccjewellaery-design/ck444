@@ -1,3 +1,4 @@
+import { authFetch } from '../utils/authSession';
 import React, { useState, useEffect } from 'react';
 import { X, CheckCircle, AlertCircle, ArrowUpRight, Clock } from 'lucide-react';
 import { PaymentGateway, Transaction, UserAccount } from '../types';
@@ -88,7 +89,7 @@ export const WithdrawModal: React.FC<WithdrawProps> = ({
     sound.playClick();
 
     try {
-      const res = await fetch('/api/payments/withdraw', {
+      const res = await authFetch('/api/payments/withdraw', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
