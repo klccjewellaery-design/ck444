@@ -2347,9 +2347,9 @@
       ],
       "claimedMissions": [],
       "referralCode": "SHAKIB75",
-      "referredCount": 3,
-      "referralEarnings": 1500,
-      "affiliateClaimable": 350,
+      "referredCount": 5,
+      "referralEarnings": 2500,
+      "affiliateClaimable": 1350,
       "boundWallet": "01798442211",
       "verified": true,
       "requiredTurnover": 0,
@@ -2429,6 +2429,39 @@
       ],
       "status": "active",
       "createdAt": "2026-12-25T06:52:26.018Z"
+    },
+    {
+      "id": "user-1798306244811",
+      "username": "bd_0082_10",
+      "phone": "01789020082",
+      "password": "scrypt:cd8a7388660f1c9483e150215569a4d2:912eab61468a0a9a8441a1dd7b5422e986e1c1d4671d17c27fb69e3cb60266ad5a3643c67f3848c0f6460d3f64b33bb43f56fde38136d1f3ecec1ba283254cba",
+      "role": "user",
+      "balance": 88,
+      "bonusBalance": 88,
+      "turnover": 0,
+      "requiredTurnover": 88,
+      "rebateClaimable": 0,
+      "lossCashbackClaimable": 0,
+      "vipLevel": 0,
+      "vipPoints": 0,
+      "favorites": [
+        "nxs-jili-super-ace",
+        "my-aviator",
+        "my-7up7down"
+      ],
+      "claimedMissions": [],
+      "referralCode": "NJ0082",
+      "referredBy": "user-1",
+      "referredCount": 0,
+      "referralEarnings": 0,
+      "affiliateClaimable": 0,
+      "boundWallet": "01789020082",
+      "verified": true,
+      "registeredIp": "103.154.160.44",
+      "deviceId": "dev-u5lxwbkr-my4p3tcv",
+      "depositDates": [],
+      "status": "active",
+      "createdAt": "2026-12-26T17:30:44.873Z"
     }
   ],
   "transactions": [
@@ -2568,6 +2601,14 @@
       "sender": "admin",
       "text": "স্বাগতম bd_1122_94! ভেরিফিকেশন সম্পন্ন এবং বোনাস ৳88 আপনার ওয়ালেটে যোগ করা হয়েছে।",
       "createdAt": "2026-12-25T06:52:26.018Z"
+    },
+    {
+      "id": "msg-1798306244873",
+      "userId": "user-1798306244811",
+      "username": "bd_0082_10",
+      "sender": "admin",
+      "text": "স্বাগতম bd_0082_10! ভেরিফিকেশন সম্পন্ন এবং বোনাস ৳88 আপনার ওয়ালেটে যোগ করা হয়েছে।",
+      "createdAt": "2026-12-26T17:30:44.873Z"
     }
   ],
   "recentWinners": [
@@ -2658,5 +2699,7 @@
   },
   "nexusBonuses": [],
   "nexusTours": [],
-  "processedSeamlessTxns": []
+  "processedSeamlessTxns": [],
+  "auditLogs": [],
+  "gameCloudBetIndex": {}
 }

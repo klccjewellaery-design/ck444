@@ -22,6 +22,9 @@ export function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise
   if (inMemoryToken && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${inMemoryToken}`);
   }
+  if (!headers.has('X-Requested-With')) {
+    headers.set('X-Requested-With', 'NagodJetApp');
+  }
   return window.fetch(input, {
     ...init,
     headers,

@@ -14,7 +14,7 @@ import { SlotSimulator } from './components/SlotSimulator';
 import { GenericGameModal } from './components/GenericGameModal';
 import { DepositModal } from './components/DepositModal';
 import { WithdrawModal } from './components/WithdrawModal';
-import { AuthModal } from './components/AuthModal';
+import { AuthModal, AuthSuccessMeta } from './components/AuthModal';
 import { VipModal } from './components/VipModal';
 import { LuckySpinModal } from './components/LuckySpinModal';
 import { AppDownloadModal } from './components/AppDownloadModal';
@@ -84,10 +84,12 @@ export default function App() {
   const [referredFriends, setReferredFriends] = useState<ReferredFriend[]>([]);
   const [gameCloudStatus, setGameCloudStatus] = useState<{
     enabled: boolean;
+    strictLiveMode?: boolean;
     configured: boolean;
     mode: string;
     currencyCode: string;
-  }>({ enabled: false, configured: false, mode: 'seamless', currencyCode: 'BDT' });
+    lastError?: string;
+  }>({ enabled: false, strictLiveMode: false, configured: false, mode: 'seamless', currencyCode: 'BDT' });
 
   // Navigation & Layout states
   const [activeCategory, setActiveCategory] = useState<CategoryId>('hot');
@@ -143,7 +145,7 @@ export default function App() {
 
   const showToastNotification = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 3500);
+    setTimeout(() => setToast(null), 4500);
   };
 
   const fetchBootstrap = useCallback(async () => {
@@ -266,15 +268,25 @@ export default function App() {
     }
   }, [fetchBootstrap, fetchUserState, user?.id]);
 
-  const handleLoginSuccess = async (loggedInUser: UserAccount) => {
+  const handleLoginSuccess = async (loggedInUser: UserAccount, meta?: AuthSuccessMeta) => {
     localStorage.setItem('ck44_user_id', loggedInUser.id);
     setUser(loggedInUser);
     await fetchUserState(loggedInUser.id);
-    showToastNotification(
-      isBangla
-        ? `স্বাগতম ${loggedInUser.username}! সফলভাবে লগইন হয়েছে।`
-        : `Welcome ${loggedInUser.username}! Login successful.`
-    );
+    if (meta?.isNewUser) {
+      const bonusTxt = meta.bonusAwarded ? ` · বোনাস +৳${meta.bonusAwarded}` : '';
+      const bonusEn = meta.bonusAwarded ? ` · Bonus +৳${meta.bonusAwarded}` : '';
+      showToastNotification(
+        isBangla
+          ? `নিবন্ধন সফল হয়েছে! স্বাগতম ${loggedInUser.username}${bonusTxt}`
+          : `Registration successful! Welcome ${loggedInUser.username}${bonusEn}`
+      );
+    } else {
+      showToastNotification(
+        isBangla
+          ? `লগইন সফল হয়েছে! স্বাগতম ${loggedInUser.username}`
+          : `Login successful! Welcome back, ${loggedInUser.username}`
+      );
+    }
   };
 
   const handleLogout = () => {
@@ -540,8 +552,29 @@ export default function App() {
           setLaunchedGame(game);
           return;
         }
+        const failReason = json.reason || json.error || 'GameCloud API could not start this game';
+        if (gameCloudStatus.strictLiveMode) {
+          showToastNotification(
+            isBangla
+              ? `লাইভ গেম চালু করা যায়নি: ${failReason}`
+              : `Live game launch failed: ${failReason}`
+          );
+          return;
+        }
+        showToastNotification(
+          isBangla
+            ? 'লাইভ API সংযোগ পাওয়া যায়নি, ডেমো সিমুলেটর খোলা হচ্ছে'
+            : 'Live API unavailable — opening playable simulator'
+        );
       } catch {
-        // Fall back smoothly to built-in playable simulator
+        if (gameCloudStatus.strictLiveMode) {
+          showToastNotification(
+            isBangla
+              ? 'সার্ভার সংযোগ সমস্যা! অনুগ্রহ করে আবার চেষ্টা করুন।'
+              : 'Network error launching live game. Please try again.'
+          );
+          return;
+        }
       }
     }
     setLaunchedGame(game);
@@ -601,9 +634,17 @@ export default function App() {
     >
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed top-20 right-4 z-50 px-4 py-3 rounded-2xl bg-[#00352f] border-2 border-[#23ffc8] text-white text-xs font-bold shadow-2xl flex items-center gap-2 backdrop-blur-md animate-in slide-in-from-top-4">
-          <span className="w-2 h-2 rounded-full bg-[#23ffc8] animate-ping" />
-          <span>{toast}</span>
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:top-20 sm:right-4 z-[100] max-w-[92vw] sm:max-w-sm px-4 py-3 rounded-2xl bg-gradient-to-r from-[#003a32] to-[#002832] border-2 border-[#23ffc8] text-white text-xs font-bold shadow-[0_12px_36px_rgba(0,0,0,0.6),0_0_24px_rgba(35,255,200,0.28)] flex items-center gap-2.5 backdrop-blur-md">
+          <span className="w-2.5 h-2.5 rounded-full bg-[#ffe600] animate-ping shrink-0" />
+          <span className="leading-snug flex-1">{toast}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="text-slate-300 hover:text-white text-xs px-1 shrink-0"
+            aria-label="Dismiss notification"
+          >
+            ✕
+          </button>
         </div>
       )}
 

@@ -34,8 +34,12 @@ import {
   Flame,
   AlertTriangle,
   TrendingUp,
+  History,
+  Download,
+  KeyRound,
 } from 'lucide-react';
 import {
+  AdminAuditLog,
   AnnouncementItem,
   BannerSlide,
   BetRecord,
@@ -89,6 +93,7 @@ interface AdminOverview {
   bets: BetRecord[];
   supportMessages: SupportMessage[];
   dailyWheel?: DailyWheelState;
+  auditLogs?: AdminAuditLog[];
 }
 
 type AdminTab =
@@ -100,7 +105,8 @@ type AdminTab =
   | 'announcements'
   | 'marketing'
   | 'support'
-  | 'settings';
+  | 'settings'
+  | 'audit';
 
 const BANNER_PRESET_IMAGES = [
   { label: 'CK44 1.5% Glam Host', url: '/src/assets/images/ck44_banner_deposit15_1798127867528.jpg' },
@@ -160,6 +166,9 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
   const [userSearch, setUserSearch] = useState('');
   const [balanceInputs, setBalanceInputs] = useState<Record<string, string>>({});
   const [affiliateInputs, setAffiliateInputs] = useState<Record<string, string>>({});
+  const [turnoverInputs, setTurnoverInputs] = useState<Record<string, string>>({});
+  const [passwordInputs, setPasswordInputs] = useState<Record<string, string>>({});
+  const [auditSearch, setAuditSearch] = useState('');
   const [selectedChatUserId, setSelectedChatUserId] = useState<string>('');
   const [adminReplyText, setAdminReplyText] = useState('');
 
@@ -169,6 +178,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
   const [newGameProvider, setNewGameProvider] = useState<ProviderId>('JILI');
   const [newGameImage, setNewGameImage] = useState(GAME_PRESET_IMAGES[0].url);
   const [newGameRtp, setNewGameRtp] = useState(97.2);
+  const [newGameCode, setNewGameCode] = useState('');
 
   // New sports match form
   const [newMatchTournament, setNewMatchTournament] = useState('Bangladesh Premier League');
@@ -271,17 +281,53 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
 
   const handleToggleSettingBool = async (key: keyof SiteSettings, val: boolean) => {
     if (!settingsDraft) return;
+    const prev = settingsDraft;
     const next = { ...settingsDraft, [key]: val };
     setSettingsDraft(next);
-    await authFetch('/api/admin/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ [key]: val }),
-    });
+    try {
+      const res = await authFetch('/api/admin/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [key]: val }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setSettingsDraft(prev);
+        notify(err.error || 'Failed to update setting');
+        return;
+      }
+      sound.playClick();
+      notify('Live Rule Updated!');
+      await fetchOverview(true);
+      onSyncFrontend();
+    } catch {
+      setSettingsDraft(prev);
+      notify('Network error updating setting');
+    }
+  };
+
+  const handleDownloadBackup = async () => {
     sound.playClick();
-    notify('Live Rule Updated!');
-    await fetchOverview(true);
-    onSyncFrontend();
+    try {
+      const res = await authFetch('/api/admin/backup');
+      if (!res.ok) {
+        notify('Backup download failed');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `nagodjet-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      notify('Sanitized backup JSON downloaded!');
+      await fetchOverview(false);
+    } catch {
+      notify('Network error exporting backup');
+    }
   };
 
   const handleRunDailyWheelDraw = async () => {
@@ -363,9 +409,12 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
     payload: {
       balanceDelta?: number;
       affiliateDelta?: number;
+      requiredTurnover?: number;
       vipLevel?: number;
       status?: 'active' | 'banned';
       role?: 'user' | 'admin';
+      newPassword?: string;
+      note?: string;
     }
   ) => {
     sound.playClick();
@@ -380,7 +429,12 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
         notify(json.error || 'Failed to update member');
         return;
       }
-      notify('Member account updated!');
+      if (payload.newPassword) {
+        setPasswordInputs((prev) => ({ ...prev, [userId]: '' }));
+        notify('Member password reset successfully!');
+      } else {
+        notify('Member account updated!');
+      }
       await fetchOverview(false);
       onSyncFrontend();
     } catch {
@@ -413,28 +467,43 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
     e.preventDefault();
     if (!newGameTitle.trim()) return;
     sound.playClick();
-    await authFetch('/api/admin/games', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        title: newGameTitle.trim(),
-        titleBn: newGameTitle.trim(),
-        category: newGameCategory,
-        provider: newGameProvider,
-        providerShort: newGameProvider.slice(0, 2).toUpperCase(),
-        image: newGameImage,
-        rtp: newGameRtp,
-      }),
-    });
-    setNewGameTitle('');
-    notify('New game published to catalog!');
-    await fetchOverview(false);
-    onSyncFrontend();
+    try {
+      const res = await authFetch('/api/admin/games', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: newGameTitle.trim(),
+          titleBn: newGameTitle.trim(),
+          category: newGameCategory,
+          provider: newGameProvider,
+          providerShort: newGameProvider.slice(0, 2).toUpperCase(),
+          gameCode: newGameCode.trim() || undefined,
+          image: newGameImage,
+          rtp: newGameRtp,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        notify(err.error || 'Failed to add game');
+        return;
+      }
+      setNewGameTitle('');
+      setNewGameCode('');
+      notify('New game published to catalog!');
+      await fetchOverview(false);
+      onSyncFrontend();
+    } catch {
+      notify('Network error adding game');
+    }
   };
 
   const handleDeleteGame = async (id: string) => {
     sound.playClick();
-    await authFetch(`/api/admin/games/${id}`, { method: 'DELETE' });
+    const res = await authFetch(`/api/admin/games/${id}`, { method: 'DELETE' });
+    if (!res.ok) {
+      notify('Failed to remove game');
+      return;
+    }
     notify('Game removed');
     await fetchOverview(false);
     onSyncFrontend();
@@ -444,7 +513,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
     e.preventDefault();
     if (!newMatchTeam1.trim() || !newMatchTeam2.trim()) return;
     sound.playClick();
-    await authFetch('/api/admin/sports', {
+    const res = await authFetch('/api/admin/sports', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -458,6 +527,11 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
         status: 'LIVE',
       }),
     });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      notify(err.error || 'Failed to create match');
+      return;
+    }
     setNewMatchTeam1('');
     setNewMatchTeam2('');
     notify('Live match created!');
@@ -466,14 +540,19 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
   };
 
   const handleSettleMatch = async (matchId: string, winner: string) => {
-    sound.playWin();
+    sound.playClick();
     const res = await authFetch(`/api/admin/sports/${matchId}/settle`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ winner }),
     });
-    const json = await res.json();
-    notify(`Match settled (${winner}) · ${json.settledCount || 0} slips settled!`);
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      notify(json.error || 'Match settlement failed');
+      return;
+    }
+    sound.playWin();
+    notify(`Match settled (${winner}) · ${json.settledCount || 0} slips paid!`);
     await fetchOverview(false);
     onSyncFrontend();
   };
@@ -604,11 +683,16 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
     const txt = (customText ?? adminReplyText).trim();
     if (!selectedChatUserId || !txt) return;
     sound.playClick();
-    await authFetch('/api/admin/support/reply', {
+    const res = await authFetch('/api/admin/support/reply', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ userId: selectedChatUserId, text: txt }),
     });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      notify(err.error || 'Failed to send reply');
+      return;
+    }
     if (!customText) setAdminReplyText('');
     notify('Reply sent to user!');
     await fetchOverview(false);
@@ -672,6 +756,13 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
       group: isBangla ? 'সিস্টেম' : 'System',
       items: [
         { id: 'settings', label: isBangla ? 'সাইট ও A-Z সেটিংস' : 'Site & A-Z Settings', icon: <Settings className="w-4 h-4 shrink-0" /> },
+        {
+          id: 'audit',
+          label: isBangla ? 'অডিট লগ ও ব্যাকআপ' : 'Audit Log & Backup',
+          icon: <History className="w-4 h-4 shrink-0" />,
+          badge: data?.auditLogs?.length || undefined,
+          badgeTone: 'bg-teal-600 text-white',
+        },
       ],
     },
   ];
@@ -1863,7 +1954,8 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
                             <div className="text-xs text-slate-300 font-mono mt-1">
                               Main: <strong className="text-[#ffe600]">৳{u.balance.toLocaleString()}</strong> ·
                               Affil Claimable: <strong className="text-[#23ffc8]">৳{(u.affiliateClaimable || 0).toLocaleString()}</strong> ·
-                              Turnover: ৳{u.turnover.toLocaleString()}
+                              Turnover: ৳{u.turnover.toLocaleString()} ·
+                              Req: <strong className="text-amber-300">৳{(u.requiredTurnover || 0).toLocaleString()}</strong>
                             </div>
                           </div>
 
@@ -1906,7 +1998,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
                           </div>
                         </div>
 
-                        {/* Balance & Affiliate Adjustment Bar */}
+                        {/* Balance, Affiliate, Turnover & Password Reset Bar */}
                         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#075a51]/70">
                           <input
                             type="number"
@@ -1955,6 +2047,55 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
                           >
                             + Commission
                           </button>
+
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder={`Req TO (${u.requiredTurnover || 0})`}
+                            value={turnoverInputs[u.id] ?? ''}
+                            onChange={(e) =>
+                              setTurnoverInputs({ ...turnoverInputs, [u.id]: e.target.value })
+                            }
+                            className="w-28 px-2 py-1.5 rounded-lg bg-[#001f26] border border-[#0b5d66] font-mono text-xs text-amber-300 sm:ml-2"
+                          />
+                          <button
+                            onClick={() => {
+                              const val = parseFloat(turnoverInputs[u.id] ?? '');
+                              if (Number.isFinite(val) && val >= 0) {
+                                void handleAdjustUser(u.id, { requiredTurnover: val });
+                                setTurnoverInputs((prev) => ({ ...prev, [u.id]: '' }));
+                              }
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-amber-500/80 hover:bg-amber-500 text-slate-950 text-xs font-bold"
+                          >
+                            Set TO
+                          </button>
+
+                          <div className="flex items-center gap-1.5 sm:ml-auto">
+                            <input
+                              type="password"
+                              placeholder="New Password"
+                              value={passwordInputs[u.id] || ''}
+                              onChange={(e) =>
+                                setPasswordInputs({ ...passwordInputs, [u.id]: e.target.value })
+                              }
+                              className="w-32 px-2 py-1.5 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-white"
+                            />
+                            <button
+                              onClick={() => {
+                                const pw = (passwordInputs[u.id] || '').trim();
+                                if (pw.length < 4) {
+                                  notify('Password must be at least 4 characters');
+                                  return;
+                                }
+                                void handleAdjustUser(u.id, { newPassword: pw });
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg bg-[#05444d] hover:bg-[#095964] border border-[#0b5d66] text-[#ffe600] text-xs font-bold flex items-center gap-1"
+                              title="Reset User Password"
+                            >
+                              <KeyRound className="w-3.5 h-3.5" /> Reset PW
+                            </button>
+                          </div>
                         </div>
                       </div>
                     ))}
@@ -1986,6 +2127,16 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
                         value={newGameTitle}
                         onChange={(e) => setNewGameTitle(e.target.value)}
                         className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] text-slate-300 block mb-1">GameCloud game_uid</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. jili_super_ace"
+                        value={newGameCode}
+                        onChange={(e) => setNewGameCode(e.target.value)}
+                        className="w-full px-2.5 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs font-mono text-[#23ffc8]"
                       />
                     </div>
                     <div>
@@ -2035,8 +2186,8 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
                         ))}
                       </select>
                     </div>
-                    <div className="flex gap-2">
-                      <div className="w-20">
+                    <div className="flex gap-2 sm:col-span-2 lg:col-span-6">
+                      <div className="w-24">
                         <label className="text-[11px] text-slate-300 block mb-1">RTP%</label>
                         <input
                           type="number"
@@ -2046,9 +2197,9 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
                           className="w-full px-2 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs font-mono text-[#ffe600]"
                         />
                       </div>
-                      <button type="submit" className="flex-1 ck-gold-btn px-3 py-2 text-xs flex items-center justify-center gap-1">
+                      <button type="submit" className="self-end ck-gold-btn px-5 py-2 text-xs flex items-center justify-center gap-1">
                         <Plus className="w-4 h-4" />
-                        Add
+                        Add Game
                       </button>
                     </div>
                   </form>
@@ -2058,45 +2209,46 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
                     {data.games.map((g) => (
                       <div
                         key={g.id}
-                        className="p-3 rounded-xl bg-[#013941] border border-[#0b5d66] flex items-center justify-between gap-2"
+                        className="p-3 rounded-xl bg-[#013941] border border-[#0b5d66] flex flex-col gap-2"
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          {g.image ? (
-                            <img
-                              src={g.image}
-                              alt={g.title}
-                              className="w-10 h-12 rounded-lg object-cover border border-[#0b5d66] shrink-0"
-                            />
-                          ) : (
-                            <span className="text-2xl">{g.coverEmoji}</span>
-                          )}
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-white truncate">{g.title}</div>
-                            <div className="text-[10px] text-[#23ffc8] font-mono">
-                              {g.provider} · {g.category} · Min ৳{g.minBet}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {g.image ? (
+                              <img
+                                src={g.image}
+                                alt={g.title}
+                                className="w-10 h-12 rounded-lg object-cover border border-[#0b5d66] shrink-0"
+                              />
+                            ) : (
+                              <span className="text-2xl">{g.coverEmoji}</span>
+                            )}
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-white truncate">{g.title}</div>
+                              <div className="text-[10px] text-[#23ffc8] font-mono">
+                                {g.provider} · {g.category} · Min ৳{g.minBet}
+                              </div>
                             </div>
                           </div>
-                        </div>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <input
-                            type="number"
-                            step="0.5"
-                            defaultValue={g.rtp}
-                            onBlur={(e) =>
-                              void handleUpdateGame(g.id, { rtp: parseFloat(e.target.value) || 97 })
-                            }
-                            className="w-14 px-1.5 py-1 rounded bg-[#001f26] border border-[#0b5d66] text-[11px] font-mono text-[#ffe600] text-center"
-                            title="RTP %"
-                          />
-                          <button
-                            onClick={() => void handleUpdateGame(g.id, { isHot: !g.isHot })}
-                            className={`px-2 py-1 rounded text-[10px] font-bold ${
-                              g.isHot ? 'bg-red-600 text-white' : 'bg-slate-800 text-slate-400'
-                            }`}
-                          >
-                            HOT
-                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <input
+                              type="number"
+                              step="0.5"
+                              defaultValue={g.rtp}
+                              onBlur={(e) =>
+                                void handleUpdateGame(g.id, { rtp: parseFloat(e.target.value) || 97 })
+                              }
+                              className="w-14 px-1.5 py-1 rounded bg-[#001f26] border border-[#0b5d66] text-[11px] font-mono text-[#ffe600] text-center"
+                              title="RTP %"
+                            />
+                            <button
+                              onClick={() => void handleUpdateGame(g.id, { isHot: !g.isHot })}
+                              className={`px-2 py-1 rounded text-[10px] font-bold ${
+                                g.isHot ? 'bg-red-600 text-white' : 'bg-slate-800 text-slate-400'
+                              }`}
+                            >
+                              HOT
+                            </button>
                           <button
                             onClick={() => void handleUpdateGame(g.id, { active: !g.active })}
                             className={`px-2 py-1 rounded text-[10px] font-bold ${
@@ -2111,6 +2263,23 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
+                        </div>
+                        </div>
+                        <div className="flex items-center gap-2 pt-1.5 border-t border-[#075a51]/60 text-[10px]">
+                          <span className="text-slate-400 shrink-0 font-mono">game_uid:</span>
+                          <input
+                            type="text"
+                            defaultValue={g.gameCode || ''}
+                            placeholder={`${String(g.provider || '').toLowerCase().replace(/[^a-z0-9]/g, '')}_${g.id.replace(/[^a-z0-9_]/gi, '_')}`}
+                            onBlur={(e) => {
+                              const nextVal = e.target.value.trim();
+                              if (nextVal !== (g.gameCode || '')) {
+                                void handleUpdateGame(g.id, { gameCode: nextVal });
+                              }
+                            }}
+                            className="flex-1 min-w-0 px-2 py-1 rounded bg-[#001f26] border border-[#0b5d66] font-mono text-[#23ffc8]"
+                            title="Exact GameCloud API game_uid (saved on blur)"
+                          />
                         </div>
                       </div>
                     ))}
@@ -3233,6 +3402,97 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
                   onSyncFrontend={onSyncFrontend}
                   notify={notify}
                 />
+              )}
+
+              {/* 9. AUDIT LOG & SAFE BACKUP */}
+              {tab === 'audit' && (
+                <div className="space-y-4">
+                  <div className="p-4 sm:p-5 rounded-2xl bg-[#002a33] border border-[#0b5d66] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-black text-[#ffe600] flex items-center gap-2">
+                        <History className="w-4 h-4 text-[#23ffc8]" />
+                        {isBangla ? 'অ্যাডমিন অডিট লগ ও ব্যাকআপ' : 'Admin Audit Log & Safe Backup'}
+                      </h3>
+                      <p className="text-[11px] text-slate-300 mt-0.5">
+                        {isBangla
+                          ? 'প্রতিটি অ্যাডমিন পরিবর্তন এখানে স্থায়ীভাবে সংরক্ষিত হয়। ব্যাকআপ ফাইলে কোনো পাসওয়ার্ড বা গোপন চাবি থাকে না।'
+                          : 'Every admin change is saved permanently with timestamp and actor. Backup JSON automatically omits passwords & secrets.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadBackup()}
+                      className="ck-gold-btn px-4 py-2 text-xs flex items-center gap-1.5 shrink-0"
+                    >
+                      <Download className="w-4 h-4" />
+                      {isBangla ? 'ব্যাকআপ ডাউনলোড (JSON)' : 'Download Backup JSON'}
+                    </button>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-[#013941] border border-[#0b5d66] space-y-3">
+                    <div className="relative max-w-sm">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={auditSearch}
+                        onChange={(e) => setAuditSearch(e.target.value)}
+                        placeholder={isBangla ? 'অ্যাকশন, টার্গেট বা অ্যাডমিন খুঁজুন...' : 'Filter by action, target, or actor...'}
+                        className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-white"
+                      />
+                    </div>
+
+                    <div className="overflow-x-auto max-h-[55vh] overflow-y-auto rounded-xl border border-[#0b5d66]">
+                      <table className="w-full text-[11px] text-left">
+                        <thead className="bg-[#002632] text-[#23ffc8] uppercase sticky top-0">
+                          <tr>
+                            <th className="px-3 py-2">Time</th>
+                            <th className="px-3 py-2">Admin</th>
+                            <th className="px-3 py-2">Action</th>
+                            <th className="px-3 py-2">Target</th>
+                            <th className="px-3 py-2">Details</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#07444d] bg-[#001d24]">
+                          {(data.auditLogs || [])
+                            .filter((log) => {
+                              if (!auditSearch.trim()) return true;
+                              const q = auditSearch.toLowerCase();
+                              return (
+                                log.action.toLowerCase().includes(q) ||
+                                log.target.toLowerCase().includes(q) ||
+                                log.actorName.toLowerCase().includes(q) ||
+                                log.details.toLowerCase().includes(q)
+                              );
+                            })
+                            .map((log) => (
+                              <tr key={log.id} className="hover:bg-[#012d36]">
+                                <td className="px-3 py-2 font-mono text-slate-400 whitespace-nowrap">
+                                  {new Date(log.createdAt).toLocaleString()}
+                                </td>
+                                <td className="px-3 py-2 text-white font-bold">{log.actorName}</td>
+                                <td className="px-3 py-2">
+                                  <span className="px-2 py-0.5 rounded bg-[#05444d] text-[#ffe600] font-mono text-[10px] font-bold">
+                                    {log.action}
+                                  </span>
+                                </td>
+                                <td className="px-3 py-2 font-mono text-[#23ffc8]">{log.target}</td>
+                                <td className="px-3 py-2 text-slate-200">{log.details}</td>
+                              </tr>
+                            ))}
+                          {(data.auditLogs || []).length === 0 && (
+                            <tr>
+                              <td colSpan={5} className="px-4 py-8 text-center text-slate-400">
+                                {isBangla
+                                  ? 'এখনো কোনো অ্যাডমিন অ্যাকশন রেকর্ড হয়নি।'
+                                  : 'No admin audit entries recorded yet. Any change you make will appear live here.'}
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
               )}
               </>
             )}

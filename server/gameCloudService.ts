@@ -3,6 +3,7 @@ import type { GameCloudConfigPublic, GameItem } from '../src/types';
 
 export interface GameCloudServerConfig {
   enabled: boolean;
+  strictLiveMode?: boolean;
   launchUrl: string;
   resellerId: number;
   mode: 'seamless' | 'transfer';
@@ -10,10 +11,13 @@ export interface GameCloudServerConfig {
   homeUrl: string;
   webhookSecret: string;
   lastLaunchAt?: string;
+  lastError?: string;
+  lastErrorAt?: string;
 }
 
 export const DEFAULT_GAMECLOUD_CONFIG: GameCloudServerConfig = {
   enabled: false,
+  strictLiveMode: false,
   launchUrl: 'https://api.gamecloudapi.com/api/v1/game/launch',
   resellerId: 0,
   mode: 'seamless',
@@ -108,6 +112,7 @@ export function toPublicGameCloudConfig(stored: GameCloudServerConfig): GameClou
 
   return {
     enabled: stored.enabled,
+    strictLiveMode: Boolean(stored.strictLiveMode),
     launchUrl: effective.launchUrl,
     resellerId: effective.resellerId,
     mode: effective.mode,
@@ -117,6 +122,8 @@ export function toPublicGameCloudConfig(stored: GameCloudServerConfig): GameClou
     secretPreview: preview,
     usingEnvSecrets: effective.usingEnvSecrets,
     lastLaunchAt: stored.lastLaunchAt,
+    lastError: stored.lastError,
+    lastErrorAt: stored.lastErrorAt,
   };
 }
 
@@ -125,11 +132,11 @@ export function resolveGameCloudUid(
   bodyProvider?: string,
   bodyGameCode?: string
 ): string {
-  const rawCode = (bodyGameCode || game?.gameCode || game?.id || '').trim();
+  const rawCode = (bodyGameCode || game?.gameCode || game?.id || '').trim().replace(/^\/+|\/+$/g, '');
   const rawProvider = (bodyProvider || game?.providerCode || game?.provider || '').trim();
 
-  // If caller already passes a provider_game formatted UID (like "spribe_aviator"), keep it clean
-  if (/^[a-z0-9]+_[a-z0-9_-]+$/i.test(rawCode) && !rawCode.startsWith('nxs_')) {
+  // Preserve explicit provider_game formatted UID (like "spribe_aviator" or "jili_super_ace")
+  if (/^[a-z0-9]+_[a-z0-9_-]+$/i.test(rawCode)) {
     return rawCode.toLowerCase();
   }
 
@@ -137,8 +144,9 @@ export function resolveGameCloudUid(
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '')
     .replace(/^pp$/, 'pragmatic')
+    .replace(/^pragmaticplay$/, 'pragmatic')
     .replace(/^pgsoft$/, 'pg');
-  const codeSlug = rawCode.toLowerCase().replace(/^nxs-[a-z0-9]+-/, '').replace(/[^a-z0-9_]/g, '_');
+  const codeSlug = rawCode.toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
 
   if (provSlug && codeSlug) {
     return `${provSlug}_${codeSlug}`;

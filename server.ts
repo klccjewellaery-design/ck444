@@ -17,6 +17,7 @@ import {
   VIP_TIERS,
 } from './src/data/mockData';
 import type {
+  AdminAuditLog,
   AnnouncementItem,
   BannerSlide,
   BetRecord,
@@ -73,6 +74,8 @@ interface DatabaseSchema {
   gameCloudConfig: GameCloudServerConfig;
   gameCloudLedger: GameCloudLedgerEntry[];
   processedGameCloudTxns: string[];
+  gameCloudBetIndex?: Record<string, { playerId: string; amount: number; gameCode?: string }>;
+  auditLogs?: AdminAuditLog[];
 }
 
 const CURRENT_SCHEMA_VERSION = 13;
@@ -397,6 +400,11 @@ function loadDb(): DatabaseSchema {
         gameCloudConfig: { ...DEFAULT_GAMECLOUD_CONFIG, ...(parsed.gameCloudConfig || {}) },
         gameCloudLedger: parsed.gameCloudLedger || [],
         processedGameCloudTxns: parsed.processedGameCloudTxns || [],
+        gameCloudBetIndex:
+          parsed.gameCloudBetIndex && typeof parsed.gameCloudBetIndex === 'object'
+            ? parsed.gameCloudBetIndex
+            : {},
+        auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
         users: (parsed.users || fresh.users).map((u) => ({
           ...u,
           affiliateClaimable: u.affiliateClaimable ?? 0,
@@ -412,27 +420,83 @@ function loadDb(): DatabaseSchema {
               : [],
         })),
       };
-      fs.writeFileSync(DB_FILE, JSON.stringify(upgraded, null, 2));
+      saveDb(upgraded);
       return upgraded;
     }
+    if (!Array.isArray(parsed.auditLogs)) parsed.auditLogs = [];
+    if (!parsed.gameCloudBetIndex || typeof parsed.gameCloudBetIndex !== 'object') {
+      parsed.gameCloudBetIndex = {};
+    }
     return parsed as DatabaseSchema;
-  } catch {
+  } catch (err) {
+    console.error('Failed to load primary DB file, attempting backup recovery:', err);
+    const bakFile = `${DB_FILE}.bak`;
+    if (fs.existsSync(bakFile)) {
+      try {
+        const bakParsed = JSON.parse(fs.readFileSync(bakFile, 'utf-8')) as DatabaseSchema;
+        if (!Array.isArray(bakParsed.auditLogs)) bakParsed.auditLogs = [];
+        if (!bakParsed.gameCloudBetIndex || typeof bakParsed.gameCloudBetIndex !== 'object') {
+          bakParsed.gameCloudBetIndex = {};
+        }
+        return bakParsed;
+      } catch (bakErr) {
+        console.error('Backup DB recovery also failed:', bakErr);
+      }
+    }
+    try {
+      if (fs.existsSync(DB_FILE)) {
+        fs.copyFileSync(DB_FILE, `${DB_FILE}.corrupt.${Date.now()}`);
+      }
+    } catch {
+      // ignore copy errors
+    }
     return createInitialDb();
   }
 }
 
-function saveDb(db: DatabaseSchema) {
+function saveDb(database: DatabaseSchema) {
   try {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
-    fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
+    const serialized = JSON.stringify(database, null, 2);
+    const tmpFile = `${DB_FILE}.tmp.${process.pid}`;
+    fs.writeFileSync(tmpFile, serialized, 'utf-8');
+    if (fs.existsSync(DB_FILE)) {
+      try {
+        fs.copyFileSync(DB_FILE, `${DB_FILE}.bak`);
+      } catch {
+        // non-fatal backup copy
+      }
+    }
+    fs.renameSync(tmpFile, DB_FILE);
   } catch (err) {
-    console.error('Failed to persist db:', err);
+    console.error('Failed to persist db atomically:', err);
   }
 }
 
 let db = loadDb();
+
+function recordAuditLog(
+  actor: UserAccount | undefined,
+  action: string,
+  target: string,
+  details: string
+) {
+  if (!Array.isArray(db.auditLogs)) db.auditLogs = [];
+  db.auditLogs.unshift({
+    id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    actorId: actor?.id || 'system',
+    actorName: actor?.username || 'system',
+    action,
+    target,
+    details: String(details || '').slice(0, 300),
+    createdAt: new Date().toISOString(),
+  });
+  if (db.auditLogs.length > 300) {
+    db.auditLogs = db.auditLogs.slice(0, 300);
+  }
+}
 
 // ==================== PASSWORD HASHING & SESSION TOKENS ====================
 const SESSION_COOKIE_NAME = 'ck44_session';
@@ -666,6 +730,41 @@ async function startServer() {
   const getReqUser = (req: express.Request): UserAccount | undefined =>
     (req as express.Request & { authUser?: UserAccount }).authUser;
 
+  // Cookie-auth CSRF / Origin guard for mutating API requests
+  // Public pre-session auth endpoints & server-to-server GameCloud webhook are exempted
+  const checkCsrfOrigin: express.RequestHandler = (req, res, next) => {
+    const method = req.method.toUpperCase();
+    if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return next();
+    const p = req.path;
+    if (
+      p === '/gamecloud/webhook' ||
+      p === '/api/gamecloud/webhook' ||
+      p === '/auth/login' ||
+      p === '/auth/register' ||
+      p === '/auth/send-otp' ||
+      p === '/auth/demo' ||
+      p === '/auth/logout'
+    ) {
+      return next();
+    }
+    const hasBearer = String(req.headers.authorization || '').toLowerCase().startsWith('bearer ');
+    if (hasBearer) return next();
+    const originHeader = String(req.headers.origin || '').trim();
+    if (!originHeader || originHeader === 'null') return next();
+    try {
+      const originHost = new URL(originHeader).host.toLowerCase();
+      const fwdHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim().toLowerCase();
+      const reqHost = String(req.headers.host || '').toLowerCase();
+      if (originHost === fwdHost || originHost === reqHost) {
+        return next();
+      }
+      return res.status(403).json({ error: 'Invalid request origin' });
+    } catch {
+      return res.status(403).json({ error: 'Invalid request origin' });
+    }
+  };
+  app.use('/api', checkCsrfOrigin);
+
   // Protect all Admin, User, and Payment route trees consistently
   app.use('/api/admin', requireAdmin);
   app.use('/api/user/:id', requireAuth, requireSelfOrAdmin('id'));
@@ -687,11 +786,13 @@ async function startServer() {
       recentWinners: db.recentWinners,
       gameCloudStatus: {
         enabled: db.gameCloudConfig?.enabled ?? false,
+        strictLiveMode: Boolean(db.gameCloudConfig?.strictLiveMode),
         configured: resolveEffectiveGameCloudCreds(
           db.gameCloudConfig || DEFAULT_GAMECLOUD_CONFIG
         ).isConfigured,
         mode: db.gameCloudConfig?.mode || 'seamless',
         currencyCode: db.gameCloudConfig?.currencyCode || 'BDT',
+        lastError: db.gameCloudConfig?.lastError || '',
       },
     });
   });
@@ -872,7 +973,13 @@ async function startServer() {
     saveDb(db);
     const token = signSessionToken(newUser);
     setSessionCookie(req, res, token);
-    res.json({ user: sanitizeUser(newUser), token });
+    res.json({
+      user: sanitizeUser(newUser),
+      token,
+      isNewUser: true,
+      bonusAwarded: initialBonus,
+      promoApplied,
+    });
   });
 
   // Auth: 1-Click Demo (Admin-controlled via settings.allowDemoLogin)
@@ -1668,21 +1775,78 @@ async function startServer() {
       bets: db.bets.slice(0, 60),
       supportMessages: db.supportMessages,
       dailyWheel: db.dailyWheel,
+      auditLogs: (db.auditLogs || []).slice(0, 120),
     });
   });
 
-  // Admin Daily Wheel Draw (Select 3 Daily Prize Winners & Credit Wallets)
-  app.post('/api/admin/daily-wheel/draw', (_req, res) => {
+  // Sanitized JSON backup snapshot for admin download (strips password hashes & webhook secrets)
+  app.get('/api/admin/backup', (req, res) => {
+    const actor = getReqUser(req);
+    recordAuditLog(actor, 'BACKUP_EXPORT', 'database', 'Admin exported sanitized JSON snapshot');
+    saveDb(db);
+    const snapshot = {
+      exportedAt: new Date().toISOString(),
+      schemaVersion: db.schemaVersion,
+      settings: db.settings,
+      banners: db.banners,
+      announcements: db.announcements,
+      gateways: db.gateways,
+      games: db.games,
+      promotions: db.promotions,
+      missions: db.missions,
+      sportsMatches: db.sportsMatches,
+      sportsBets: db.sportsBets,
+      users: db.users.map(sanitizeUser),
+      transactions: db.transactions,
+      bets: db.bets,
+      supportMessages: db.supportMessages,
+      recentWinners: db.recentWinners,
+      dailyWheel: db.dailyWheel,
+      gameCloudConfig: toPublicGameCloudConfig(db.gameCloudConfig || DEFAULT_GAMECLOUD_CONFIG),
+      gameCloudLedger: db.gameCloudLedger,
+      auditLogs: db.auditLogs || [],
+    };
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="nagodjet-backup-${getTodayDateKey()}.json"`
+    );
+    res.send(JSON.stringify(snapshot, null, 2));
+  });
+
+  // Admin Daily Wheel Draw (Select up to 3 unique active winners & credit wallets + log transactions)
+  app.post('/api/admin/daily-wheel/draw', (req, res) => {
+    const actor = getReqUser(req);
     const today = getTodayDateKey();
     const eligibleUsers = db.users.filter((u) => u.role === 'user' && u.status === 'active');
-    const pool = eligibleUsers.length > 0 ? eligibleUsers : db.users;
+    const pool = eligibleUsers.length > 0 ? eligibleUsers : db.users.filter((u) => u.status === 'active');
+    if (pool.length === 0) {
+      return res.status(400).json({ error: 'No active users available for daily draw' });
+    }
     const shuffled = [...pool].sort(() => Math.random() - 0.5);
     const prizes = [1500, 1000, 500];
     const nowIso = new Date().toISOString();
 
-    const winners = prizes.map((prizeAmount, idx) => {
-      const winnerUser = shuffled[idx % shuffled.length];
-      winnerUser.balance += prizeAmount;
+    const winnersCount = Math.min(prizes.length, shuffled.length);
+    const winners = shuffled.slice(0, winnersCount).map((winnerUser, idx) => {
+      const prizeAmount = prizes[idx];
+      winnerUser.balance = Number((winnerUser.balance + prizeAmount).toFixed(2));
+      winnerUser.bonusBalance = Number(((winnerUser.bonusBalance || 0) + prizeAmount).toFixed(2));
+      db.transactions.unshift({
+        id: `tx-dw-${Date.now()}-${idx}`,
+        userId: winnerUser.id,
+        username: winnerUser.username,
+        type: 'deposit',
+        method: 'Daily Wheel',
+        amount: prizeAmount,
+        bonusAmount: prizeAmount,
+        fee: 0,
+        status: 'completed',
+        createdAt: nowIso,
+        trxId: `WHEEL${Date.now().toString().slice(-6)}${idx}`,
+        accountNumber: winnerUser.phone,
+        note: `Daily Wheel #${idx + 1} Prize`,
+      });
       return {
         id: `dw-${Date.now()}-${idx}`,
         username: winnerUser.username,
@@ -1696,25 +1860,114 @@ async function startServer() {
       prizePoolLabel: db.dailyWheel?.prizePoolLabel || '৳50,000 Daily Depositor Pool',
       winners,
     };
+    recordAuditLog(
+      actor,
+      'DAILY_WHEEL_DRAW',
+      today,
+      `Awarded ${winners.length} winner(s): ${winners.map((w) => `${w.username} (৳${w.prizeAmount})`).join(', ')}`
+    );
     saveDb(db);
     res.json({ dailyWheel: db.dailyWheel });
   });
 
   app.put('/api/admin/settings', (req, res) => {
-    db.settings = { ...db.settings, ...req.body };
+    const actor = getReqUser(req);
+    const body = req.body as Partial<SiteSettings>;
+    if (!body || typeof body !== 'object') {
+      return res.status(400).json({ error: 'Invalid settings payload' });
+    }
+    const allowedNumeric: Array<keyof SiteSettings> = [
+      'signupBonus',
+      'referralBonus',
+      'affiliateCommissionPercent',
+      'rebatePercent',
+      'minRebateClaim',
+      'lossCashbackPercent',
+      'lossCashbackMinClaim',
+      'vipMinTurnoverForWeekly',
+      'spinCooldownHours',
+      'spinMinDeposit',
+      'appBonusAmount',
+      'appBonusMinDeposit',
+      'defaultTurnoverMultiplier',
+      'promoSignupBonus',
+      'promoTurnoverMultiplier',
+      'dailyLoginBonusAmount',
+      'jackpotPool',
+      'maxLocalGamePayoutMultiplier',
+    ];
+    const sanitizedPatch: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(body)) {
+      if (!(key in DEFAULT_SITE_SETTINGS) && key !== 'siteLogoUrl' && key !== 'requireGameCloudSecret') {
+        continue;
+      }
+      if (allowedNumeric.includes(key as keyof SiteSettings)) {
+        const num = Number(val);
+        if (Number.isFinite(num) && num >= 0) {
+          sanitizedPatch[key] = Number(num.toFixed(2));
+        }
+      } else {
+        sanitizedPatch[key] = val;
+      }
+    }
+    db.settings = { ...db.settings, ...sanitizedPatch } as SiteSettings;
+    const changedKeys = Object.keys(sanitizedPatch);
+    recordAuditLog(
+      actor,
+      'SETTINGS_UPDATED',
+      'site_settings',
+      `Updated: ${changedKeys.slice(0, 8).join(', ')}${changedKeys.length > 8 ? ` (+${changedKeys.length - 8})` : ''}`
+    );
     saveDb(db);
     res.json({ settings: db.settings });
   });
 
   app.put('/api/admin/gateways/:id', (req, res) => {
+    const actor = getReqUser(req);
     const idx = db.gateways.findIndex((g) => g.id === req.params.id);
     if (idx === -1) return res.status(404).json({ error: 'Gateway not found' });
-    db.gateways[idx] = { ...db.gateways[idx], ...req.body };
+    const body = req.body as Partial<PaymentGateway>;
+    const current = db.gateways[idx];
+    const nextGw: PaymentGateway = {
+      ...current,
+      ...(typeof body.name === 'string' ? { name: body.name.trim() } : {}),
+      ...(typeof body.nameBn === 'string' ? { nameBn: body.nameBn.trim() } : {}),
+      ...(typeof body.number === 'string' ? { number: body.number.trim() } : {}),
+      ...(typeof body.customNumber === 'string' ? { customNumber: body.customNumber.trim() } : {}),
+      ...(typeof body.channelType === 'string' ? { channelType: body.channelType.trim() } : {}),
+      ...(body.mode === 'api' || body.mode === 'manual' ? { mode: body.mode } : {}),
+      ...(typeof body.hideApiNumber === 'boolean' ? { hideApiNumber: body.hideApiNumber } : {}),
+      ...(typeof body.autoApprove === 'boolean' ? { autoApprove: body.autoApprove } : {}),
+      ...(typeof body.active === 'boolean' ? { active: body.active } : {}),
+      ...(Number.isFinite(Number(body.minDeposit)) && Number(body.minDeposit) >= 0
+        ? { minDeposit: Number(body.minDeposit) }
+        : {}),
+      ...(Number.isFinite(Number(body.maxDeposit)) && Number(body.maxDeposit) >= 0
+        ? { maxDeposit: Number(body.maxDeposit) }
+        : {}),
+      ...(Number.isFinite(Number(body.minWithdraw)) && Number(body.minWithdraw) >= 0
+        ? { minWithdraw: Number(body.minWithdraw) }
+        : {}),
+      ...(Number.isFinite(Number(body.maxWithdraw)) && Number(body.maxWithdraw) >= 0
+        ? { maxWithdraw: Number(body.maxWithdraw) }
+        : {}),
+      ...(Number.isFinite(Number(body.bonusPercent)) && Number(body.bonusPercent) >= 0
+        ? { bonusPercent: Number(body.bonusPercent) }
+        : {}),
+    };
+    db.gateways[idx] = nextGw;
+    recordAuditLog(
+      actor,
+      'GATEWAY_UPDATED',
+      nextGw.id,
+      `mode=${nextGw.mode || 'manual'}, active=${nextGw.active}, number=${nextGw.customNumber || nextGw.number}`
+    );
     saveDb(db);
-    res.json({ gateway: db.gateways[idx] });
+    res.json({ gateway: nextGw });
   });
 
   app.post('/api/admin/transactions/:id/action', (req, res) => {
+    const actor = getReqUser(req);
     const { action, note } = req.body as { action: 'approve' | 'reject'; note?: string };
     if (action !== 'approve' && action !== 'reject') {
       return res.status(400).json({ error: 'Invalid action (must be approve or reject)' });
@@ -1726,7 +1979,7 @@ async function startServer() {
     }
 
     const user = db.users.find((u) => u.id === tx.userId);
-    if (note) tx.note = note;
+    if (note) tx.note = String(note).slice(0, 200);
     if (action === 'approve') {
       tx.status = 'completed';
       if (tx.type === 'deposit' && user) {
@@ -1746,63 +1999,122 @@ async function startServer() {
         user.balance = Number((user.balance + tx.amount).toFixed(2));
       }
     }
+    recordAuditLog(
+      actor,
+      action === 'approve' ? 'TX_APPROVED' : 'TX_REJECTED',
+      `${tx.type}:${tx.trxId}`,
+      `${tx.username} · ${tx.method} · ৳${tx.amount}${tx.bonusAmount ? ` (+৳${tx.bonusAmount})` : ''}`
+    );
     saveDb(db);
     res.json({ transaction: tx, user: user ? sanitizeUser(user) : null });
   });
 
   app.post('/api/admin/users/:id/adjust', (req, res) => {
+    const actor = getReqUser(req);
     const user = db.users.find((u) => u.id === req.params.id);
     if (!user) return res.status(404).json({ error: 'User not found' });
-    const { balanceDelta, affiliateDelta, vipLevel, status, role } = req.body as {
+    const {
+      balanceDelta,
+      affiliateDelta,
+      requiredTurnover,
+      vipLevel,
+      status,
+      role,
+      newPassword,
+      note,
+    } = req.body as {
       balanceDelta?: number;
       affiliateDelta?: number;
+      requiredTurnover?: number;
       vipLevel?: number;
       status?: 'active' | 'banned';
       role?: 'user' | 'admin';
+      newPassword?: string;
+      note?: string;
     };
-    if (typeof balanceDelta === 'number' && !isNaN(balanceDelta)) {
-      user.balance = Math.max(0, user.balance + balanceDelta);
+    const changes: string[] = [];
+    if (typeof balanceDelta === 'number' && Number.isFinite(balanceDelta) && balanceDelta !== 0) {
+      const prev = user.balance;
+      user.balance = Math.max(0, Number((user.balance + balanceDelta).toFixed(2)));
+      changes.push(`balance: ৳${prev}→৳${user.balance}`);
     }
-    if (typeof affiliateDelta === 'number' && !isNaN(affiliateDelta)) {
-      user.affiliateClaimable = Math.max(0, (user.affiliateClaimable || 0) + affiliateDelta);
-      if (affiliateDelta > 0) user.referralEarnings += affiliateDelta;
+    if (typeof affiliateDelta === 'number' && Number.isFinite(affiliateDelta) && affiliateDelta !== 0) {
+      user.affiliateClaimable = Math.max(
+        0,
+        Number(((user.affiliateClaimable || 0) + affiliateDelta).toFixed(2))
+      );
+      if (affiliateDelta > 0) {
+        user.referralEarnings = Number((user.referralEarnings + affiliateDelta).toFixed(2));
+      }
+      changes.push(`affiliate: ${affiliateDelta > 0 ? '+' : ''}৳${affiliateDelta}`);
     }
-    if (typeof vipLevel === 'number') {
-      user.vipLevel = Math.max(0, Math.min(8, vipLevel));
+    if (typeof requiredTurnover === 'number' && Number.isFinite(requiredTurnover) && requiredTurnover >= 0) {
+      user.requiredTurnover = Number(requiredTurnover.toFixed(0));
+      changes.push(`reqTurnover: ৳${user.requiredTurnover}`);
     }
-    if (status) user.status = status;
-    if (role) user.role = role;
+    if (typeof vipLevel === 'number' && Number.isFinite(vipLevel)) {
+      user.vipLevel = Math.max(0, Math.min(8, Math.floor(vipLevel)));
+      changes.push(`VIP→${user.vipLevel}`);
+    }
+    if (status === 'active' || status === 'banned') {
+      user.status = status;
+      changes.push(`status→${status}`);
+    }
+    if (role === 'user' || role === 'admin') {
+      user.role = role;
+      changes.push(`role→${role}`);
+    }
+    if (typeof newPassword === 'string' && newPassword.trim().length > 0) {
+      if (newPassword.trim().length < 4) {
+        return res.status(400).json({ error: 'নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে' });
+      }
+      user.password = hashPassword(newPassword.trim());
+      changes.push('password reset');
+    }
+    if (note) changes.push(`note: ${String(note).slice(0, 80)}`);
+    recordAuditLog(actor, 'USER_ADJUSTED', user.username, changes.join(' · ') || 'No changes');
     saveDb(db);
     res.json({ user: sanitizeUser(user) });
   });
 
   app.post('/api/admin/games', (req, res) => {
+    const actor = getReqUser(req);
     const g = req.body as Partial<GameItem>;
+    const prov = (g.provider || 'JILI').trim();
     const newGame: GameItem = {
       id: `game-${Date.now()}`,
-      title: g.title || 'New Slot Game',
-      titleBn: g.titleBn || g.title || 'নতুন গেম',
+      title: (g.title || 'New Slot Game').trim(),
+      titleBn: (g.titleBn || g.title || 'নতুন গেম').trim(),
       category: g.category || 'slots',
       isHot: g.isHot ?? true,
-      provider: g.provider || 'JILI',
-      providerShort: g.providerShort || 'JL',
+      provider: prov,
+      providerShort: (g.providerShort || prov.slice(0, 2)).toUpperCase(),
       image: g.image,
       coverGradient: g.coverGradient || 'from-amber-700 via-orange-600 to-yellow-600',
       coverAccent: g.coverAccent || '#ffe600',
       coverEmoji: g.coverEmoji || '🎰',
       tag: g.tag || 'NEW',
-      rtp: Number(g.rtp) || 97.0,
-      minBet: Number(g.minBet) || 10,
+      rtp: Number.isFinite(Number(g.rtp)) ? Number(g.rtp) : 97.0,
+      minBet: Number.isFinite(Number(g.minBet)) ? Math.max(1, Number(g.minBet)) : 10,
       maxMultiplier: g.maxMultiplier || '5,000x',
       hasPlayableSim: true,
+      providerCode: g.providerCode?.trim() || undefined,
+      gameCode: g.gameCode?.trim() || undefined,
       active: true,
     };
     db.games.unshift(newGame);
+    recordAuditLog(
+      actor,
+      'GAME_ADDED',
+      newGame.title,
+      `${newGame.provider} · ${newGame.category}${newGame.gameCode ? ` · uid=${newGame.gameCode}` : ''}`
+    );
     saveDb(db);
     res.json({ game: newGame });
   });
 
   app.post('/api/admin/games/toggle-hot', (req, res) => {
+    const actor = getReqUser(req);
     const { game, isHot } = req.body as { game?: Partial<GameItem>; isHot?: boolean };
     if (!game || (!game.id && !game.gameCode)) {
       return res.status(400).json({ error: 'Game payload required' });
@@ -1820,6 +2132,7 @@ async function startServer() {
     if (idx !== -1) {
       db.games[idx].isHot = desiredHot;
       if (desiredHot) db.games[idx].active = true;
+      recordAuditLog(actor, 'GAME_HOT_TOGGLE', db.games[idx].title, `isHot=${desiredHot}`);
       saveDb(db);
       return res.json({ game: db.games[idx], action: 'updated' });
     }
@@ -1846,25 +2159,62 @@ async function startServer() {
       active: true,
     };
     db.games.unshift(newHotGame);
+    recordAuditLog(actor, 'GAME_HOT_ADDED', newHotGame.title, `isHot=${desiredHot}`);
     saveDb(db);
     return res.json({ game: newHotGame, action: 'created' });
   });
 
   app.put('/api/admin/games/:id', (req, res) => {
+    const actor = getReqUser(req);
     const idx = db.games.findIndex((g) => g.id === req.params.id);
     if (idx === -1) return res.status(404).json({ error: 'Game not found' });
-    db.games[idx] = { ...db.games[idx], ...req.body };
+    const body = req.body as Partial<GameItem>;
+    const current = db.games[idx];
+    const nextGame: GameItem = {
+      ...current,
+      ...(typeof body.title === 'string' && body.title.trim() ? { title: body.title.trim() } : {}),
+      ...(typeof body.titleBn === 'string' && body.titleBn.trim() ? { titleBn: body.titleBn.trim() } : {}),
+      ...(typeof body.category === 'string' ? { category: body.category as CategoryId } : {}),
+      ...(typeof body.provider === 'string' && body.provider.trim()
+        ? { provider: body.provider.trim() as ProviderId }
+        : {}),
+      ...(typeof body.providerShort === 'string' ? { providerShort: body.providerShort.trim() } : {}),
+      ...(typeof body.providerCode === 'string' ? { providerCode: body.providerCode.trim() || undefined } : {}),
+      ...(typeof body.gameCode === 'string' ? { gameCode: body.gameCode.trim() || undefined } : {}),
+      ...(typeof body.image === 'string' ? { image: body.image.trim() } : {}),
+      ...(typeof body.isHot === 'boolean' ? { isHot: body.isHot } : {}),
+      ...(typeof body.active === 'boolean' ? { active: body.active } : {}),
+      ...(Number.isFinite(Number(body.rtp)) && Number(body.rtp) > 0 && Number(body.rtp) <= 100
+        ? { rtp: Number(body.rtp) }
+        : {}),
+      ...(Number.isFinite(Number(body.minBet)) && Number(body.minBet) > 0
+        ? { minBet: Number(body.minBet) }
+        : {}),
+    };
+    db.games[idx] = nextGame;
+    recordAuditLog(
+      actor,
+      'GAME_UPDATED',
+      nextGame.title,
+      `active=${nextGame.active}, hot=${nextGame.isHot}, rtp=${nextGame.rtp}${nextGame.gameCode ? `, uid=${nextGame.gameCode}` : ''}`
+    );
     saveDb(db);
-    res.json({ game: db.games[idx] });
+    res.json({ game: nextGame });
   });
 
   app.delete('/api/admin/games/:id', (req, res) => {
+    const actor = getReqUser(req);
+    const removed = db.games.find((g) => g.id === req.params.id);
     db.games = db.games.filter((g) => g.id !== req.params.id);
+    if (removed) {
+      recordAuditLog(actor, 'GAME_DELETED', removed.title, `id=${removed.id}`);
+    }
     saveDb(db);
     res.json({ ok: true });
   });
 
   app.post('/api/admin/banners', (req, res) => {
+    const actor = getReqUser(req);
     const b = req.body as Partial<BannerSlide>;
     const newBanner: BannerSlide = {
       id: `banner-${Date.now()}`,
@@ -1881,26 +2231,34 @@ async function startServer() {
       active: true,
     };
     db.banners.unshift(newBanner);
+    recordAuditLog(actor, 'BANNER_ADDED', newBanner.title, `stat=${newBanner.highlightStat}`);
     saveDb(db);
     res.json({ banner: newBanner });
   });
 
   app.put('/api/admin/banners/:id', (req, res) => {
+    const actor = getReqUser(req);
     const idx = db.banners.findIndex((b) => b.id === req.params.id);
     if (idx === -1) return res.status(404).json({ error: 'Banner not found' });
-    db.banners[idx] = { ...db.banners[idx], ...req.body };
+    const { id: _ignoreId, ...patch } = req.body as Partial<BannerSlide>;
+    db.banners[idx] = { ...db.banners[idx], ...patch };
+    recordAuditLog(actor, 'BANNER_UPDATED', db.banners[idx].title, `active=${db.banners[idx].active}`);
     saveDb(db);
     res.json({ banner: db.banners[idx] });
   });
 
   app.delete('/api/admin/banners/:id', (req, res) => {
+    const actor = getReqUser(req);
+    const removed = db.banners.find((b) => b.id === req.params.id);
     db.banners = db.banners.filter((b) => b.id !== req.params.id);
+    if (removed) recordAuditLog(actor, 'BANNER_DELETED', removed.title, removed.id);
     saveDb(db);
     res.json({ ok: true });
   });
 
   // Announcements / Notifications CRUD (A-to-Z Admin Management)
   app.post('/api/admin/announcements', (req, res) => {
+    const actor = getReqUser(req);
     const a = req.body as Partial<AnnouncementItem>;
     if (!db.announcements) db.announcements = [];
     const maxOrder = db.announcements.reduce((mx, item) => Math.max(mx, item.order || 0), 0);
@@ -1927,26 +2285,39 @@ async function startServer() {
       order: typeof a.order === 'number' ? a.order : maxOrder + 1,
     };
     db.announcements.push(newAnn);
+    recordAuditLog(actor, 'ANNOUNCEMENT_ADDED', newAnn.title, `active=${newAnn.active}`);
     saveDb(db);
     res.json({ announcement: newAnn });
   });
 
   app.put('/api/admin/announcements/:id', (req, res) => {
+    const actor = getReqUser(req);
     if (!db.announcements) db.announcements = [];
     const idx = db.announcements.findIndex((item) => item.id === req.params.id);
     if (idx === -1) return res.status(404).json({ error: 'Announcement not found' });
-    db.announcements[idx] = { ...db.announcements[idx], ...req.body };
+    const { id: _ignoreId, ...patch } = req.body as Partial<AnnouncementItem>;
+    db.announcements[idx] = { ...db.announcements[idx], ...patch };
+    recordAuditLog(
+      actor,
+      'ANNOUNCEMENT_UPDATED',
+      db.announcements[idx].title,
+      `active=${db.announcements[idx].active}`
+    );
     saveDb(db);
     res.json({ announcement: db.announcements[idx] });
   });
 
   app.delete('/api/admin/announcements/:id', (req, res) => {
+    const actor = getReqUser(req);
+    const removed = (db.announcements || []).find((i) => i.id === req.params.id);
     db.announcements = (db.announcements || []).filter((item) => item.id !== req.params.id);
+    if (removed) recordAuditLog(actor, 'ANNOUNCEMENT_DELETED', removed.title, removed.id);
     saveDb(db);
     res.json({ ok: true });
   });
 
   app.post('/api/admin/promotions', (req, res) => {
+    const actor = getReqUser(req);
     const p = req.body as Partial<Promotion>;
     const newPromo: Promotion = {
       id: `promo-${Date.now()}`,
@@ -1959,30 +2330,38 @@ async function startServer() {
       minDeposit: Number(p.minDeposit) || 200,
       description: p.description || 'Instant bonus on deposit.',
       descriptionBn: p.descriptionBn || 'ডিপোজিটে তাৎক্ষণিক বোনাস।',
-      code: p.code || 'NAGODVIP',
+      code: (p.code || 'NAGODVIP').toUpperCase(),
       active: true,
     };
     db.promotions.unshift(newPromo);
+    recordAuditLog(actor, 'PROMO_ADDED', newPromo.code, `${newPromo.title} (${newPromo.bonusPercent}%)`);
     saveDb(db);
     res.json({ promotion: newPromo });
   });
 
   app.put('/api/admin/promotions/:id', (req, res) => {
+    const actor = getReqUser(req);
     const idx = db.promotions.findIndex((p) => p.id === req.params.id);
     if (idx === -1) return res.status(404).json({ error: 'Promo not found' });
-    db.promotions[idx] = { ...db.promotions[idx], ...req.body };
+    const { id: _ignoreId, ...patch } = req.body as Partial<Promotion>;
+    db.promotions[idx] = { ...db.promotions[idx], ...patch };
+    recordAuditLog(actor, 'PROMO_UPDATED', db.promotions[idx].code, `active=${db.promotions[idx].active}`);
     saveDb(db);
     res.json({ promotion: db.promotions[idx] });
   });
 
   app.delete('/api/admin/promotions/:id', (req, res) => {
+    const actor = getReqUser(req);
+    const removed = db.promotions.find((p) => p.id === req.params.id);
     db.promotions = db.promotions.filter((p) => p.id !== req.params.id);
+    if (removed) recordAuditLog(actor, 'PROMO_DELETED', removed.code, removed.title);
     saveDb(db);
     res.json({ ok: true });
   });
 
   // Missions CRUD
   app.post('/api/admin/missions', (req, res) => {
+    const actor = getReqUser(req);
     const m = req.body as Partial<MissionItem>;
     const newMission: MissionItem = {
       id: `mission-${Date.now()}`,
@@ -1996,26 +2375,34 @@ async function startServer() {
       active: true,
     };
     db.missions.unshift(newMission);
+    recordAuditLog(actor, 'MISSION_ADDED', newMission.title, `reward=৳${newMission.rewardAmount}`);
     saveDb(db);
     res.json({ mission: newMission });
   });
 
   app.put('/api/admin/missions/:id', (req, res) => {
+    const actor = getReqUser(req);
     const idx = db.missions.findIndex((m) => m.id === req.params.id);
     if (idx === -1) return res.status(404).json({ error: 'Mission not found' });
-    db.missions[idx] = { ...db.missions[idx], ...req.body };
+    const { id: _ignoreId, ...patch } = req.body as Partial<MissionItem>;
+    db.missions[idx] = { ...db.missions[idx], ...patch };
+    recordAuditLog(actor, 'MISSION_UPDATED', db.missions[idx].title, `active=${db.missions[idx].active}`);
     saveDb(db);
     res.json({ mission: db.missions[idx] });
   });
 
   app.delete('/api/admin/missions/:id', (req, res) => {
+    const actor = getReqUser(req);
+    const removed = db.missions.find((m) => m.id === req.params.id);
     db.missions = db.missions.filter((m) => m.id !== req.params.id);
+    if (removed) recordAuditLog(actor, 'MISSION_DELETED', removed.title, removed.id);
     saveDb(db);
     res.json({ ok: true });
   });
 
   // Sports Fixtures CRUD & Match Winner Settlement
   app.post('/api/admin/sports', (req, res) => {
+    const actor = getReqUser(req);
     const s = req.body as Partial<SportsMatch>;
     const match: SportsMatch = {
       id: `match-${Date.now()}`,
@@ -2032,45 +2419,73 @@ async function startServer() {
       odds2: Number(s.odds2) || 1.95,
     };
     db.sportsMatches.unshift(match);
+    recordAuditLog(actor, 'MATCH_ADDED', `${match.team1} vs ${match.team2}`, match.tournament);
     saveDb(db);
     res.json({ match });
   });
 
   app.put('/api/admin/sports/:id', (req, res) => {
+    const actor = getReqUser(req);
     const idx = db.sportsMatches.findIndex((m) => m.id === req.params.id);
     if (idx === -1) return res.status(404).json({ error: 'Match not found' });
-    db.sportsMatches[idx] = { ...db.sportsMatches[idx], ...req.body };
+    const { id: _ignoreId, ...patch } = req.body as Partial<SportsMatch>;
+    db.sportsMatches[idx] = { ...db.sportsMatches[idx], ...patch };
+    recordAuditLog(
+      actor,
+      'MATCH_UPDATED',
+      `${db.sportsMatches[idx].team1} vs ${db.sportsMatches[idx].team2}`,
+      `status=${db.sportsMatches[idx].status}`
+    );
     saveDb(db);
     res.json({ match: db.sportsMatches[idx] });
   });
 
   app.post('/api/admin/sports/:id/settle', (req, res) => {
-    const { winner } = req.body as { winner: string };
+    const actor = getReqUser(req);
+    const { winner } = req.body as { winner?: string };
+    const cleanWinner = String(winner || '').trim();
+    if (!cleanWinner) {
+      return res.status(400).json({ error: 'Winner selection is required' });
+    }
     const match = db.sportsMatches.find((m) => m.id === req.params.id);
     if (!match) return res.status(404).json({ error: 'Match not found' });
+    if (match.status === 'FINISHED') {
+      return res.status(400).json({
+        error: `Match already settled (${match.winner || 'Finished'}). Duplicate settlement blocked.`,
+      });
+    }
     match.status = 'FINISHED';
-    match.winner = winner;
+    match.winner = cleanWinner;
 
     let settledCount = 0;
+    let totalPaid = 0;
     db.sportsBets.forEach((sb) => {
       if (sb.matchId === match.id && sb.status === 'pending') {
         settledCount++;
-        if (sb.pick === winner) {
+        if (sb.pick === cleanWinner) {
           sb.status = 'won';
           const u = db.users.find((user) => user.id === sb.userId);
           if (u) {
-            u.balance += sb.potentialPayout;
+            u.balance = Number((u.balance + sb.potentialPayout).toFixed(2));
+            totalPaid = Number((totalPaid + sb.potentialPayout).toFixed(2));
           }
         } else {
           sb.status = 'lost';
         }
       }
     });
+    recordAuditLog(
+      actor,
+      'MATCH_SETTLED',
+      `${match.team1} vs ${match.team2}`,
+      `winner=${cleanWinner}, slips=${settledCount}, paid=৳${totalPaid}`
+    );
     saveDb(db);
-    res.json({ match, settledCount });
+    res.json({ match, settledCount, totalPaid });
   });
 
   app.post('/api/admin/support/reply', (req, res) => {
+    const actor = getReqUser(req);
     const { userId, text } = req.body as { userId: string; text: string };
     const user = db.users.find((u) => u.id === userId);
     if (!user || !text?.trim()) {
@@ -2085,6 +2500,7 @@ async function startServer() {
       createdAt: new Date().toISOString(),
     };
     db.supportMessages.push(msg);
+    recordAuditLog(actor, 'SUPPORT_REPLY', user.username, text.trim().slice(0, 80));
     saveDb(db);
     res.json({ message: msg });
   });
@@ -2096,6 +2512,9 @@ async function startServer() {
     if (!db.gameCloudConfig) db.gameCloudConfig = { ...DEFAULT_GAMECLOUD_CONFIG };
     if (!Array.isArray(db.gameCloudLedger)) db.gameCloudLedger = [];
     if (!Array.isArray(db.processedGameCloudTxns)) db.processedGameCloudTxns = [];
+    if (!db.gameCloudBetIndex || typeof db.gameCloudBetIndex !== 'object') {
+      db.gameCloudBetIndex = {};
+    }
   };
 
   const appendGameCloudLedger = (entry: Omit<GameCloudLedgerEntry, 'id' | 'createdAt'>) => {
@@ -2105,8 +2524,8 @@ async function startServer() {
       id: `gcl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       createdAt: new Date().toISOString(),
     });
-    if (db.gameCloudLedger.length > 500) {
-      db.gameCloudLedger = db.gameCloudLedger.slice(0, 500);
+    if (db.gameCloudLedger.length > 1500) {
+      db.gameCloudLedger = db.gameCloudLedger.slice(0, 1500);
     }
   };
 
@@ -2134,6 +2553,9 @@ async function startServer() {
       if (!game && !gameCode) {
         return res.status(404).json({ launched: false, error: 'Game not found' });
       }
+      if (game && !game.active) {
+        return res.status(403).json({ launched: false, reason: 'This game is currently disabled by Admin' });
+      }
 
       const creds = resolveEffectiveGameCloudCreds(db.gameCloudConfig);
       if (!db.gameCloudConfig.enabled || !creds.isConfigured) {
@@ -2149,6 +2571,8 @@ async function startServer() {
 
       if (resp.status === 'SUCCESS' && resp.game_launch_url) {
         db.gameCloudConfig.lastLaunchAt = new Date().toISOString();
+        db.gameCloudConfig.lastError = undefined;
+        db.gameCloudConfig.lastErrorAt = undefined;
         saveDb(db);
         // Never log full game_launch_url session token
         return res.json({
@@ -2159,14 +2583,22 @@ async function startServer() {
         });
       }
 
+      const errReason = resp.message || resp.error || 'Unable to retrieve GameCloud launch URL';
+      db.gameCloudConfig.lastError = `[${gameUid}] ${errReason}`;
+      db.gameCloudConfig.lastErrorAt = new Date().toISOString();
+      saveDb(db);
       return res.json({
         launched: false,
-        reason: resp.message || resp.error || 'Unable to retrieve GameCloud launch URL',
+        reason: errReason,
       });
     } catch (err) {
+      const errReason = err instanceof Error ? err.message : 'GameCloud launch failed';
+      db.gameCloudConfig.lastError = errReason;
+      db.gameCloudConfig.lastErrorAt = new Date().toISOString();
+      saveDb(db);
       return res.json({
         launched: false,
-        reason: err instanceof Error ? err.message : 'GameCloud launch failed',
+        reason: errReason,
       });
     }
   });
@@ -2283,6 +2715,17 @@ async function startServer() {
         if (db.processedGameCloudTxns.length > 25000) {
           db.processedGameCloudTxns = db.processedGameCloudTxns.slice(0, 25000);
         }
+        // Index bet amount separately so delayed refunds stay accurate even after ledger rollover
+        db.gameCloudBetIndex = db.gameCloudBetIndex || {};
+        db.gameCloudBetIndex[providerTxnId] = {
+          playerId: user.id,
+          amount: cleanAmount,
+          gameCode: gameCode || undefined,
+        };
+        const idxKeys = Object.keys(db.gameCloudBetIndex);
+        if (idxKeys.length > 5000) {
+          delete db.gameCloudBetIndex[idxKeys[0]];
+        }
       }
 
       db.bets.unshift({
@@ -2339,6 +2782,18 @@ async function startServer() {
           createdAt: new Date().toISOString(),
         });
         if (db.bets.length > 300) db.bets = db.bets.slice(0, 300);
+        if (cleanAmount >= 500) {
+          const maskedName =
+            user.username.length > 3
+              ? `${user.username.slice(0, 3)}***`
+              : `${user.username}***`;
+          db.recentWinners.unshift({
+            user: maskedName,
+            game: gameCode || 'Live Game',
+            win: `৳${cleanAmount.toLocaleString()}`,
+          });
+          if (db.recentWinners.length > 15) db.recentWinners = db.recentWinners.slice(0, 15);
+        }
       }
 
       appendGameCloudLedger({
@@ -2366,13 +2821,17 @@ async function startServer() {
       if (db.processedGameCloudTxns.includes(idemKey)) {
         return res.json({ status: 'SUCCESS', balance: Number(user.balance.toFixed(2)) });
       }
-      const matchingBet = db.gameCloudLedger.find(
-        (entry) =>
-          entry.action === 'bet' &&
-          entry.status === 'SUCCESS' &&
-          entry.playerId === user.id &&
-          entry.providerTxnId === providerTxnId
-      );
+      const indexedBet = db.gameCloudBetIndex?.[providerTxnId];
+      const matchingBet =
+        indexedBet && indexedBet.playerId === user.id
+          ? indexedBet
+          : db.gameCloudLedger.find(
+              (entry) =>
+                entry.action === 'bet' &&
+                entry.status === 'SUCCESS' &&
+                entry.playerId === user.id &&
+                entry.providerTxnId === providerTxnId
+            );
       if (!matchingBet) {
         return res.status(400).json({ status: 'FAILED', error: 'MATCHING_BET_NOT_FOUND' });
       }
@@ -2428,10 +2887,12 @@ async function startServer() {
   });
 
   app.put('/api/admin/gamecloud/config', (req, res) => {
+    const actor = getReqUser(req);
     ensureGameCloudState();
     try {
       const body = req.body as {
         enabled?: boolean;
+        strictLiveMode?: boolean;
         launchUrl?: string;
         resellerId?: number | string;
         mode?: 'seamless' | 'transfer';
@@ -2459,6 +2920,10 @@ async function startServer() {
       db.gameCloudConfig = {
         ...db.gameCloudConfig,
         enabled: typeof body.enabled === 'boolean' ? body.enabled : db.gameCloudConfig.enabled,
+        strictLiveMode:
+          typeof body.strictLiveMode === 'boolean'
+            ? body.strictLiveMode
+            : Boolean(db.gameCloudConfig.strictLiveMode),
         launchUrl: nextLaunchUrl,
         resellerId: parsedReseller,
         mode: body.mode === 'transfer' ? 'transfer' : 'seamless',
@@ -2469,6 +2934,12 @@ async function startServer() {
             ? body.webhookSecret.trim()
             : db.gameCloudConfig.webhookSecret,
       };
+      recordAuditLog(
+        actor,
+        'GAMECLOUD_CONFIG',
+        `reseller:${db.gameCloudConfig.resellerId}`,
+        `enabled=${db.gameCloudConfig.enabled}, strict=${db.gameCloudConfig.strictLiveMode}, mode=${db.gameCloudConfig.mode}, currency=${db.gameCloudConfig.currencyCode}`
+      );
       saveDb(db);
       res.json({ config: toPublicGameCloudConfig(db.gameCloudConfig) });
     } catch (err) {
@@ -2479,6 +2950,7 @@ async function startServer() {
   });
 
   app.post('/api/admin/gamecloud/test-launch', async (req, res) => {
+    const actor = getReqUser(req);
     ensureGameCloudState();
     try {
       const { playerId, gameUid } = req.body as { playerId?: string; gameUid?: string };
@@ -2491,6 +2963,9 @@ async function startServer() {
 
       if (resp.status === 'SUCCESS' && resp.game_launch_url) {
         db.gameCloudConfig.lastLaunchAt = new Date().toISOString();
+        db.gameCloudConfig.lastError = undefined;
+        db.gameCloudConfig.lastErrorAt = undefined;
+        recordAuditLog(actor, 'GAMECLOUD_TEST_OK', guid, `player=${pid}`);
         saveDb(db);
         const parsed = new URL(resp.game_launch_url);
         const maskedPreview = `${parsed.origin}${parsed.pathname}?id=••••`;
@@ -2501,14 +2976,26 @@ async function startServer() {
           config: toPublicGameCloudConfig(db.gameCloudConfig),
         });
       }
+      const errMsg = resp.message || resp.error || `GameCloud returned status: ${resp.status}`;
+      db.gameCloudConfig.lastError = `[TEST ${guid}] ${errMsg}`;
+      db.gameCloudConfig.lastErrorAt = new Date().toISOString();
+      recordAuditLog(actor, 'GAMECLOUD_TEST_FAIL', guid, errMsg);
+      saveDb(db);
       return res.status(400).json({
         ok: false,
-        error: resp.message || resp.error || `GameCloud returned status: ${resp.status}`,
+        error: errMsg,
+        config: toPublicGameCloudConfig(db.gameCloudConfig),
       });
     } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'GameCloud test launch failed';
+      db.gameCloudConfig.lastError = `[TEST] ${errMsg}`;
+      db.gameCloudConfig.lastErrorAt = new Date().toISOString();
+      recordAuditLog(actor, 'GAMECLOUD_TEST_FAIL', 'test-launch', errMsg);
+      saveDb(db);
       return res.status(400).json({
         ok: false,
-        error: err instanceof Error ? err.message : 'GameCloud test launch failed',
+        error: errMsg,
+        config: toPublicGameCloudConfig(db.gameCloudConfig),
       });
     }
   });

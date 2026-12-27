@@ -288,6 +288,7 @@ export interface SportsMatch {
 
 export interface GameCloudConfigPublic {
   enabled: boolean;
+  strictLiveMode?: boolean;
   launchUrl: string;
   resellerId: number;
   mode: 'seamless' | 'transfer';
@@ -297,6 +298,8 @@ export interface GameCloudConfigPublic {
   secretPreview: string;
   usingEnvSecrets: boolean;
   lastLaunchAt?: string;
+  lastError?: string;
+  lastErrorAt?: string;
 }
 
 export interface GameCloudLedgerEntry {
@@ -312,3 +315,14 @@ export interface GameCloudLedgerEntry {
   note?: string;
   createdAt: string;
 }
+
+export interface AdminAuditLog {
+  id: string;
+  actorId: string;
+  actorName: string;
+  action: string;
+  target: string;
+  details: string;
+  createdAt: string;
+}
+

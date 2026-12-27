@@ -50,6 +50,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
 
   // Config draft fields matching GameCloud API v1.1 spec
   const [enabled, setEnabled] = useState(false);
+  const [strictLiveMode, setStrictLiveMode] = useState(false);
   const [launchUrl, setLaunchUrl] = useState('https://api.gamecloudapi.com/api/v1/game/launch');
   const [resellerId, setResellerId] = useState<string>('');
   const [mode, setMode] = useState<'seamless' | 'transfer'>('seamless');
@@ -76,6 +77,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
         const c = json.config as GameCloudConfigPublic;
         setConfig(c);
         setEnabled(Boolean(c.enabled));
+        setStrictLiveMode(Boolean(c.strictLiveMode));
         setLaunchUrl(c.launchUrl || 'https://api.gamecloudapi.com/api/v1/game/launch');
         setResellerId(c.resellerId > 0 ? String(c.resellerId) : '');
         setMode(c.mode || 'seamless');
@@ -108,6 +110,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           enabled,
+          strictLiveMode,
           launchUrl,
           resellerId: resellerId ? Number(resellerId) : 0,
           mode,
@@ -123,6 +126,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
         setWebhookSecretInput('');
         setConfig(json.config);
         showStatus(true, 'GameCloud API v1.1 settings saved securely!');
+        await onRefreshParent();
         onSyncFrontend();
       }
     } catch {
@@ -143,6 +147,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
+        if (json.config) setConfig(json.config);
         showStatus(
           false,
           json.error || 'Test launch failed — verify your Reseller ID & GameCloud endpoint'
@@ -151,6 +156,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
         setConfig(json.config);
         sound.playWin();
         showStatus(true, `GameCloud Launch SUCCESS! Session URL verified (${json.previewUrl})`);
+        await onRefreshParent();
       }
     } catch {
       showStatus(false, 'Unable to reach GameCloud test endpoint');
@@ -197,7 +203,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
               · All secrets remain server-side only
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {config?.usingEnvSecrets && (
               <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold flex items-center gap-1">
                 <ShieldCheck className="w-3.5 h-3.5" />
@@ -215,8 +221,37 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
                 {enabled ? 'Live Launch ON' : 'Simulator Fallback'}
               </span>
             </label>
+            <label
+              className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#002632] border border-[#0b5d66] text-xs font-bold cursor-pointer"
+              title="ON থাকলে API ব্যর্থ হলে ডেমো সিমুলেটর খুলবে না, সরাসরি এরর দেখাবে"
+            >
+              <input
+                type="checkbox"
+                checked={strictLiveMode}
+                onChange={(e) => setStrictLiveMode(e.target.checked)}
+                className="accent-rose-400"
+              />
+              <span className={strictLiveMode ? 'text-amber-300' : 'text-slate-400'}>
+                Strict API Only
+              </span>
+            </label>
           </div>
         </div>
+
+        {config?.lastError && (
+          <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/60 text-rose-200 text-[11px] flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+            <div className="min-w-0">
+              <span className="font-bold text-rose-300 block">
+                Last Launch Diagnostic{' '}
+                {config.lastErrorAt
+                  ? `(${new Date(config.lastErrorAt).toLocaleString()})`
+                  : ''}
+              </span>
+              <span className="font-mono break-all">{config.lastError}</span>
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
           <div className="lg:col-span-2">
@@ -343,9 +378,9 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
           {[
             { step: '1', text: 'GameCloud থেকে আপনার Reseller ID নিন ও উপরে বসান' },
             { step: '2', text: 'উপরের Callback URL কপি করে Operator Profile-এ পেস্ট করুন' },
-            { step: '3', text: 'Currency (BDT/INR/USD) ও Optional Secret সেভ করুন' },
+            { step: '3', text: 'Games & Sports ট্যাবে প্রতিটি গেমের game_uid (যেমন spribe_aviator) সেট করুন' },
             { step: '4', text: 'নিচে Test Game Launch দিয়ে কানেকশন যাচাই করুন' },
-            { step: '5', text: 'Live Launch ON করে দিলে সব গেম সরাসরি API-তে চলবে' },
+            { step: '5', text: 'Live Launch ON ও চাইলে Strict API Only চালু করে দিন' },
           ].map((s) => (
             <div
               key={s.step}
