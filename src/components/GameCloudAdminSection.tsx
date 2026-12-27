@@ -63,7 +63,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
 
   // Diagnostics / Test Launch
   const [testPlayerId, setTestPlayerId] = useState(users[1]?.id || users[0]?.id || 'user-1');
-  const [testGameUid, setTestGameUid] = useState('spribe_aviator');
+  const [testGameUid, setTestGameUid] = useState('a04d1f3eb8ccec8a4823bdf18e3f0e84');
 
   const [busy, setBusy] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<{ ok: boolean; text: string } | null>(null);

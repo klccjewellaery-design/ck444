@@ -181,6 +181,11 @@ export function resolveGameCloudUid(
   const rawCode = (bodyGameCode || game?.gameCode || game?.id || '').trim().replace(/^\/+|\/+$/g, '');
   const rawProvider = (bodyProvider || game?.providerCode || game?.provider || '').trim();
 
+  // Preserve real 32-char MD5 GameCloud game_uid verbatim
+  if (/^[a-f0-9]{32}$/i.test(rawCode)) {
+    return rawCode.toLowerCase();
+  }
+
   // Preserve explicit provider_game formatted UID (like "spribe_aviator" or "jili_super_ace")
   if (/^[a-z0-9]+_[a-z0-9_-]+$/i.test(rawCode)) {
     return rawCode.toLowerCase();
@@ -201,7 +206,71 @@ export function resolveGameCloudUid(
   if (provSlug && codeSlug) {
     return `${provSlug}_${codeSlug}`;
   }
-  return codeSlug || 'spribe_aviator';
+  return codeSlug || 'a04d1f3eb8ccec8a4823bdf18e3f0e84';
+}
+
+const uidLookupCache = new Map<string, string>();
+
+export async function lookupGameCloudUidByTitle(
+  stored: GameCloudServerConfig,
+  title: string,
+  providerHint?: string
+): Promise<string | null> {
+  const cleanTitle = String(title || '').replace(/\(.*?\)/g, '').trim();
+  if (!cleanTitle) return null;
+  const cacheKey = `${cleanTitle.toLowerCase()}::${String(providerHint || '').toLowerCase()}`;
+  const cached = uidLookupCache.get(cacheKey);
+  if (cached) return cached;
+
+  const effective = resolveEffectiveGameCloudCreds(stored);
+  if (!effective.isConfigured) return null;
+
+  try {
+    const baseOrigin = new URL(validateHttpsApiUrl(effective.launchUrl)).origin;
+    const listUrl = `${baseOrigin}/api/v1/game/games?limit=40&search=${encodeURIComponent(cleanTitle)}`;
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'X-Reseller-ID': String(effective.resellerId),
+    };
+    if (effective.apiToken) {
+      headers['Authorization'] = `Bearer ${effective.apiToken}`;
+      headers['X-API-Token'] = effective.apiToken;
+    }
+    if (effective.secretKey) {
+      headers['X-Secret-Key'] = effective.secretKey;
+    }
+    const res = await fetch(listUrl, { headers });
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      data?: Array<{ game_name?: string; game_uid?: string; provider_name?: string; status?: number }>;
+    };
+    const arr = Array.isArray(json.data) ? json.data : [];
+    const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const nTitle = norm(cleanTitle);
+    const nProv = norm(providerHint || '');
+    const pick =
+      arr.find(
+        (x) =>
+          x.status === 1 &&
+          !String(x.provider_name || '').toLowerCase().includes('sweep') &&
+          norm(x.game_name || '') === nTitle &&
+          (!nProv || norm(x.provider_name || '').includes(nProv))
+      ) ||
+      arr.find(
+        (x) =>
+          x.status === 1 &&
+          !String(x.provider_name || '').toLowerCase().includes('sweep') &&
+          norm(x.game_name || '').includes(nTitle)
+      );
+    if (pick?.game_uid && /^[a-f0-9]{32}$/i.test(pick.game_uid)) {
+      const uid = pick.game_uid.toLowerCase();
+      uidLookupCache.set(cacheKey, uid);
+      return uid;
+    }
+  } catch {
+    // Graceful fallback if catalogue endpoint unreachable
+  }
+  return null;
 }
 
 export interface GameCloudLaunchResponse {

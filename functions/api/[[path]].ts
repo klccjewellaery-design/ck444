@@ -1424,10 +1424,39 @@ export async function onRequest(context: CfContext): Promise<Response> {
       return ok({ launched: false, reason: 'gamecloud_not_enabled' });
     }
     const game = db.games.find((g) => g.id === body.gameId);
-    const gameUid =
-      game?.gameCode ||
-      body.gameCode ||
-      `${String(body.providerCode || game?.provider || 'jili').toLowerCase()}_${game?.id || 'game'}`;
+    let gameUid = (body.gameCode || game?.gameCode || '').trim();
+    if (!/^[a-f0-9]{32}$/i.test(gameUid) && game?.title) {
+      try {
+        const baseOrigin = new URL(creds.launchUrl).origin;
+        const cleanTitle = game.title.replace(/\(.*?\)/g, '').trim();
+        const listRes = await fetch(
+          `${baseOrigin}/api/v1/game/games?limit=40&search=${encodeURIComponent(cleanTitle)}`,
+          { headers: buildGameCloudHeaders(creds) }
+        );
+        if (listRes.ok) {
+          const listJson = (await listRes.json()) as {
+            data?: Array<{ game_name?: string; game_uid?: string; provider_name?: string; status?: number }>;
+          };
+          const arr = Array.isArray(listJson.data) ? listJson.data : [];
+          const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+          const pick = arr.find(
+            (x) =>
+              x.status === 1 &&
+              !String(x.provider_name || '').toLowerCase().includes('sweep') &&
+              norm(x.game_name || '').includes(norm(cleanTitle))
+          );
+          if (pick?.game_uid && /^[a-f0-9]{32}$/i.test(pick.game_uid)) {
+            gameUid = pick.game_uid.toLowerCase();
+            game.gameCode = gameUid;
+          }
+        }
+      } catch {
+        // Keep existing gameUid on transient error
+      }
+    }
+    if (!gameUid) {
+      gameUid = `${String(body.providerCode || game?.provider || 'jili').toLowerCase()}_${game?.id || 'game'}`;
+    }
     try {
       const upstream = await fetch(creds.launchUrl, {
         method: 'POST',

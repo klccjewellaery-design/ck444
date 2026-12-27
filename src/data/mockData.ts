@@ -236,7 +236,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '1,500x',
     hasPlayableSim: true,
     providerCode: 'JILI',
-    gameCode: 'jl.fullhouse',
+    gameCode: 'bdfb23c974a2517198c5443adeea77a8',
     active: true,
   },
   {
@@ -257,7 +257,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '3,000x',
     hasPlayableSim: true,
     providerCode: 'JILI',
-    gameCode: 'jl.fullhouse3',
+    gameCode: '80aad2a10ae6a95068b50160d6c78897',
     active: true,
   },
   {
@@ -278,7 +278,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '5,000x',
     hasPlayableSim: true,
     providerCode: 'PGSOFT',
-    gameCode: 'wild-bounty-sd',
+    gameCode: 'c98bb64436826fe9a2c62955ff70cba9',
     active: true,
   },
   {
@@ -299,7 +299,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '10,000x',
     hasPlayableSim: true,
     providerCode: 'JILI',
-    gameCode: 'jl.fg3',
+    gameCode: '63927e939636f45e9d6d0b3717b3b1c1',
     active: true,
   },
   {
@@ -320,7 +320,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '10,000x',
     hasPlayableSim: true,
     providerCode: 'JILI',
-    gameCode: 'jl.mcp2',
+    gameCode: 'b4a3e54cabeecd94ebbd1cc217a5b069',
     active: true,
   },
   {
@@ -341,7 +341,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '10,000x',
     hasPlayableSim: true,
     providerCode: 'SPRIBE',
-    gameCode: 'aviator',
+    gameCode: 'a04d1f3eb8ccec8a4823bdf18e3f0e84',
     active: true,
   },
   {
@@ -362,7 +362,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '1,000x',
     hasPlayableSim: true,
     providerCode: 'SPRIBE',
-    gameCode: 'mines',
+    gameCode: '5c4a12fb0a9b296d9b0d5f9e1cd41d65',
     active: true,
   },
   {
@@ -383,7 +383,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '15,000x',
     hasPlayableSim: true,
     providerCode: 'PRAGMATIC',
-    gameCode: 'vs20olympx',
+    gameCode: '4ae52ed2e1a8c353878ba65ed7791ac4',
     active: true,
   },
   {
@@ -404,7 +404,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '25,000x',
     hasPlayableSim: true,
     providerCode: 'PRAGMATIC',
-    gameCode: 'vs20sugarrushx',
+    gameCode: '3b2630042452d3e6b79054e4e96a2bf3',
     active: true,
   },
   {
@@ -425,7 +425,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '100,000x',
     hasPlayableSim: true,
     providerCode: 'PGSOFT',
-    gameCode: 'mahjong-ways2',
+    gameCode: 'ba2adf72179e1ead9e3dae8f0a7d4c07',
     active: true,
   },
   {
@@ -446,7 +446,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '1,500x',
     hasPlayableSim: true,
     providerCode: 'JILI',
-    gameCode: 'jl.mw4',
+    gameCode: 'eba92b1d3abd5f0d37dfbe112abdf0e2',
     active: true,
   },
   {
@@ -467,7 +467,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '2,000x',
     hasPlayableSim: true,
     providerCode: 'JILI',
-    gameCode: 'jl.bk',
+    gameCode: '981f5f9675002fbeaaf24c4128b938d7',
     active: true,
   },
   {
@@ -488,7 +488,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '4,000x',
     hasPlayableSim: true,
     providerCode: 'JILI',
-    gameCode: 'jl.bfs',
+    gameCode: '984615c9385c42b3dad0db4a9ef89070',
     active: true,
   },
 
@@ -511,7 +511,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '10,000x',
     hasPlayableSim: true,
     providerCode: 'JILI',
-    gameCode: 'jl.fgp',
+    gameCode: '664fba4da609ee82b78820b1f570f4ad',
     active: true,
   },
   {
@@ -532,7 +532,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '3,333x',
     hasPlayableSim: true,
     providerCode: 'JILI',
-    gameCode: 'jl.ols2',
+    gameCode: '19bc7a9810483b7c036a9e82b74d1b28',
     active: true,
   },
   {
@@ -553,7 +553,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '5,000x',
     hasPlayableSim: true,
     providerCode: 'JILI',
-    gameCode: 'jl.cz72',
+    gameCode: 'c7a3c072d2330f0eb602ccc6016cff4b',
     active: true,
   },
   {
@@ -574,7 +574,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '2,000x',
     hasPlayableSim: true,
     providerCode: 'JILI',
-    gameCode: 'jl.mw2',
+    gameCode: '490096198e28f770a3f85adb6ee49e0f',
     active: true,
   },
   {
@@ -595,7 +595,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '10,000x',
     hasPlayableSim: true,
     providerCode: 'JILI',
-    gameCode: 'jl.ap',
+    gameCode: '6acff19b2d911a8c695ba24371964807',
     active: true,
   },
   {
@@ -616,7 +616,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '3,000x',
     hasPlayableSim: true,
     providerCode: 'JILI',
-    gameCode: 'jl.saj',
+    gameCode: '29c66f73e3916b8eb18c2bf78886927d',
     active: true,
   },
   {
@@ -637,7 +637,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '25,000x',
     hasPlayableSim: true,
     providerCode: 'PRAGMATIC',
-    gameCode: 'vs20fruitswx',
+    gameCode: 'e3f45e2f03388056aba660b7e737ecf0',
     active: true,
   },
   {
@@ -658,7 +658,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '15,000x',
     hasPlayableSim: true,
     providerCode: 'PRAGMATIC',
-    gameCode: 'vs20starlightx',
+    gameCode: '09d08939279289a03b89f2f146a7f817',
     active: true,
   },
   {
@@ -679,7 +679,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '21,100x',
     hasPlayableSim: true,
     providerCode: 'PRAGMATIC',
-    gameCode: 'vs20fruitsw',
+    gameCode: '6dcaf78e4e23929cbe2deb3d1210928c',
     active: true,
   },
   {
@@ -700,7 +700,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '6,750x',
     hasPlayableSim: true,
     providerCode: 'PRAGMATIC',
-    gameCode: 'vs20doghouse',
+    gameCode: 'c182b3e577b60ec8d4e411bcbca3f81d',
     active: true,
   },
   {
@@ -721,7 +721,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '6,000x',
     hasPlayableSim: true,
     providerCode: 'PRAGMATIC',
-    gameCode: 'vs243mwarrior',
+    gameCode: '2d9f6a48204137fbeaca92e979e75666',
     active: true,
   },
   {
@@ -742,7 +742,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '2,100x',
     hasPlayableSim: true,
     providerCode: 'REELKINGDOM',
-    gameCode: 'vs10bbbonanza',
+    gameCode: 'a1e2d7531a01882eb08df884ac2d6f3b',
     active: true,
   },
   {
@@ -763,7 +763,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '5,000x',
     hasPlayableSim: true,
     providerCode: 'REELKINGDOM',
-    gameCode: 'vswaysbufking',
+    gameCode: '7eec191ef363e4fc6f97f2c5a622af11',
     active: true,
   },
   {
@@ -784,7 +784,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '2,500x',
     hasPlayableSim: true,
     providerCode: 'PGSOFT',
-    gameCode: 'fortune-tiger',
+    gameCode: '9a8482565ce343ad3ea7fc4bc42cb043',
     active: true,
   },
   {
@@ -805,7 +805,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '100,000x',
     hasPlayableSim: true,
     providerCode: 'PGSOFT',
-    gameCode: 'treasures-aztec',
+    gameCode: '2fa9a84d096d6ff0bab53f81b79876c8',
     active: true,
   },
   {
@@ -826,7 +826,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '100,000x',
     hasPlayableSim: true,
     providerCode: 'PGSOFT',
-    gameCode: 'lucky-neko',
+    gameCode: 'e1b4c6b95746d519228744771f15fe4b',
     active: true,
   },
   {
@@ -847,7 +847,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '25,000x',
     hasPlayableSim: true,
     providerCode: 'PGSOFT',
-    gameCode: 'wild-bandito',
+    gameCode: '95fc290bb05c07b5aad1a054eba4dcc4',
     active: true,
   },
   {
@@ -868,7 +868,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '2,000x',
     hasPlayableSim: true,
     providerCode: 'PGSOFT',
-    gameCode: 'fortune-ox',
+    gameCode: '8db4eb6d781f915eebab2a26133db0e9',
     active: true,
   },
   {
@@ -889,7 +889,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '5,000x',
     hasPlayableSim: true,
     providerCode: 'PGSOFT',
-    gameCode: 'fortune-rabbit',
+    gameCode: 'e175cdd3215a02f5539cc8354a149b75',
     active: true,
   },
   {
@@ -910,7 +910,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '10,000x',
     hasPlayableSim: true,
     providerCode: 'FACHAI',
-    gameCode: 'fc.openvault',
+    gameCode: '08638a2eb223c01b7ead94ecbe6f7385',
     active: true,
   },
   {
@@ -931,7 +931,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '5,000x',
     hasPlayableSim: true,
     providerCode: 'FACHAI',
-    gameCode: 'fc.sugarbangbangplus',
+    gameCode: '8b5576f2b7fd1ab51389afbc09f186e2',
     active: true,
   },
   {
@@ -952,7 +952,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '3,000x',
     hasPlayableSim: true,
     providerCode: 'FACHAI',
-    gameCode: 'fc.musclefortunecat',
+    gameCode: 'd94a187c6d080b37b1967dec26db118c',
     active: true,
   },
   {
@@ -973,7 +973,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '10,000x',
     hasPlayableSim: true,
     providerCode: 'HACKSAW',
-    gameCode: 'hs.toshiwaysclub',
+    gameCode: '2964fa4754bf32be5ba6ae3a7bd37bc1',
     active: true,
   },
   {
@@ -994,7 +994,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '12,500x',
     hasPlayableSim: true,
     providerCode: 'HACKSAW',
-    gameCode: 'hs.armyofares',
+    gameCode: '0a70b975abf56fd9aca336bfc06e037f',
     active: true,
   },
   {
@@ -1015,7 +1015,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '8,888x',
     hasPlayableSim: true,
     providerCode: 'SPADEGAMING',
-    gameCode: 'sg.ba01',
+    gameCode: '708c6a3de19dd4d7674efea3ef2fe40f',
     active: true,
   },
   {
@@ -1036,7 +1036,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '5,000x',
     hasPlayableSim: true,
     providerCode: 'CQ9',
-    gameCode: 'cq.125',
+    gameCode: 'fb33a6613e5ba5b8e42f035fbd4e103d',
     active: true,
   },
   {
@@ -1057,7 +1057,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '1,500x',
     hasPlayableSim: true,
     providerCode: 'HABANERO',
-    gameCode: 'hb.wealthinn',
+    gameCode: '259f3a0923e8c451300d5c50f5bb39e1',
     active: true,
   },
   {
@@ -1078,7 +1078,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '5,000x',
     hasPlayableSim: true,
     providerCode: 'JOKERGAMING',
-    gameCode: 'jg.r8poqz19mtqir',
+    gameCode: 'f3dd2da56c4977c66649a768d41f039c',
     active: true,
   },
   {
@@ -1099,7 +1099,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '16,161x',
     hasPlayableSim: true,
     providerCode: 'NOLIMITCITY',
-    gameCode: 'nl.bloodandshadow2',
+    gameCode: 'd1e15cc0efc88208b2fcfb9250c0acf8',
     active: true,
   },
   {
@@ -1141,7 +1141,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '2,830x',
     hasPlayableSim: true,
     providerCode: 'REDTIGER',
-    gameCode: 'rt.777strike',
+    gameCode: '5a53cd7f6213c82d6da44453f32ae963',
     active: true,
   },
   {
@@ -1162,7 +1162,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '5,000x',
     hasPlayableSim: true,
     providerCode: 'PLAYNGO',
-    gameCode: 'pn.piggyblitzcasinogold',
+    gameCode: '6ab7a4fe5161936012d6b06143918223',
     active: true,
   },
 
@@ -1206,7 +1206,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '1,000x',
     hasPlayableSim: true,
     providerCode: 'SPRIBE',
-    gameCode: 'goal',
+    gameCode: 'c68a515f0b3b10eec96cf6d33299f4e2',
     active: true,
   },
   {
@@ -1227,7 +1227,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '1,056x',
     hasPlayableSim: true,
     providerCode: 'SPRIBE',
-    gameCode: 'hotline',
+    gameCode: 'b31720b3cd65d917a1a96ef61a72b672',
     active: true,
   },
 
@@ -1249,7 +1249,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 20,
     maxMultiplier: '500x',
     providerCode: 'EVOLUTION',
-    gameCode: 'LightningTable01',
+    gameCode: 'a64f8dd3a43b182af99a5c808e50281f',
     active: true,
   },
   {
@@ -1269,7 +1269,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 20,
     maxMultiplier: '2,000x',
     providerCode: 'EVOLUTION',
-    gameCode: 'MOWDream00000001',
+    gameCode: 'f4518e68c2850dca9192d50a51545363',
     active: true,
   },
   {
@@ -1289,7 +1289,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 20,
     maxMultiplier: '36x',
     providerCode: 'EVOLUTION',
-    gameCode: '7x0b1tgh7agmf6hv',
+    gameCode: '8cb8868012fe084a9faa8f72b8f4478f',
     active: true,
   },
   {
@@ -1309,7 +1309,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 20,
     maxMultiplier: '500x',
     providerCode: 'EVOLUTION',
-    gameCode: 'GoldVaultRo00001',
+    gameCode: '5a3b314ddbff34a180a3ccd0b29f400c',
     active: true,
   },
   {
@@ -1329,7 +1329,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 20,
     maxMultiplier: '1,000x',
     providerCode: 'EVOLUTION',
-    gameCode: 'ImperialQuest001',
+    gameCode: 'c87da5e03ca594bbb1527be612a9adb7',
     active: true,
   },
   {
@@ -1349,7 +1349,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 10,
     maxMultiplier: '500x',
     providerCode: 'PP_LIVE_PRO',
-    gameCode: '1hl323e1lxuqdrkr',
+    gameCode: 'a973fbb6b172cca38155523ab540d69f',
     active: true,
   },
   {
@@ -1369,7 +1369,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 20,
     maxMultiplier: '8x',
     providerCode: 'PP_LIVE_PRO',
-    gameCode: '2q57e43m4ivqwaq3',
+    gameCode: '0bace5f8418a61a7f6efccabefdb30aa',
     active: true,
   },
   {
@@ -1389,7 +1389,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 10,
     maxMultiplier: '500x',
     providerCode: 'PP_LIVE_PRO',
-    gameCode: 'md500q83g7cdefw1',
+    gameCode: 'e18b53fffb12388f9e3cbe9895ca82f1',
     active: true,
   },
   {
@@ -1409,7 +1409,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 20,
     maxMultiplier: '20,000x',
     providerCode: 'PP_LIVE_PRO',
-    gameCode: 'pbvzrfk1fyft4dwe',
+    gameCode: '89a12f80c6dc0aa7651400364e8f5e80',
     active: true,
   },
   {
@@ -1429,7 +1429,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 10,
     maxMultiplier: '1,000x',
     providerCode: 'PP_LIVE_PRO',
-    gameCode: 'megasicboauto001',
+    gameCode: '2382b4b9c8d3bf922c72f3f970afccd9',
     active: true,
   },
 
@@ -1451,7 +1451,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 20,
     maxMultiplier: '88x',
     providerCode: 'EVOLUTION',
-    gameCode: 'BacBo00000000001',
+    gameCode: 'd7dd9fb0cd485b97757c9b4d627ead9e',
     active: true,
   },
   {
@@ -1471,7 +1471,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 10,
     maxMultiplier: '2,000x',
     providerCode: 'FACHAI',
-    gameCode: 'fc.pokerwin2',
+    gameCode: '6e70ba1ec75778a40b468839515274cf',
     active: true,
   },
   {
@@ -1491,7 +1491,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 10,
     maxMultiplier: '500x',
     providerCode: 'SPRIBE',
-    gameCode: 'hi-lo',
+    gameCode: 'bd8a2bb2dd63503b93cf6ac9492786ce',
     active: true,
   },
   {
@@ -1511,7 +1511,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 10,
     maxMultiplier: '970x',
     providerCode: 'SPRIBE',
-    gameCode: 'dice',
+    gameCode: '8a87aae7a3624d284306e9c6fe1b3e9c',
     active: true,
   },
   {
@@ -1531,7 +1531,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 10,
     maxMultiplier: '11.64x',
     providerCode: 'SPRIBE',
-    gameCode: 'mini-roulette',
+    gameCode: 'fb20d21f04d607baf4f19268af77bcfa',
     active: true,
   },
   {
@@ -1551,7 +1551,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 10,
     maxMultiplier: '200x',
     providerCode: 'PGSOFT',
-    gameCode: 'dragon-tiger-luck',
+    gameCode: '3d3dd6e2fd819832528108e0af197c43',
     active: true,
   },
   {
@@ -1571,7 +1571,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 50,
     maxMultiplier: '100x',
     providerCode: 'PP_LIVE_PRO',
-    gameCode: '22cm03wwntad3rjv',
+    gameCode: 'be54f1ba28574321430177d62d58bb96',
     active: true,
   },
 
@@ -1713,7 +1713,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 10,
     maxMultiplier: '500x',
     providerCode: 'EVOLUTION',
-    gameCode: 'IceFishing000001',
+    gameCode: 'dcfd7f4a51ffbd64aa760d319394e5ca',
     active: true,
   },
 
@@ -1755,7 +1755,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 20,
     maxMultiplier: 'Live Odds',
     providerCode: 'EVOLUTION',
-    gameCode: '7nyiaws9tgqrzaz3',
+    gameCode: 'b063d1d13905aa838776a7909387af5f',
     active: true,
   },
 
@@ -1777,7 +1777,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 10,
     maxMultiplier: '50x',
     providerCode: 'SPRIBE',
-    gameCode: 'goal',
+    gameCode: 'c68a515f0b3b10eec96cf6d33299f4e2',
     active: true,
   },
   {
@@ -1839,7 +1839,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 10,
     maxMultiplier: '1,000x',
     providerCode: 'SPRIBE',
-    gameCode: 'keno',
+    gameCode: 'c311eb4bbba03b105d150504931f2479',
     active: true,
   },
 

@@ -41,6 +41,7 @@ import {
   DEFAULT_GAMECLOUD_CONFIG,
   GameCloudServerConfig,
   launchGameCloudGame,
+  lookupGameCloudUidByTitle,
   resolveEffectiveGameCloudCreds,
   resolveGameCloudUid,
   sanitizePrefixSegment,
@@ -2607,7 +2608,19 @@ async function startServer() {
         return res.json({ launched: false, reason: 'gamecloud_not_enabled' });
       }
 
-      const gameUid = resolveGameCloudUid(game, providerCode, gameCode);
+      let gameUid = resolveGameCloudUid(game, providerCode, gameCode);
+      if (!/^[a-f0-9]{32}$/i.test(gameUid) && game?.title) {
+        const lookedUp = await lookupGameCloudUidByTitle(
+          db.gameCloudConfig,
+          game.title,
+          providerCode || game.providerCode || game.provider
+        );
+        if (lookedUp) {
+          gameUid = lookedUp;
+          game.gameCode = lookedUp;
+          saveDb(db);
+        }
+      }
       const resp = await launchGameCloudGame(db.gameCloudConfig, {
         playerId: user.id,
         gameUid,
