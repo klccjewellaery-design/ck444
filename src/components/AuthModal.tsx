@@ -169,6 +169,14 @@ export const AuthModal: React.FC<AuthProps> = ({
     });
     const json = await parseJsonSafe(res);
     if (!res.ok) {
+      if (res.status === 405) {
+        setError(
+          isBangla
+            ? 'সার্ভার API সংযুক্ত নেই (HTTP 405)। Cloudflare Pages শুধু স্ট্যাটিক ফাইল হোস্ট করে — ব্যাকএন্ড সার্ভার চালু করে VITE_API_BASE_URL সেট করুন অথবা লাইভ সার্ভার লিংক ব্যবহার করুন।'
+            : 'Backend API is not connected (HTTP 405). Cloudflare Pages only hosts static files — deploy the Node server and configure VITE_API_BASE_URL.'
+        );
+        return null;
+      }
       setError(
         json.error ||
           (isBangla
@@ -276,6 +284,14 @@ export const AuthModal: React.FC<AuthProps> = ({
       });
       const json = await parseJsonSafe(res);
       if (!res.ok) {
+        if (res.status === 405) {
+          setError(
+            isBangla
+              ? 'সার্ভার API সংযুক্ত নেই (HTTP 405)। Cloudflare Pages শুধু স্ট্যাটিক ফাইল হোস্ট করে — ব্যাকএন্ড সার্ভার (server.ts) চালু করে VITE_API_BASE_URL সেট করুন।'
+              : 'Backend API is not connected (HTTP 405). Cloudflare Pages only hosts static files — deploy server.ts and configure VITE_API_BASE_URL.'
+          );
+          return;
+        }
         setError(
           json.error ||
             (isBangla
@@ -325,6 +341,12 @@ export const AuthModal: React.FC<AuthProps> = ({
       if (res.ok && json.user) {
         if (json.token) setSessionToken(String(json.token));
         completeAuthFlow(json.user as UserAccount, false, 0);
+      } else if (res.status === 405) {
+        setError(
+          isBangla
+            ? 'সার্ভার API সংযুক্ত নেই (HTTP 405)। Cloudflare Pages-এ VITE_API_BASE_URL সেট করুন।'
+            : 'Backend API is not connected (HTTP 405). Set VITE_API_BASE_URL in Cloudflare Pages.'
+        );
       } else {
         setError(json.error || (isBangla ? 'ডেমো লগইন বন্ধ আছে' : 'Demo login is disabled'));
       }
@@ -344,8 +366,8 @@ export const AuthModal: React.FC<AuthProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/82 backdrop-blur-md">
-      <div className="relative w-full max-w-[440px] max-h-[94vh] overflow-y-auto rounded-[28px] bg-gradient-to-b from-[#01313a] via-[#00222a] to-[#001a20] border border-[#23ffc8]/40 shadow-[0_24px_80px_rgba(0,0,0,0.75),0_0_40px_rgba(35,255,200,0.12)]">
+    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto p-3 py-5 sm:p-4 bg-black/82 backdrop-blur-md">
+      <div className="relative my-auto w-full max-w-[440px] max-h-[94vh] overflow-y-auto rounded-[28px] bg-gradient-to-b from-[#01313a] via-[#00222a] to-[#001a20] border border-[#23ffc8]/40 shadow-[0_24px_80px_rgba(0,0,0,0.75),0_0_40px_rgba(35,255,200,0.12)]">
         {/* Top Glowing Accent Bar */}
         <div className="h-1.5 w-full bg-gradient-to-r from-[#23ffc8] via-[#ffe600] to-[#ff9500]" />
 

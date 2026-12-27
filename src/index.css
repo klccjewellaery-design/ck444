@@ -29,6 +29,17 @@
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
+
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  input:-webkit-autofill:active {
+    -webkit-text-fill-color: #ffffff !important;
+    -webkit-box-shadow: 0 0 0 1000px #00171d inset !important;
+    box-shadow: 0 0 0 1000px #00171d inset !important;
+    transition: background-color 9999s ease-in-out 0s;
+    caret-color: #23ffc8;
+  }
 }
 
 /* NagodJet 3D Golden Button ("নিবন্ধন করুন" / "ডিপোজিট") */

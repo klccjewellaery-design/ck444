@@ -1,9 +1,8 @@
-/* NagodJet Service Worker — Fast offline shell + zero stale API caching */
-const SHELL_CACHE = 'nagodjet-shell-v1';
-const RUNTIME_CACHE = 'nagodjet-runtime-v1';
+/* NagodJet Service Worker v2 — Instant deploy updates + zero stale API/HTML caching */
+const SHELL_CACHE = 'nagodjet-shell-v2';
+const RUNTIME_CACHE = 'nagodjet-runtime-v2';
 
 const PRECACHE_URLS = [
-  '/',
   '/manifest.webmanifest',
   '/icon.svg',
   '/pwa-192x192.png',
@@ -41,8 +40,8 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Never cache live backend API requests (wallet, bets, auth, admin)
-  if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) {
+  // Never intercept or cache live API calls (auth, wallet, bets, admin, GameCloud)
+  if (url.pathname.startsWith('/api/')) {
     return;
   }
 
@@ -65,10 +64,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // App navigation: NetworkFirst with cached shell fallback
+  // App navigation (HTML): Always NetworkFirst so Cloudflare auto-deploys show immediately
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-store' })
         .then((response) => {
           if (response && response.status === 200) {
             const copy = response.clone();
@@ -81,10 +80,29 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static images/icons/fonts/styles on same origin: StaleWhileRevalidate
+  // JS/CSS/webmanifest on same origin: NetworkFirst so updated bundles load instantly
   if (
     url.origin === self.location.origin &&
-    /\.(png|jpg|jpeg|svg|webp|woff2?|css|webmanifest)$/i.test(url.pathname)
+    /\.(js|mjs|css|webmanifest)$/i.test(url.pathname)
+  ) {
+    event.respondWith(
+      fetch(request)
+        .then((res) => {
+          if (res && res.status === 200) {
+            const copy = res.clone();
+            caches.open(RUNTIME_CACHE).then((cache) => cache.put(request, copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match(request))
+    );
+    return;
+  }
+
+  // Static images/icons on same origin: StaleWhileRevalidate
+  if (
+    url.origin === self.location.origin &&
+    /\.(png|jpg|jpeg|svg|webp|woff2?)$/i.test(url.pathname)
   ) {
     event.respondWith(
       caches.open(RUNTIME_CACHE).then(async (cache) => {
