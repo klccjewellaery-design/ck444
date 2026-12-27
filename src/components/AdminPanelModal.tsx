@@ -208,13 +208,23 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
     async (syncDraft = false) => {
       try {
         const res = await authFetch('/api/admin/overview');
-        const json = (await res.json()) as AdminOverview;
-        setData(json);
-        if (syncDraft || !settingsDraft) {
-          setSettingsDraft(json.settings);
+        const json = (await res.json().catch(() => ({}))) as Partial<AdminOverview> & { error?: string };
+        if (!res.ok || !Array.isArray(json.users)) {
+          notify(
+            json.error ||
+              (res.status === 405
+                ? 'Admin API unreachable (HTTP 405)'
+                : `Failed to load admin overview (HTTP ${res.status})`)
+          );
+          return;
         }
-        if (!selectedChatUserId && json.users.length > 0) {
-          const firstNonAdmin = json.users.find((u) => u.role !== 'admin') || json.users[0];
+        const overview = json as AdminOverview;
+        setData(overview);
+        if (syncDraft || !settingsDraft) {
+          setSettingsDraft(overview.settings);
+        }
+        if (!selectedChatUserId && overview.users.length > 0) {
+          const firstNonAdmin = overview.users.find((u) => u.role !== 'admin') || overview.users[0];
           setSelectedChatUserId(firstNonAdmin.id);
         }
       } catch (err) {

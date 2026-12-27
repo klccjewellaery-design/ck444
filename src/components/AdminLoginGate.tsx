@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { ShieldCheck, Lock, User, X, ArrowLeft } from 'lucide-react';
+import { ShieldCheck, Lock, User, X, ArrowLeft, Eye, EyeOff } from 'lucide-react';
 import { UserAccount } from '../types';
-import { setSessionToken } from '../utils/authSession';
+import { authFetch, setSessionToken } from '../utils/authSession';
 import { sound } from '../utils/soundEffects';
 
 interface AdminLoginGateProps {
@@ -21,6 +21,7 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
 }) => {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -35,9 +36,8 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
     setError('');
     setSubmitting(true);
     try {
-      const res = await window.fetch('/api/auth/login', {
+      const res = await authFetch('/api/auth/login', {
         method: 'POST',
-        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: identifier.trim(), password }),
       });
@@ -46,8 +46,21 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
         token?: string;
         error?: string;
       };
+      if (res.status === 405) {
+        setError(
+          isBangla
+            ? 'অ্যাডমিন API সংযুক্ত নেই (HTTP 405)। Cloudflare Pages Functions অথবা VITE_API_BASE_URL সক্রিয় করুন।'
+            : 'Admin API is unreachable (HTTP 405). Enable Cloudflare Pages Functions or set VITE_API_BASE_URL.'
+        );
+        return;
+      }
       if (!res.ok || !json.user) {
-        setError(json.error || (isBangla ? 'ভুল ইউজারনেম বা পাসওয়ার্ড!' : 'Invalid credentials'));
+        setError(
+          json.error ||
+            (isBangla
+              ? `ভুল ইউজারনেম বা পাসওয়ার্ড! (HTTP ${res.status})`
+              : `Invalid credentials (HTTP ${res.status})`)
+        );
         return;
       }
       if (json.user.role !== 'admin') {
@@ -75,8 +88,8 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#001419]/95 backdrop-blur-md">
-      <div className="relative w-full max-w-sm bg-[#002632] border border-[#0e6b73] rounded-3xl p-6 shadow-2xl space-y-5">
+    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto p-4 bg-[#001419]/95 backdrop-blur-md">
+      <div className="relative my-auto w-full max-w-sm bg-[#002632] border border-[#0e6b73] rounded-3xl p-6 shadow-2xl space-y-5">
         <button
           type="button"
           onClick={onBackHome}
@@ -131,13 +144,21 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
             <div className="flex items-center bg-[#001a21] border border-[#0b5d66] rounded-xl px-3 py-2.5 focus-within:border-[#23ffc8]">
               <Lock className="w-4 h-4 text-slate-400 mr-2 shrink-0" />
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
                 className="w-full bg-transparent text-sm text-white focus:outline-none"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="ml-2 text-slate-400 hover:text-[#23ffc8] transition-colors"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
           </div>
 

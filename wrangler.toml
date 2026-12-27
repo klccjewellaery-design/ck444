@@ -1,0 +1,11 @@
+name = "nagodjet"
+pages_build_output_dir = "dist"
+compatibility_date = "2025-01-01"
+
+# Optional: Bind a Cloudflare KV namespace named NAGODJET_KV in the Cloudflare Dashboard
+# (Pages -> Settings -> Functions -> KV namespace bindings) for global persistent storage.
+# Even without KV bound, /functions/api/[[path]].ts works out of the box with signed HMAC sessions.
+#
+# [[kv_namespaces]]
+# binding = "NAGODJET_KV"
+# id = "YOUR_KV_NAMESPACE_ID"

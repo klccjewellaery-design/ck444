@@ -6,6 +6,7 @@ import { LUCKY_SPIN_SECTORS } from '../data/mockData';
 import { sound } from '../utils/soundEffects';
 import { LuxurySpinWheel } from './LuxurySpinWheel';
 import type { SpinApiResult } from './LuckySpinModal';
+import { authFetch } from '../utils/authSession';
 
 interface DailyWheelModalProps {
   user: UserAccount | null;
@@ -44,8 +45,8 @@ export const DailyWheelModal: React.FC<DailyWheelModalProps> = ({
     elapsed < COOLDOWN_MS ? Math.max(1, Math.ceil((COOLDOWN_MS - elapsed) / (60 * 60 * 1000))) : 0;
 
   useEffect(() => {
-    fetch('/api/daily-wheel')
-      .then((res) => res.json())
+    authFetch('/api/daily-wheel')
+      .then((res) => (res.ok ? res.json() : {}))
       .then((json: { dailyWheel?: DailyWheelState; eligiblePlayers?: string[] }) => {
         if (json.dailyWheel) setWheelState(json.dailyWheel);
         if (Array.isArray(json.eligiblePlayers)) setEligiblePlayers(json.eligiblePlayers);
