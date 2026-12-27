@@ -1,10 +1,16 @@
-name = "nagodjet"
-pages_build_output_dir = "dist"
+name = "ck444"
+main = "worker.ts"
 compatibility_date = "2025-01-01"
 
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
 # Optional: Bind a Cloudflare KV namespace named NAGODJET_KV in the Cloudflare Dashboard
-# (Pages -> Settings -> Functions -> KV namespace bindings) for global persistent storage.
-# Even without KV bound, /functions/api/[[path]].ts works out of the box with signed HMAC sessions.
+# (Workers & Pages -> ck444 -> Settings -> Bindings -> KV namespace) for global persistence.
+# Even without KV bound, worker.ts + /functions/api/[[path]].ts works out of the box with HMAC sessions.
 #
 # [[kv_namespaces]]
 # binding = "NAGODJET_KV"
