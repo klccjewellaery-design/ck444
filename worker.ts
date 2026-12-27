@@ -44,10 +44,12 @@ export default {
       const assetRes = await env.ASSETS.fetch(request);
 
       // Force fresh HTML / service worker after every new Cloudflare deploy
+      const contentType = assetRes.headers.get('content-type') || '';
       if (
         url.pathname === '/' ||
         url.pathname === '/index.html' ||
-        url.pathname === '/sw.js'
+        url.pathname === '/sw.js' ||
+        contentType.includes('text/html')
       ) {
         const freshHeaders = new Headers(assetRes.headers);
         freshHeaders.set('Cache-Control', 'no-cache, no-store, must-revalidate');

@@ -342,6 +342,9 @@ async function loadDb(env: CfEnv): Promise<EdgeDb> {
             ? stored.processedGameCloudTxns
             : [],
         };
+        if (resolveEffectiveGameCloud(memoryDb.gameCloudConfig, env).hasEnvCreds) {
+          memoryDb.gameCloudConfig.enabled = true;
+        }
         return memoryDb;
       }
     } catch {
@@ -350,6 +353,9 @@ async function loadDb(env: CfEnv): Promise<EdgeDb> {
   }
   if (!memoryDb) {
     memoryDb = createInitialDb();
+  }
+  if (resolveEffectiveGameCloud(memoryDb.gameCloudConfig, env).hasEnvCreds) {
+    memoryDb.gameCloudConfig.enabled = true;
   }
   return memoryDb;
 }
@@ -582,7 +588,7 @@ async function getAuthenticatedUser(
       vipPoints: 0,
       favorites: [],
       claimedMissions: [],
-      referralCode: `NJ${payload.phone.slice(-4)}`,
+      referralCode: `NJ${String(payload.phone || '').slice(-4)}`,
       referredCount: 0,
       referralEarnings: 0,
       affiliateClaimable: 0,
@@ -1079,7 +1085,9 @@ export async function onRequest(context: CfContext): Promise<Response> {
     if (auth.id !== userActionMatch.id && auth.role !== 'admin') {
       return ok({ error: 'অনুমতি নেই!' }, 403);
     }
-    const user = db.users.find((u) => u.id === userActionMatch.id);
+    const user =
+      db.users.find((u) => u.id === userActionMatch.id) ||
+      (userActionMatch.id === auth.id ? auth : undefined);
     if (!user) return ok({ error: 'User not found' }, 404);
     const body = await readJson<Record<string, unknown>>(req);
     const action = userActionMatch.action;
@@ -2200,7 +2208,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
           body: JSON.stringify({
             reseller_id: creds.resellerId,
             player_id: prefixPlayerId(body.playerId || 'user-1', creds.prefixSegment),
-            game_uid: body.gameUid || 'spribe_aviator',
+            game_uid: body.gameUid || 'a04d1f3eb8ccec8a4823bdf18e3f0e84',
             currency_code: creds.currencyCode,
             mode: creds.mode,
             home_url: creds.homeUrl || url.origin,
@@ -2231,7 +2239,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
           });
         }
         const errMsg = resp.message || resp.error || `HTTP ${upstream.status}: Game launch failed`;
-        db.gameCloudConfig.lastError = `[${body.gameUid || 'spribe_aviator'}] ${errMsg}`;
+        db.gameCloudConfig.lastError = `[${body.gameUid || 'a04d1f3eb8ccec8a4823bdf18e3f0e84'}] ${errMsg}`;
         db.gameCloudConfig.lastErrorAt = new Date().toISOString();
         await saveDb(env, db);
         return ok({
