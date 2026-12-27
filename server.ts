@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
@@ -42,6 +43,8 @@ import {
   launchGameCloudGame,
   resolveEffectiveGameCloudCreds,
   resolveGameCloudUid,
+  sanitizePrefixSegment,
+  stripPlayerPrefix,
   timingSafeSecretMatch as timingSafeGameCloudMatch,
   toPublicGameCloudConfig,
   validateHttpsApiUrl,
@@ -266,7 +269,13 @@ function createInitialDb(): DatabaseSchema {
         { id: 'dw-3', username: 'bd_9921_77', prizeAmount: 500, drawTime: now },
       ],
     },
-    gameCloudConfig: { ...DEFAULT_GAMECLOUD_CONFIG },
+    gameCloudConfig: {
+      ...DEFAULT_GAMECLOUD_CONFIG,
+      enabled: Boolean(
+        process.env.GAMECLOUD_RESELLER_ID?.trim() &&
+          (process.env.GAMECLOUD_API_TOKEN?.trim() || process.env.GAMECLOUD_SECRET_KEY?.trim())
+      ),
+    },
     gameCloudLedger: [],
     processedGameCloudTxns: [],
   };
@@ -2646,10 +2655,11 @@ async function startServer() {
     }
 
     const creds = resolveEffectiveGameCloudCreds(db.gameCloudConfig);
-    if (db.settings.requireGameCloudSecret !== false && !creds.webhookSecret) {
+    const validSecrets = [creds.webhookSecret, creds.secretKey, creds.apiToken].filter(Boolean);
+    if (db.settings.requireGameCloudSecret !== false && validSecrets.length === 0) {
       return res.status(401).json({ status: 'FAILED', error: 'WEBHOOK_SECRET_NOT_CONFIGURED' });
     }
-    if (creds.webhookSecret) {
+    if (validSecrets.length > 0) {
       const authHeader = String(req.headers.authorization || '');
       const bearerToken = authHeader.toLowerCase().startsWith('bearer ')
         ? authHeader.slice(7).trim()
@@ -2657,19 +2667,34 @@ async function startServer() {
       const provided = String(
         req.headers['x-webhook-secret'] ||
           req.headers['x-gamecloud-secret'] ||
+          req.headers['x-api-token'] ||
+          req.headers['x-secret-key'] ||
           req.headers['x-signature'] ||
           bearerToken ||
           input.secret ||
           ''
       ).trim();
 
-      if (!timingSafeGameCloudMatch(provided, creds.webhookSecret)) {
+      const rawHmacMatches =
+        creds.secretKey && provided
+          ? timingSafeGameCloudMatch(
+              provided.toLowerCase(),
+              crypto
+                .createHmac('sha256', creds.secretKey)
+                .update(JSON.stringify(input))
+                .digest('hex')
+            )
+          : false;
+
+      const directMatch = validSecrets.some((s) => timingSafeGameCloudMatch(provided, s));
+      if (!directMatch && !rawHmacMatches) {
         return res.status(401).json({ status: 'FAILED', error: 'INVALID_SIGNATURE' });
       }
     }
 
     const action = String(input.action || '').trim().toLowerCase();
-    const playerId = String(input.player_id || '').trim();
+    const rawPlayerId = String(input.player_id || '').trim();
+    const playerId = stripPlayerPrefix(rawPlayerId, creds.prefixSegment);
     const currency = String(input.currency || creds.currencyCode || 'BDT').trim().toUpperCase();
     const gameCode = String(input.game_code || '').trim();
     const providerTxnId = String(input.provider_txn_id || '').trim();
@@ -2685,7 +2710,11 @@ async function startServer() {
     const cleanAmount = Number(amount.toFixed(2));
 
     const user = db.users.find(
-      (u) => u.id === playerId || u.username.toLowerCase() === playerId.toLowerCase()
+      (u) =>
+        u.id === playerId ||
+        u.id === rawPlayerId ||
+        u.username.toLowerCase() === playerId.toLowerCase() ||
+        u.username.toLowerCase() === rawPlayerId.toLowerCase()
     );
     if (!user) {
       return res.status(400).json({ status: 'FAILED', error: 'PLAYER_NOT_FOUND' });
@@ -2929,6 +2958,9 @@ async function startServer() {
         strictLiveMode?: boolean;
         launchUrl?: string;
         resellerId?: number | string;
+        prefixSegment?: string;
+        apiToken?: string;
+        secretKey?: string;
         mode?: 'seamless' | 'transfer';
         currencyCode?: 'BDT' | 'INR' | 'USD';
         homeUrl?: string;
@@ -2960,6 +2992,18 @@ async function startServer() {
             : Boolean(db.gameCloudConfig.strictLiveMode),
         launchUrl: nextLaunchUrl,
         resellerId: parsedReseller,
+        prefixSegment:
+          typeof body.prefixSegment === 'string'
+            ? sanitizePrefixSegment(body.prefixSegment)
+            : db.gameCloudConfig.prefixSegment || '',
+        apiToken:
+          typeof body.apiToken === 'string' && body.apiToken.trim().length > 0
+            ? body.apiToken.trim()
+            : db.gameCloudConfig.apiToken || '',
+        secretKey:
+          typeof body.secretKey === 'string' && body.secretKey.trim().length > 0
+            ? body.secretKey.trim()
+            : db.gameCloudConfig.secretKey || '',
         mode: body.mode === 'transfer' ? 'transfer' : 'seamless',
         currencyCode: nextCurrency,
         homeUrl: nextHomeUrl,
@@ -2972,7 +3016,7 @@ async function startServer() {
         actor,
         'GAMECLOUD_CONFIG',
         `reseller:${db.gameCloudConfig.resellerId}`,
-        `enabled=${db.gameCloudConfig.enabled}, strict=${db.gameCloudConfig.strictLiveMode}, mode=${db.gameCloudConfig.mode}, currency=${db.gameCloudConfig.currencyCode}`
+        `enabled=${db.gameCloudConfig.enabled}, prefix=${db.gameCloudConfig.prefixSegment || 'none'}, strict=${db.gameCloudConfig.strictLiveMode}, mode=${db.gameCloudConfig.mode}, currency=${db.gameCloudConfig.currencyCode}`
       );
       saveDb(db);
       res.json({ config: toPublicGameCloudConfig(db.gameCloudConfig) });

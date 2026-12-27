@@ -291,9 +291,14 @@ export interface GameCloudConfigPublic {
   strictLiveMode?: boolean;
   launchUrl: string;
   resellerId: number;
+  prefixSegment?: string;
   mode: 'seamless' | 'transfer';
   currencyCode: 'BDT' | 'INR' | 'USD';
   homeUrl: string;
+  hasApiToken?: boolean;
+  tokenPreview?: string;
+  hasSecretKey?: boolean;
+  secretKeyPreview?: string;
   hasWebhookSecret: boolean;
   secretPreview: string;
   usingEnvSecrets: boolean;

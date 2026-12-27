@@ -18,6 +18,9 @@ interface WorkerEnv {
   SESSION_SECRET?: string;
   GAMECLOUD_LAUNCH_URL?: string;
   GAMECLOUD_RESELLER_ID?: string;
+  GAMECLOUD_PREFIX?: string;
+  GAMECLOUD_API_TOKEN?: string;
+  GAMECLOUD_SECRET_KEY?: string;
   GAMECLOUD_CURRENCY_CODE?: string;
   GAMECLOUD_WEBHOOK_SECRET?: string;
   ALLOWED_CORS_ORIGINS?: string;

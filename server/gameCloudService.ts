@@ -6,6 +6,9 @@ export interface GameCloudServerConfig {
   strictLiveMode?: boolean;
   launchUrl: string;
   resellerId: number;
+  prefixSegment?: string;
+  apiToken?: string;
+  secretKey?: string;
   mode: 'seamless' | 'transfer';
   currencyCode: 'BDT' | 'INR' | 'USD';
   homeUrl: string;
@@ -20,6 +23,9 @@ export const DEFAULT_GAMECLOUD_CONFIG: GameCloudServerConfig = {
   strictLiveMode: false,
   launchUrl: 'https://api.gamecloudapi.com/api/v1/game/launch',
   resellerId: 0,
+  prefixSegment: '',
+  apiToken: '',
+  secretKey: '',
   mode: 'seamless',
   currencyCode: 'BDT',
   homeUrl: '',
@@ -38,6 +44,12 @@ const BLOCKED_HOST_PATTERNS = [
   /^fc00:/i,
   /^fe80:/i,
 ];
+
+function maskSecret(val?: string): string {
+  const clean = (val || '').trim();
+  if (!clean) return '';
+  return clean.length >= 4 ? `••••${clean.slice(-4)}` : '••••';
+}
 
 export function validateHttpsApiUrl(rawUrl: string): string {
   const trimmed = (rawUrl || '').trim().replace(/\/+$/, '');
@@ -70,11 +82,41 @@ export function timingSafeSecretMatch(provided: string, expected: string): boole
   return crypto.timingSafeEqual(a, b);
 }
 
+export function sanitizePrefixSegment(raw?: string): string {
+  return String(raw || '')
+    .trim()
+    .replace(/[^A-Za-z0-9_-]/g, '')
+    .replace(/^_+|_+$/g, '')
+    .toUpperCase();
+}
+
+export function formatPrefixedPlayerId(playerId: string, prefixSegment?: string): string {
+  const cleanId = String(playerId || '').trim();
+  const prefix = sanitizePrefixSegment(prefixSegment);
+  if (!prefix) return cleanId;
+  if (cleanId.toUpperCase().startsWith(`${prefix}_`)) return cleanId;
+  return `${prefix}_${cleanId}`;
+}
+
+export function stripPlayerPrefix(rawPlayerId: string, prefixSegment?: string): string {
+  const cleanId = String(rawPlayerId || '').trim();
+  const prefix = sanitizePrefixSegment(prefixSegment);
+  if (!prefix) return cleanId;
+  const fullPrefix = `${prefix}_`;
+  if (cleanId.toUpperCase().startsWith(fullPrefix.toUpperCase())) {
+    return cleanId.slice(fullPrefix.length);
+  }
+  return cleanId;
+}
+
 export function resolveEffectiveGameCloudCreds(stored: GameCloudServerConfig) {
   const envUrl = process.env.GAMECLOUD_LAUNCH_URL?.trim();
   const envReseller = process.env.GAMECLOUD_RESELLER_ID?.trim();
+  const envPrefix = process.env.GAMECLOUD_PREFIX?.trim();
+  const envApiToken = process.env.GAMECLOUD_API_TOKEN?.trim();
+  const envSecretKey = process.env.GAMECLOUD_SECRET_KEY?.trim();
   const envCurrency = process.env.GAMECLOUD_CURRENCY_CODE?.trim().toUpperCase();
-  const envSecret = process.env.GAMECLOUD_WEBHOOK_SECRET?.trim();
+  const envWebhookSecret = process.env.GAMECLOUD_WEBHOOK_SECRET?.trim();
 
   const launchUrl = envUrl || stored.launchUrl || DEFAULT_GAMECLOUD_CONFIG.launchUrl;
   const parsedEnvReseller = envReseller ? parseInt(envReseller, 10) : 0;
@@ -82,44 +124,48 @@ export function resolveEffectiveGameCloudCreds(stored: GameCloudServerConfig) {
     Number.isFinite(parsedEnvReseller) && parsedEnvReseller > 0
       ? parsedEnvReseller
       : Number(stored.resellerId) || 0;
+  const prefixSegment = sanitizePrefixSegment(envPrefix || stored.prefixSegment);
+  const apiToken = envApiToken || stored.apiToken?.trim() || '';
+  const secretKey = envSecretKey || stored.secretKey?.trim() || '';
   const currencyCode: 'BDT' | 'INR' | 'USD' =
     envCurrency === 'INR' || envCurrency === 'USD' || envCurrency === 'BDT'
       ? envCurrency
       : stored.currencyCode || 'BDT';
-  const webhookSecret = envSecret || stored.webhookSecret || '';
-  const usingEnvSecrets = Boolean(envReseller || envSecret);
+  const webhookSecret = envWebhookSecret || stored.webhookSecret?.trim() || '';
+  const usingEnvSecrets = Boolean(envReseller || envApiToken || envSecretKey || envWebhookSecret);
 
   return {
     launchUrl,
     resellerId,
+    prefixSegment,
+    apiToken,
+    secretKey,
     mode: stored.mode || 'seamless',
     currencyCode,
     homeUrl: stored.homeUrl || '',
     webhookSecret,
     usingEnvSecrets,
-    isConfigured: resellerId > 0,
+    isConfigured: resellerId > 0 && Boolean(apiToken || secretKey),
   };
 }
 
 export function toPublicGameCloudConfig(stored: GameCloudServerConfig): GameCloudConfigPublic {
   const effective = resolveEffectiveGameCloudCreds(stored);
-  const preview =
-    effective.webhookSecret.length >= 4
-      ? `••••${effective.webhookSecret.slice(-4)}`
-      : effective.webhookSecret
-      ? '••••'
-      : '';
-
   return {
     enabled: stored.enabled,
     strictLiveMode: Boolean(stored.strictLiveMode),
     launchUrl: effective.launchUrl,
     resellerId: effective.resellerId,
+    prefixSegment: effective.prefixSegment,
     mode: effective.mode,
     currencyCode: effective.currencyCode,
     homeUrl: effective.homeUrl,
-    hasWebhookSecret: Boolean(effective.webhookSecret),
-    secretPreview: preview,
+    hasApiToken: Boolean(effective.apiToken),
+    tokenPreview: maskSecret(effective.apiToken),
+    hasSecretKey: Boolean(effective.secretKey),
+    secretKeyPreview: maskSecret(effective.secretKey),
+    hasWebhookSecret: Boolean(effective.webhookSecret || effective.secretKey || effective.apiToken),
+    secretPreview: maskSecret(effective.webhookSecret || effective.secretKey || effective.apiToken),
     usingEnvSecrets: effective.usingEnvSecrets,
     lastLaunchAt: stored.lastLaunchAt,
     lastError: stored.lastError,
@@ -146,7 +192,11 @@ export function resolveGameCloudUid(
     .replace(/^pp$/, 'pragmatic')
     .replace(/^pragmaticplay$/, 'pragmatic')
     .replace(/^pgsoft$/, 'pg');
-  const codeSlug = rawCode.toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
+  const codeSlug = rawCode
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_|_$/g, '');
 
   if (provSlug && codeSlug) {
     return `${provSlug}_${codeSlug}`;
@@ -170,7 +220,7 @@ export async function launchGameCloudGame(
   }
 ): Promise<GameCloudLaunchResponse> {
   const effective = resolveEffectiveGameCloudCreds(stored);
-  if (!effective.isConfigured) {
+  if (effective.resellerId <= 0) {
     throw new Error('GameCloud Reseller ID is not configured yet');
   }
 
@@ -181,9 +231,11 @@ export async function launchGameCloudGame(
     ? validateOptionalHomeUrl(effective.homeUrl)
     : '';
 
+  const prefixedPlayerId = formatPrefixedPlayerId(params.playerId, effective.prefixSegment);
+
   const payload: Record<string, unknown> = {
     reseller_id: effective.resellerId,
-    player_id: String(params.playerId).trim(),
+    player_id: prefixedPlayerId,
     game_uid: String(params.gameUid).trim(),
     mode: effective.mode,
     currency_code: effective.currencyCode,
@@ -192,16 +244,29 @@ export async function launchGameCloudGame(
     payload.home_url = safeHomeUrl;
   }
 
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    'X-Reseller-ID': String(effective.resellerId),
+  };
+  if (effective.apiToken) {
+    headers['Authorization'] = `Bearer ${effective.apiToken}`;
+    headers['X-API-Token'] = effective.apiToken;
+  }
+  if (effective.secretKey) {
+    headers['X-Secret-Key'] = effective.secretKey;
+  }
+  if (effective.prefixSegment) {
+    headers['X-API-Prefix'] = effective.prefixSegment;
+  }
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12000);
 
   try {
     const res = await fetch(safeLaunchUrl, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
+      headers,
       body: JSON.stringify(payload),
       signal: controller.signal,
     });

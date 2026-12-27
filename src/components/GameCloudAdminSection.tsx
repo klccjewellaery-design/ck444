@@ -53,6 +53,9 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
   const [strictLiveMode, setStrictLiveMode] = useState(false);
   const [launchUrl, setLaunchUrl] = useState('https://api.gamecloudapi.com/api/v1/game/launch');
   const [resellerId, setResellerId] = useState<string>('');
+  const [prefixSegment, setPrefixSegment] = useState<string>('');
+  const [apiTokenInput, setApiTokenInput] = useState('');
+  const [secretKeyInput, setSecretKeyInput] = useState('');
   const [mode, setMode] = useState<'seamless' | 'transfer'>('seamless');
   const [currencyCode, setCurrencyCode] = useState<'BDT' | 'INR' | 'USD'>('BDT');
   const [homeUrl, setHomeUrl] = useState('');
@@ -80,6 +83,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
         setStrictLiveMode(Boolean(c.strictLiveMode));
         setLaunchUrl(c.launchUrl || 'https://api.gamecloudapi.com/api/v1/game/launch');
         setResellerId(c.resellerId > 0 ? String(c.resellerId) : '');
+        setPrefixSegment(c.prefixSegment || '');
         setMode(c.mode || 'seamless');
         setCurrencyCode(c.currencyCode || 'BDT');
         setHomeUrl(c.homeUrl || origin);
@@ -113,6 +117,9 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
           strictLiveMode,
           launchUrl,
           resellerId: resellerId ? Number(resellerId) : 0,
+          prefixSegment: prefixSegment.trim() || undefined,
+          apiToken: apiTokenInput.trim() || undefined,
+          secretKey: secretKeyInput.trim() || undefined,
           mode,
           currencyCode,
           homeUrl,
@@ -123,6 +130,8 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
       if (!res.ok) {
         showStatus(false, json.error || 'Failed to save GameCloud settings');
       } else {
+        setApiTokenInput('');
+        setSecretKeyInput('');
         setWebhookSecretInput('');
         setConfig(json.config);
         showStatus(true, 'GameCloud API v1.1 settings saved securely!');
@@ -265,14 +274,49 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
             />
           </div>
           <div>
-            <label className="text-slate-300 block mb-1">Reseller ID (Integer, e.g. 241)</label>
+            <label className="text-slate-300 block mb-1">Reseller ID (Integer, e.g. 371)</label>
             <input
               type="number"
               min={0}
               value={resellerId}
               onChange={(e) => setResellerId(e.target.value)}
-              placeholder="241"
+              placeholder="371"
               className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#ffe600] font-mono font-bold"
+            />
+          </div>
+
+          <div>
+            <label className="text-slate-300 block mb-1">API Prefix Segment</label>
+            <input
+              type="text"
+              value={prefixSegment}
+              onChange={(e) => setPrefixSegment(e.target.value.toUpperCase())}
+              placeholder="RS_NAGODJET"
+              className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#23ffc8] font-mono font-bold"
+            />
+          </div>
+          <div>
+            <label className="text-slate-300 block mb-1">
+              API Token {config?.hasApiToken ? `(${config.tokenPreview})` : '(Required)'}
+            </label>
+            <input
+              type="password"
+              value={apiTokenInput}
+              onChange={(e) => setApiTokenInput(e.target.value)}
+              placeholder={config?.hasApiToken ? 'Leave blank to keep current' : 'Paste GameCloud API Token'}
+              className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-white font-mono"
+            />
+          </div>
+          <div>
+            <label className="text-slate-300 block mb-1">
+              Secret Key {config?.hasSecretKey ? `(${config.secretKeyPreview})` : '(Required)'}
+            </label>
+            <input
+              type="password"
+              value={secretKeyInput}
+              onChange={(e) => setSecretKeyInput(e.target.value)}
+              placeholder={config?.hasSecretKey ? 'Leave blank to keep current' : 'Paste GameCloud Secret Key'}
+              className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-white font-mono"
             />
           </div>
 
