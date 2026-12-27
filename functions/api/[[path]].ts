@@ -1467,7 +1467,10 @@ export async function onRequest(context: CfContext): Promise<Response> {
     }
   }
 
-  if (method === 'POST' && rawPath === '/gamecloud/webhook') {
+  if (
+    method === 'POST' &&
+    (rawPath === '/gamecloud/webhook' || rawPath === '/v1/callback')
+  ) {
     const body = await readJson<Record<string, unknown>>(req);
     if (!body || Object.keys(body).length === 0) {
       return ok({ status: 'FAILED', error: 'EMPTY_PAYLOAD' }, 400);

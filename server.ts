@@ -778,6 +778,8 @@ async function startServer() {
     if (
       p === '/gamecloud/webhook' ||
       p === '/api/gamecloud/webhook' ||
+      p === '/v1/callback' ||
+      p === '/api/v1/callback' ||
       p === '/auth/login' ||
       p === '/auth/register' ||
       p === '/auth/send-otp' ||
@@ -2647,7 +2649,8 @@ async function startServer() {
   });
 
   // 2. Seamless Wallet Webhook (actions: balance, bet, win, refund)
-  app.post('/api/gamecloud/webhook', (req, res) => {
+  // Mounted on both /api/gamecloud/webhook and GameCloud sample path /api/v1/callback
+  const handleGameCloudWebhook: express.RequestHandler = (req, res) => {
     ensureGameCloudState();
     const input = req.body as Record<string, unknown> | undefined;
     if (!input || typeof input !== 'object' || Object.keys(input).length === 0) {
@@ -2921,7 +2924,9 @@ async function startServer() {
     }
 
     return res.status(400).json({ status: 'FAILED', error: 'INVALID_ACTION' });
-  });
+  };
+  app.post('/api/gamecloud/webhook', handleGameCloudWebhook);
+  app.post('/api/v1/callback', handleGameCloudWebhook);
 
   // 3. Admin GameCloud API Config, Diagnostics & Ledger
   app.get('/api/admin/gamecloud', (_req, res) => {

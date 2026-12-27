@@ -368,31 +368,47 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
         </div>
 
         {/* Seamless Wallet Webhook Callback Box */}
-        <div className="p-3 rounded-xl bg-[#001f26] border border-[#075a51] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-          <div className="min-w-0">
-            <span className="text-[11px] font-bold text-[#23ffc8] block">
-              Seamless Wallet Callback URL (Paste into GameCloud Operator Profile):
-            </span>
-            <code className="text-[11px] text-[#ffe600] font-mono break-all">{callbackUrl}</code>
-            <span className="block text-[10px] text-slate-400 mt-0.5">
-              Supports <strong className="text-white">balance</strong>,{' '}
-              <strong className="text-white">bet</strong>,{' '}
-              <strong className="text-white">win</strong>, and{' '}
-              <strong className="text-white">refund</strong> with duplicate{' '}
-              <code className="text-[#23ffc8]">provider_txn_id</code> protection.
-            </span>
+        <div className="p-3 rounded-xl bg-[#001f26] border border-[#075a51] flex flex-col gap-2 text-xs">
+          <span className="text-[11px] font-bold text-[#23ffc8] block">
+            Seamless Wallet Callback URL (Paste either URL into GameCloud Operator Profile):
+          </span>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <code className="text-[11px] text-[#ffe600] font-mono break-all">
+              {origin}/api/v1/callback
+            </code>
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard?.writeText(`${origin}/api/v1/callback`);
+                notify('Callback URL (/api/v1/callback) copied!');
+              }}
+              className="px-3 py-1 rounded-lg bg-[#05444d] hover:bg-[#095964] text-white text-[11px] font-bold flex items-center gap-1 shrink-0"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              Copy
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              void navigator.clipboard?.writeText(callbackUrl);
-              notify('GameCloud Callback URL copied!');
-            }}
-            className="px-3 py-1.5 rounded-lg bg-[#05444d] hover:bg-[#095964] text-white text-[11px] font-bold flex items-center gap-1 shrink-0"
-          >
-            <Copy className="w-3.5 h-3.5" />
-            Copy URL
-          </button>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 border-t border-[#075a51]/60">
+            <code className="text-[11px] text-slate-300 font-mono break-all">{callbackUrl}</code>
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard?.writeText(callbackUrl);
+                notify('Webhook URL (/api/gamecloud/webhook) copied!');
+              }}
+              className="px-3 py-1 rounded-lg bg-[#05444d] hover:bg-[#095964] text-white text-[11px] font-bold flex items-center gap-1 shrink-0"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              Copy
+            </button>
+          </div>
+          <span className="block text-[10px] text-slate-400">
+            Supports <strong className="text-white">balance</strong>,{' '}
+            <strong className="text-white">bet</strong>,{' '}
+            <strong className="text-white">win</strong>, and{' '}
+            <strong className="text-white">refund</strong> with duplicate{' '}
+            <code className="text-[#23ffc8]">provider_txn_id</code> protection.
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
