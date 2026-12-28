@@ -114,6 +114,8 @@ interface EdgeDb {
 const KV_DB_KEY = 'nagodjet_db_v1';
 const SESSION_COOKIE_NAME = 'nj_session';
 const DEFAULT_GAMECLOUD_LAUNCH_URL = 'https://api.gamecloudapi.com/api/v1/game/launch';
+const DEFAULT_GAMECLOUD_RESELLER_ID = 371;
+const DEFAULT_GAMECLOUD_PREFIX = 'RS_NAGODJET';
 const DEFAULT_FALLBACK_SECRET = 'nagodjet-edge-hmac-secret-2026-v1';
 
 const otpStore = new Map<string, { code: string; expiresAt: number }>();
@@ -662,8 +664,14 @@ function resolveEffectiveGameCloud(stored: GameCloudServerConfig, env: CfEnv) {
     env.GAMECLOUD_LAUNCH_URL?.trim() || stored.launchUrl || DEFAULT_GAMECLOUD_LAUNCH_URL;
   const envReseller = env.GAMECLOUD_RESELLER_ID ? parseInt(env.GAMECLOUD_RESELLER_ID, 10) : 0;
   const resellerId =
-    Number.isFinite(envReseller) && envReseller > 0 ? envReseller : Number(stored.resellerId) || 0;
-  const prefixSegment = sanitizePrefix(env.GAMECLOUD_PREFIX || stored.prefixSegment);
+    Number.isFinite(envReseller) && envReseller > 0
+      ? envReseller
+      : Number(stored.resellerId) > 0
+      ? Number(stored.resellerId)
+      : DEFAULT_GAMECLOUD_RESELLER_ID;
+  const prefixSegment = sanitizePrefix(
+    env.GAMECLOUD_PREFIX || stored.prefixSegment || DEFAULT_GAMECLOUD_PREFIX
+  );
   const apiToken = env.GAMECLOUD_API_TOKEN?.trim() || stored.apiToken?.trim() || '';
   const secretKey = env.GAMECLOUD_SECRET_KEY?.trim() || stored.secretKey?.trim() || '';
   const envCur = (env.GAMECLOUD_CURRENCY_CODE || '').trim().toUpperCase();
@@ -673,8 +681,7 @@ function resolveEffectiveGameCloud(stored: GameCloudServerConfig, env: CfEnv) {
       : stored.currencyCode || 'BDT';
   const webhookSecret = env.GAMECLOUD_WEBHOOK_SECRET?.trim() || stored.webhookSecret?.trim() || '';
   const hasEnvCreds = Boolean(
-    env.GAMECLOUD_RESELLER_ID?.trim() &&
-      (env.GAMECLOUD_API_TOKEN?.trim() || env.GAMECLOUD_SECRET_KEY?.trim())
+    env.GAMECLOUD_API_TOKEN?.trim() || env.GAMECLOUD_SECRET_KEY?.trim()
   );
   return {
     launchUrl,

@@ -8,6 +8,19 @@ binding = "ASSETS"
 not_found_handling = "single-page-application"
 run_worker_first = ["/api/*"]
 
+# Non-secret public runtime configuration deployed automatically with ck444.
+# IMPORTANT: Do NOT put API tokens or secret keys in this file because the GitHub repo is public.
+# Add these encrypted Secrets in Cloudflare Dashboard:
+#   Workers & Pages -> ck444 -> Settings -> Variables and Secrets (Runtime, NOT Build):
+#     - GAMECLOUD_API_TOKEN
+#     - GAMECLOUD_SECRET_KEY
+#     - GAMECLOUD_WEBHOOK_SECRET
+[vars]
+GAMECLOUD_LAUNCH_URL = "https://api.gamecloudapi.com/api/v1/game/launch"
+GAMECLOUD_RESELLER_ID = "371"
+GAMECLOUD_PREFIX = "RS_NAGODJET"
+GAMECLOUD_CURRENCY_CODE = "BDT"
+
 # Optional: Bind a Cloudflare KV namespace named NAGODJET_KV in the Cloudflare Dashboard
 # (Workers & Pages -> ck444 -> Settings -> Bindings -> KV namespace) for global persistence.
 # Even without KV bound, worker.ts + /functions/api/[[path]].ts works out of the box with HMAC sessions.
