@@ -60,6 +60,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
   const [currencyCode, setCurrencyCode] = useState<'BDT' | 'INR' | 'USD'>('BDT');
   const [homeUrl, setHomeUrl] = useState('');
   const [webhookSecretInput, setWebhookSecretInput] = useState('');
+  const [requireWebhookSecret, setRequireWebhookSecret] = useState(true);
 
   // Diagnostics / Test Launch
   const [testPlayerId, setTestPlayerId] = useState(users[1]?.id || users[0]?.id || 'user-1');
@@ -87,6 +88,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
         setMode(c.mode || 'seamless');
         setCurrencyCode(c.currencyCode || 'BDT');
         setHomeUrl(c.homeUrl || origin);
+        setRequireWebhookSecret(c.requireWebhookSecret !== false);
       }
       if (Array.isArray(json.ledger)) setLedger(json.ledger);
       if (json.stats) setStats(json.stats);
@@ -124,6 +126,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
           currencyCode,
           homeUrl,
           webhookSecret: webhookSecretInput || undefined,
+          requireWebhookSecret,
         }),
       });
       const json = await res.json();
@@ -242,6 +245,20 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
               />
               <span className={strictLiveMode ? 'text-amber-300' : 'text-slate-400'}>
                 Strict API Only
+              </span>
+            </label>
+            <label
+              className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#002632] border border-[#0b5d66] text-xs font-bold cursor-pointer"
+              title="GameCloud যদি কলব্যাকে আলাদা সিগনেচার/টোকেন হেডার না পাঠায় তবে এটি OFF করে টেস্ট করুন"
+            >
+              <input
+                type="checkbox"
+                checked={requireWebhookSecret}
+                onChange={(e) => setRequireWebhookSecret(e.target.checked)}
+                className="accent-[#23ffc8]"
+              />
+              <span className={requireWebhookSecret ? 'text-emerald-300' : 'text-amber-300'}>
+                {requireWebhookSecret ? 'Webhook Auth ON' : 'Webhook Auth OFF'}
               </span>
             </label>
           </div>
@@ -438,7 +455,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
           {[
             { step: '1', text: 'GameCloud থেকে আপনার Reseller ID নিন ও উপরে বসান' },
             { step: '2', text: 'উপরের Callback URL কপি করে Operator Profile-এ পেস্ট করুন' },
-            { step: '3', text: 'Games & Sports ট্যাবে প্রতিটি গেমের game_uid (যেমন spribe_aviator) সেট করুন' },
+            { step: '3', text: 'Games & Sports ট্যাবে প্রতিটি গেমের ৩২-অক্ষরের GameCloud game_uid সেট করুন' },
             { step: '4', text: 'নিচে Test Game Launch দিয়ে কানেকশন যাচাই করুন' },
             { step: '5', text: 'Live Launch ON ও চাইলে Strict API Only চালু করে দিন' },
           ].map((s) => (
@@ -482,7 +499,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
               type="text"
               value={testGameUid}
               onChange={(e) => setTestGameUid(e.target.value)}
-              placeholder="spribe_aviator"
+              placeholder="a04d1f3eb8ccec8a4823bdf18e3f0e84"
               className="w-full px-2.5 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#ffe600] font-mono"
             />
           </div>

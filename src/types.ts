@@ -300,6 +300,7 @@ export interface GameCloudConfigPublic {
   hasSecretKey?: boolean;
   secretKeyPreview?: string;
   hasWebhookSecret: boolean;
+  requireWebhookSecret?: boolean;
   secretPreview: string;
   usingEnvSecrets: boolean;
   lastLaunchAt?: string;

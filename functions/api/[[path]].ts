@@ -1515,28 +1515,45 @@ export async function onRequest(context: CfContext): Promise<Response> {
     method === 'POST' &&
     (rawPath === '/gamecloud/webhook' || rawPath === '/v1/callback')
   ) {
-    const body = await readJson<Record<string, unknown>>(req);
+    const rawText = await req.text();
+    let body: Record<string, unknown> = {};
+    try {
+      body = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
+    } catch {
+      body = {};
+    }
     if (!body || Object.keys(body).length === 0) {
       return ok({ status: 'FAILED', error: 'EMPTY_PAYLOAD' }, 400);
     }
     const creds = resolveEffectiveGameCloud(db.gameCloudConfig, env);
+    const requireSecret = db.settings.requireGameCloudSecret !== false;
     const validSecrets = [creds.webhookSecret, creds.secretKey, creds.apiToken].filter(Boolean);
-    if (db.settings.requireGameCloudSecret !== false && validSecrets.length === 0) {
+    if (requireSecret && validSecrets.length === 0) {
+      db.gameCloudConfig.lastError = '[Webhook 401] WEBHOOK_SECRET_NOT_CONFIGURED';
+      db.gameCloudConfig.lastErrorAt = new Date().toISOString();
+      await saveDb(env, db);
       return ok({ status: 'FAILED', error: 'WEBHOOK_SECRET_NOT_CONFIGURED' }, 401);
     }
-    if (validSecrets.length > 0) {
+    if (requireSecret && validSecrets.length > 0) {
       const authHeader = req.headers.get('authorization') || '';
       const bearer = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
-      const provided = String(
+      const rawProvided = String(
         req.headers.get('x-webhook-secret') ||
           req.headers.get('x-gamecloud-secret') ||
           req.headers.get('x-api-token') ||
           req.headers.get('x-secret-key') ||
+          req.headers.get('x-hub-signature-256') ||
           req.headers.get('x-signature') ||
           bearer ||
           body.secret ||
+          body.token ||
+          body.signature ||
+          body.sign ||
+          url.searchParams.get('secret') ||
+          url.searchParams.get('token') ||
           ''
       ).trim();
+      const provided = rawProvided.replace(/^sha256=/i, '').trim();
 
       let hmacMatch = false;
       if (creds.secretKey && provided) {
@@ -1547,16 +1564,30 @@ export async function onRequest(context: CfContext): Promise<Response> {
           false,
           ['sign']
         );
-        const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(JSON.stringify(body)));
-        hmacMatch = bytesToHex(new Uint8Array(sig)) === provided.toLowerCase();
+        const sigRaw = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(rawText));
+        const sigJson = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(JSON.stringify(body)));
+        const target = provided.toLowerCase();
+        hmacMatch =
+          bytesToHex(new Uint8Array(sigRaw)) === target ||
+          bytesToHex(new Uint8Array(sigJson)) === target;
       }
       if (!validSecrets.includes(provided) && !hmacMatch) {
+        const hint = provided ? 'signature mismatch' : 'no secret header sent';
+        db.gameCloudConfig.lastError = `[Webhook 401] INVALID_SIGNATURE (${hint})`;
+        db.gameCloudConfig.lastErrorAt = new Date().toISOString();
+        await saveDb(env, db);
         return ok({ status: 'FAILED', error: 'INVALID_SIGNATURE' }, 401);
       }
     }
 
-    const rawPlayerId = String(body.player_id || body.member_account || '').trim();
+    const rawPlayerId = String(body.player_id || body.member_account || body.user_id || '').trim();
     const playerId = stripPrefix(rawPlayerId, creds.prefixSegment);
+    if (!playerId) {
+      db.gameCloudConfig.lastError = '[Webhook 400] MISSING_PLAYER_ID';
+      db.gameCloudConfig.lastErrorAt = new Date().toISOString();
+      await saveDb(env, db);
+      return ok({ status: 'FAILED', error: 'MISSING_PLAYER_ID' }, 400);
+    }
     const user = db.users.find(
       (u) =>
         u.id === playerId ||
@@ -1564,11 +1595,27 @@ export async function onRequest(context: CfContext): Promise<Response> {
         u.username.toLowerCase() === playerId.toLowerCase() ||
         u.username.toLowerCase() === rawPlayerId.toLowerCase()
     );
-    if (!user) return ok({ status: 'FAILED', error: 'PLAYER_NOT_FOUND' }, 400);
+    if (!user) {
+      db.gameCloudConfig.lastError = `[Webhook 400] PLAYER_NOT_FOUND (${rawPlayerId})`;
+      db.gameCloudConfig.lastErrorAt = new Date().toISOString();
+      await saveDb(env, db);
+      return ok({ status: 'FAILED', error: 'PLAYER_NOT_FOUND' }, 400);
+    }
     if (user.status === 'banned') return ok({ status: 'FAILED', error: 'USER_SUSPENDED' }, 403);
 
-    const action = String(body.action || body.type || 'balance').trim().toLowerCase();
-    const amount = Number(Number(body.amount || 0).toFixed(2));
+    const rawAction = String(body.action || body.type || 'balance').trim().toLowerCase();
+    const action =
+      rawAction === 'getbalance' || rawAction === 'get_balance'
+        ? 'balance'
+        : rawAction === 'debit' || rawAction === 'place_bet'
+        ? 'bet'
+        : rawAction === 'credit' || rawAction === 'settle'
+        ? 'win'
+        : rawAction === 'rollback' || rawAction === 'cancel'
+        ? 'refund'
+        : rawAction;
+    const rawAmount = body.amount ?? body.bet_amount ?? body.win_amount;
+    const amount = Number(Number(rawAmount || 0).toFixed(2));
     if (!Number.isFinite(amount) || amount < 0) {
       return ok({ status: 'FAILED', error: 'INVALID_AMOUNT' }, 400);
     }
@@ -2165,14 +2212,19 @@ export async function onRequest(context: CfContext): Promise<Response> {
         .filter((l) => l.action === 'refund')
         .reduce((a, l) => a + l.amount, 0);
       return ok({
-        config: toPublicGameCloud(db.gameCloudConfig, env),
+        config: {
+          ...toPublicGameCloud(db.gameCloudConfig, env),
+          requireWebhookSecret: db.settings.requireGameCloudSecret !== false,
+        },
         ledger: db.gameCloudLedger.slice(0, 60),
         stats: { totalBets, totalWins, totalRefunds, totalTxnCount: db.gameCloudLedger.length },
       });
     }
 
     if (method === 'PUT' && rawPath === '/admin/gamecloud/config') {
-      const body = await readJson<Partial<GameCloudServerConfig>>(req);
+      const body = await readJson<
+        Partial<GameCloudServerConfig> & { requireWebhookSecret?: boolean }
+      >(req);
       db.gameCloudConfig = {
         ...db.gameCloudConfig,
         ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled } : {}),
@@ -2191,15 +2243,23 @@ export async function onRequest(context: CfContext): Promise<Response> {
           ? { webhookSecret: body.webhookSecret.trim() }
           : {}),
       };
+      if (typeof body.requireWebhookSecret === 'boolean') {
+        db.settings.requireGameCloudSecret = body.requireWebhookSecret;
+      }
       recordAuditLog(
         db,
         admin,
         'GAMECLOUD_CONFIG',
         `reseller:${db.gameCloudConfig.resellerId}`,
-        `enabled=${db.gameCloudConfig.enabled}, prefix=${db.gameCloudConfig.prefixSegment || 'none'}`
+        `enabled=${db.gameCloudConfig.enabled}, prefix=${db.gameCloudConfig.prefixSegment || 'none'}, requireWebhookSecret=${db.settings.requireGameCloudSecret !== false}`
       );
       await saveDb(env, db);
-      return ok({ config: toPublicGameCloud(db.gameCloudConfig, env) });
+      return ok({
+        config: {
+          ...toPublicGameCloud(db.gameCloudConfig, env),
+          requireWebhookSecret: db.settings.requireGameCloudSecret !== false,
+        },
+      });
     }
 
     if (method === 'POST' && rawPath === '/admin/gamecloud/test-launch') {

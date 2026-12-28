@@ -2671,25 +2671,36 @@ async function startServer() {
     }
 
     const creds = resolveEffectiveGameCloudCreds(db.gameCloudConfig);
+    const requireSecret = db.settings.requireGameCloudSecret !== false;
     const validSecrets = [creds.webhookSecret, creds.secretKey, creds.apiToken].filter(Boolean);
-    if (db.settings.requireGameCloudSecret !== false && validSecrets.length === 0) {
+    if (requireSecret && validSecrets.length === 0) {
+      db.gameCloudConfig.lastError = '[Webhook 401] WEBHOOK_SECRET_NOT_CONFIGURED';
+      db.gameCloudConfig.lastErrorAt = new Date().toISOString();
+      saveDb(db);
       return res.status(401).json({ status: 'FAILED', error: 'WEBHOOK_SECRET_NOT_CONFIGURED' });
     }
-    if (validSecrets.length > 0) {
+    if (requireSecret && validSecrets.length > 0) {
       const authHeader = String(req.headers.authorization || '');
       const bearerToken = authHeader.toLowerCase().startsWith('bearer ')
         ? authHeader.slice(7).trim()
         : '';
-      const provided = String(
+      const rawProvided = String(
         req.headers['x-webhook-secret'] ||
           req.headers['x-gamecloud-secret'] ||
           req.headers['x-api-token'] ||
           req.headers['x-secret-key'] ||
+          req.headers['x-hub-signature-256'] ||
           req.headers['x-signature'] ||
           bearerToken ||
           input.secret ||
+          input.token ||
+          input.signature ||
+          input.sign ||
+          req.query?.secret ||
+          req.query?.token ||
           ''
       ).trim();
+      const provided = rawProvided.replace(/^sha256=/i, '').trim();
 
       const rawHmacMatches =
         creds.secretKey && provided
@@ -2704,20 +2715,45 @@ async function startServer() {
 
       const directMatch = validSecrets.some((s) => timingSafeGameCloudMatch(provided, s));
       if (!directMatch && !rawHmacMatches) {
+        const hint = provided ? 'signature mismatch' : 'no secret header sent';
+        db.gameCloudConfig.lastError = `[Webhook 401] INVALID_SIGNATURE (${hint})`;
+        db.gameCloudConfig.lastErrorAt = new Date().toISOString();
+        saveDb(db);
         return res.status(401).json({ status: 'FAILED', error: 'INVALID_SIGNATURE' });
       }
     }
 
-    const action = String(input.action || '').trim().toLowerCase();
-    const rawPlayerId = String(input.player_id || '').trim();
+    const rawAction = String(input.action || input.type || '').trim().toLowerCase();
+    const action =
+      rawAction === 'getbalance' || rawAction === 'get_balance'
+        ? 'balance'
+        : rawAction === 'debit' || rawAction === 'place_bet'
+        ? 'bet'
+        : rawAction === 'credit' || rawAction === 'settle'
+        ? 'win'
+        : rawAction === 'rollback' || rawAction === 'cancel'
+        ? 'refund'
+        : rawAction;
+    const rawPlayerId = String(
+      input.player_id || input.member_account || input.user_id || ''
+    ).trim();
     const playerId = stripPlayerPrefix(rawPlayerId, creds.prefixSegment);
-    const currency = String(input.currency || creds.currencyCode || 'BDT').trim().toUpperCase();
-    const gameCode = String(input.game_code || '').trim();
-    const providerTxnId = String(input.provider_txn_id || '').trim();
-    const rawAmount = input.amount;
+    const currency = String(
+      input.currency || input.currency_code || creds.currencyCode || 'BDT'
+    )
+      .trim()
+      .toUpperCase();
+    const gameCode = String(input.game_code || input.game_uid || '').trim();
+    const providerTxnId = String(
+      input.provider_txn_id || input.txn_id || input.transaction_id || ''
+    ).trim();
+    const rawAmount = input.amount ?? input.bet_amount ?? input.win_amount;
     const amount = rawAmount === undefined || rawAmount === null ? 0 : Number(rawAmount);
 
     if (!playerId) {
+      db.gameCloudConfig.lastError = '[Webhook 400] MISSING_PLAYER_ID';
+      db.gameCloudConfig.lastErrorAt = new Date().toISOString();
+      saveDb(db);
       return res.status(400).json({ status: 'FAILED', error: 'MISSING_PLAYER_ID' });
     }
     if (!Number.isFinite(amount) || amount < 0) {
@@ -2733,6 +2769,9 @@ async function startServer() {
         u.username.toLowerCase() === rawPlayerId.toLowerCase()
     );
     if (!user) {
+      db.gameCloudConfig.lastError = `[Webhook 400] PLAYER_NOT_FOUND (${rawPlayerId})`;
+      db.gameCloudConfig.lastErrorAt = new Date().toISOString();
+      saveDb(db);
       return res.status(400).json({ status: 'FAILED', error: 'PLAYER_NOT_FOUND' });
     }
     if (user.status === 'banned') {
@@ -2956,7 +2995,10 @@ async function startServer() {
       .reduce((s, e) => s + e.amount, 0);
 
     res.json({
-      config: toPublicGameCloudConfig(db.gameCloudConfig),
+      config: {
+        ...toPublicGameCloudConfig(db.gameCloudConfig),
+        requireWebhookSecret: db.settings.requireGameCloudSecret !== false,
+      },
       ledger: ledger.slice(0, 80),
       stats: {
         totalBets: Number(totalBets.toFixed(2)),
@@ -2983,6 +3025,7 @@ async function startServer() {
         currencyCode?: 'BDT' | 'INR' | 'USD';
         homeUrl?: string;
         webhookSecret?: string;
+        requireWebhookSecret?: boolean;
       };
 
       const nextLaunchUrl = body.launchUrl
@@ -3030,14 +3073,22 @@ async function startServer() {
             ? body.webhookSecret.trim()
             : db.gameCloudConfig.webhookSecret,
       };
+      if (typeof body.requireWebhookSecret === 'boolean') {
+        db.settings.requireGameCloudSecret = body.requireWebhookSecret;
+      }
       recordAuditLog(
         actor,
         'GAMECLOUD_CONFIG',
         `reseller:${db.gameCloudConfig.resellerId}`,
-        `enabled=${db.gameCloudConfig.enabled}, prefix=${db.gameCloudConfig.prefixSegment || 'none'}, strict=${db.gameCloudConfig.strictLiveMode}, mode=${db.gameCloudConfig.mode}, currency=${db.gameCloudConfig.currencyCode}`
+        `enabled=${db.gameCloudConfig.enabled}, prefix=${db.gameCloudConfig.prefixSegment || 'none'}, strict=${db.gameCloudConfig.strictLiveMode}, requireWebhookSecret=${db.settings.requireGameCloudSecret !== false}, mode=${db.gameCloudConfig.mode}, currency=${db.gameCloudConfig.currencyCode}`
       );
       saveDb(db);
-      res.json({ config: toPublicGameCloudConfig(db.gameCloudConfig) });
+      res.json({
+        config: {
+          ...toPublicGameCloudConfig(db.gameCloudConfig),
+          requireWebhookSecret: db.settings.requireGameCloudSecret !== false,
+        },
+      });
     } catch (err) {
       res.status(400).json({
         error: err instanceof Error ? err.message : 'Invalid GameCloud API configuration',
@@ -3051,7 +3102,7 @@ async function startServer() {
     try {
       const { playerId, gameUid } = req.body as { playerId?: string; gameUid?: string };
       const pid = String(playerId || db.users[1]?.id || db.users[0]?.id || 'player_101').trim();
-      const guid = String(gameUid || 'spribe_aviator').trim();
+      const guid = String(gameUid || 'a04d1f3eb8ccec8a4823bdf18e3f0e84').trim();
       const resp = await launchGameCloudGame(db.gameCloudConfig, {
         playerId: pid,
         gameUid: guid,
