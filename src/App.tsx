@@ -342,24 +342,46 @@ export default function App() {
     betAmount: number,
     payout: number
   ) => {
-    if (!user) return;
-    const res = await authFetch('/api/games/bet', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        userId: user.id,
-        gameId,
-        gameTitle,
-        betAmount,
-        payout,
-      }),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      throw new Error(json.error || 'Bet failed');
+    if (!user) {
+      setShowAuth({ open: true, mode: 'login' });
+      return;
     }
-    if (json.user) setUser(json.user);
-    if (json.bet) setUserBets((prev) => [json.bet, ...prev.slice(0, 29)]);
+    try {
+      const res = await authFetch('/api/games/bet', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: user.id,
+          gameId,
+          gameTitle,
+          betAmount,
+          payout,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        clearSessionToken();
+        localStorage.removeItem('ck44_user_id');
+        setUser(null);
+        setShowAuth({ open: true, mode: 'login' });
+        showToastNotification(
+          isBangla
+            ? 'সেশনের মেয়াদ শেষ হয়েছে — অনুগ্রহ করে আবার লগইন করুন'
+            : 'Session expired — please login again'
+        );
+        return;
+      }
+      if (!res.ok) {
+        showToastNotification(json.error || (isBangla ? 'বেট সম্পন্ন হয়নি' : 'Bet failed'));
+        return;
+      }
+      if (json.user) setUser(json.user);
+      if (json.bet) setUserBets((prev) => [json.bet, ...prev.slice(0, 29)]);
+    } catch {
+      showToastNotification(
+        isBangla ? 'নেটওয়ার্ক সমস্যা — পরে আবার চেষ্টা করুন' : 'Network error — please try again'
+      );
+    }
   };
 
   const handlePlaceSportsBet = async (
@@ -370,25 +392,44 @@ export default function App() {
   ) => {
     if (!user) {
       setShowAuth({ open: true, mode: 'login' });
-      throw new Error('Login required');
+      return;
     }
-    const res = await authFetch('/api/sports/bet', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        userId: user.id,
-        matchId,
-        pick,
-        odds,
-        stake,
-      }),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      throw new Error(json.error || 'Bet failed');
+    try {
+      const res = await authFetch('/api/sports/bet', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: user.id,
+          matchId,
+          pick,
+          odds,
+          stake,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        clearSessionToken();
+        localStorage.removeItem('ck44_user_id');
+        setUser(null);
+        setShowAuth({ open: true, mode: 'login' });
+        showToastNotification(
+          isBangla
+            ? 'সেশনের মেয়াদ শেষ হয়েছে — অনুগ্রহ করে আবার লগইন করুন'
+            : 'Session expired — please login again'
+        );
+        return;
+      }
+      if (!res.ok) {
+        showToastNotification(json.error || (isBangla ? 'স্পোর্টস বেট সম্পন্ন হয়নি' : 'Bet failed'));
+        return;
+      }
+      if (json.user) setUser(json.user);
+      if (json.sportsBet) setUserSportsBets((prev) => [json.sportsBet, ...prev]);
+    } catch {
+      showToastNotification(
+        isBangla ? 'নেটওয়ার্ক সমস্যা — পরে আবার চেষ্টা করুন' : 'Network error — please try again'
+      );
     }
-    if (json.user) setUser(json.user);
-    if (json.sportsBet) setUserSportsBets((prev) => [json.sportsBet, ...prev]);
   };
 
   const handleSpinRequest = async (): Promise<{
@@ -550,7 +591,19 @@ export default function App() {
             homeUrl: window.location.origin,
           }),
         });
-        const json = await res.json();
+        if (res.status === 401) {
+          clearSessionToken();
+          localStorage.removeItem('ck44_user_id');
+          setUser(null);
+          setShowAuth({ open: true, mode: 'login' });
+          showToastNotification(
+            isBangla
+              ? 'সেশনের মেয়াদ শেষ হয়েছে — গেম খেলতে আবার লগইন করুন'
+              : 'Session expired — please login again to play'
+          );
+          return;
+        }
+        const json = await res.json().catch(() => ({}));
         if (json.launched && typeof json.launchUrl === 'string') {
           setLiveLaunchUrl(json.launchUrl);
           setLaunchedGame(game);

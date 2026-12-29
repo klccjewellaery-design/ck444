@@ -93,7 +93,7 @@ export const AviatorSimulator: React.FC<AviatorProps> = ({
     sound.playClick();
 
     crashPointRef.current = generateCrashPoint();
-    startTimeRef.current = performance.now();
+    startTimeRef.current = 0;
 
     setOtherBets([
       { user: 'shakib_75', amount: 500 },
@@ -108,11 +108,20 @@ export const AviatorSimulator: React.FC<AviatorProps> = ({
   const cashOut = (overrideMult?: number) => {
     if (gameState !== 'running' || hasCashedOut || !hasBet || settledRef.current) return;
     settledRef.current = true;
-    const currentMult = overrideMult ?? multiplier;
+    const rawMult = overrideMult ?? multiplier;
+    const currentMult = Number.isFinite(rawMult) && rawMult >= 1 ? rawMult : 1.0;
     setHasCashedOut(true);
     setCashoutMultiplier(currentMult);
     const winAmount = Math.floor(betAmount * currentMult);
-    void onRecordBet(gameId, gameTitle, betAmount, winAmount);
+    void Promise.resolve(onRecordBet(gameId, gameTitle, betAmount, winAmount)).catch((err) => {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : isBangla
+          ? 'বেট রেকর্ড করা যায়নি'
+          : 'Could not record bet'
+      );
+    });
     sound.playWin();
 
     confetti({
@@ -128,8 +137,12 @@ export const AviatorSimulator: React.FC<AviatorProps> = ({
 
     const tick = (now: number) => {
       if (!active) return;
-      const elapsed = (now - startTimeRef.current) / 1000;
-      const current = parseFloat((1 + Math.pow(elapsed, 1.45) * 0.55).toFixed(2));
+      if (startTimeRef.current <= 0 || !Number.isFinite(startTimeRef.current)) {
+        startTimeRef.current = now;
+      }
+      const elapsed = Math.max(0, (now - startTimeRef.current) / 1000);
+      const rawCurrent = 1 + Math.pow(elapsed, 1.45) * 0.55;
+      const current = Number.isFinite(rawCurrent) ? parseFloat(rawCurrent.toFixed(2)) : 1.0;
       setMultiplier(current);
 
       if (
@@ -161,7 +174,15 @@ export const AviatorSimulator: React.FC<AviatorProps> = ({
         setHistory((h) => [crashPointRef.current, ...h.slice(0, 9)]);
         if (hasBet && !settledRef.current) {
           settledRef.current = true;
-          void onRecordBet(gameId, gameTitle, betAmount, 0);
+          void Promise.resolve(onRecordBet(gameId, gameTitle, betAmount, 0)).catch((err) => {
+            setErrorMessage(
+              err instanceof Error
+                ? err.message
+                : isBangla
+                ? 'বেট রেকর্ড করা যায়নি'
+                : 'Could not record bet'
+            );
+          });
         }
         return;
       }
@@ -185,6 +206,9 @@ export const AviatorSimulator: React.FC<AviatorProps> = ({
 
     const width = canvas.width;
     const height = canvas.height;
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+      return;
+    }
     ctx.clearRect(0, 0, width, height);
 
     ctx.strokeStyle = 'rgba(7, 90, 81, 0.4)';
@@ -203,11 +227,13 @@ export const AviatorSimulator: React.FC<AviatorProps> = ({
     }
 
     if (gameState === 'running' || gameState === 'crashed') {
-      const progress = Math.min((multiplier - 1.0) / 4.0, 1.0);
+      const safeMultiplier = Number.isFinite(multiplier) && multiplier >= 1 ? multiplier : 1.0;
+      const progress = Math.max(0, Math.min((safeMultiplier - 1.0) / 4.0, 1.0));
       const startX = 40;
       const startY = height - 40;
       const endX = startX + progress * (width - 120);
       const endY = startY - progress * (height - 100);
+      if (!Number.isFinite(endX) || !Number.isFinite(endY)) return;
 
       const gradient = ctx.createLinearGradient(0, endY, 0, height);
       gradient.addColorStop(

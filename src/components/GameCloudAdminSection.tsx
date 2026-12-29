@@ -12,6 +12,9 @@ import {
   DollarSign,
   Layers,
   RefreshCw,
+  DownloadCloud,
+  Square,
+  Zap,
 } from 'lucide-react';
 import { GameCloudConfigPublic, GameCloudLedgerEntry, UserAccount } from '../types';
 import type { CatalogAuditSummary } from '../utils/catalogMerge';
@@ -80,6 +83,21 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
     providers: Array<{ name: string; count: number; activeCount: number }>;
     checkedAt: string;
   } | null>(null);
+  const [syncProviderFilter, setSyncProviderFilter] = useState('');
+  const [syncMaxPages, setSyncMaxPages] = useState<number>(0); // 0 = All pages
+  const [syncSkipSweeps, setSyncSkipSweeps] = useState(true);
+  const [syncReactivate, setSyncReactivate] = useState(true);
+  const [syncProgress, setSyncProgress] = useState<{
+    running: boolean;
+    page: number;
+    lastPage?: number;
+    fetched: number;
+    added: number;
+    updated: number;
+    totalGames: number;
+    message?: string;
+  } | null>(null);
+  const stopSyncRef = React.useRef(false);
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const callbackUrl = `${origin}/api/gamecloud/webhook`;
@@ -141,6 +159,131 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
     } finally {
       setBusy(null);
     }
+  };
+
+  const handleActivateAllGames = async () => {
+    setBusy('activate_all');
+    sound.playClick();
+    try {
+      const res = await authFetch('/api/admin/gamecloud/activate-all', { method: 'POST' });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        showStatus(false, json.error || 'Could not activate games');
+      } else {
+        if (json.local) setCatalogAudit(json.local);
+        showStatus(
+          true,
+          json.activatedCount > 0
+            ? `Activated ${json.activatedCount} hidden/inactive games! Total active: ${json.local?.activeGames ?? ''}`
+            : 'All games are already active!'
+        );
+        await onRefreshParent();
+        onSyncFrontend();
+      }
+    } catch {
+      showStatus(false, 'Network error activating games');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleStartFullSync = async () => {
+    if (syncProgress?.running) return;
+    stopSyncRef.current = false;
+    setBusy('sync_catalog');
+    sound.playClick();
+    let page = 1;
+    let totalFetched = 0;
+    let totalAdded = 0;
+    let totalUpdated = 0;
+    let lastPage: number | undefined;
+    let totalCatalogGames = catalogAudit?.totalGames || 0;
+    const maxPages = syncMaxPages > 0 ? syncMaxPages : 60;
+
+    setSyncProgress({
+      running: true,
+      page: 1,
+      fetched: 0,
+      added: 0,
+      updated: 0,
+      totalGames: totalCatalogGames,
+      message: 'Starting GameCloud catalog sync...',
+    });
+
+    try {
+      while (page <= maxPages && !stopSyncRef.current) {
+        const res = await authFetch('/api/admin/gamecloud/sync-catalog', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            page,
+            limit: 500,
+            providerFilter: syncProviderFilter.trim() || undefined,
+            activeOnly: true,
+            skipSweeps: syncSkipSweeps,
+            reactivateExisting: syncReactivate,
+          }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.ok) {
+          setSyncProgress((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  running: false,
+                  message: json.error || `Sync stopped on page ${page}`,
+                }
+              : null
+          );
+          showStatus(false, json.error || `GameCloud sync failed on page ${page}`);
+          return;
+        }
+
+        totalFetched += Number(json.fetchedCount || 0);
+        totalAdded += Number(json.addedCount || 0);
+        totalUpdated += Number(json.updatedCount || 0);
+        totalCatalogGames = Number(json.totalCatalogGames || totalCatalogGames);
+        if (typeof json.lastPage === 'number') {
+          lastPage = json.lastPage;
+        } else if (typeof json.reportedTotalGames === 'number' && json.reportedTotalGames > 0) {
+          lastPage = Math.ceil(json.reportedTotalGames / 500);
+        }
+
+        setSyncProgress({
+          running: Boolean(json.hasMore && page < maxPages && !stopSyncRef.current),
+          page,
+          lastPage,
+          fetched: totalFetched,
+          added: totalAdded,
+          updated: totalUpdated,
+          totalGames: totalCatalogGames,
+          message: `Synced page ${page}${lastPage ? `/${lastPage}` : ''} · +${totalAdded} added`,
+        });
+
+        if (!json.hasMore || !json.nextPage) break;
+        page = Number(json.nextPage);
+      }
+
+      const finalMsg = stopSyncRef.current
+        ? `Sync stopped by admin · Added +${totalAdded}, Updated ${totalUpdated}, Total ${totalCatalogGames}`
+        : `Sync complete! Added +${totalAdded} new games, Updated ${totalUpdated}, Total ${totalCatalogGames}`;
+      setSyncProgress((prev) => (prev ? { ...prev, running: false, message: finalMsg } : null));
+      showStatus(true, finalMsg);
+      await loadData();
+      await onRefreshParent();
+      onSyncFrontend();
+    } catch {
+      setSyncProgress((prev) =>
+        prev ? { ...prev, running: false, message: 'Network error during sync' } : null
+      );
+      showStatus(false, 'Network error while syncing GameCloud catalog');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleStopSync = () => {
+    stopSyncRef.current = true;
   };
 
   const showStatus = (ok: boolean, text: string) => {
@@ -628,32 +771,152 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
         )}
       </div>
 
-      {/* 5. Active Providers & Catalog Audit */}
+      {/* 5. Active Providers & Catalog Audit + Full GameCloud Sync */}
       {catalogAudit && (
         <div className="p-4 rounded-2xl bg-[#013941] border border-[#0b5d66] space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h4 className="text-xs font-black text-[#ffe600] uppercase tracking-wider flex items-center gap-1.5">
                 <Layers className="w-4 h-4 text-[#23ffc8]" />
-                Active Providers & Catalog Audit
+                Active Providers & Full GameCloud Catalog Sync
               </h4>
               <p className="text-[11px] text-slate-300 mt-0.5">
                 {catalogAudit.totalProviders} providers · {catalogAudit.activeGames}/{catalogAudit.totalGames} active games ·{' '}
                 <span className="text-[#23ffc8] font-bold">{catalogAudit.md5VerifiedGames} MD5-verified UIDs</span>
+                {catalogAudit.totalGames > catalogAudit.activeGames && (
+                  <span className="text-amber-300 font-bold">
+                    {' '}· {catalogAudit.totalGames - catalogAudit.activeGames} hidden/inactive
+                  </span>
+                )}
                 {catalogAudit.duplicateMd5Count > 0 && (
                   <span className="text-rose-300 font-bold"> · {catalogAudit.duplicateMd5Count} duplicate MD5!</span>
                 )}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => void handleCheckLiveProviders()}
-              disabled={busy === 'check_providers'}
-              className="px-3.5 py-1.5 rounded-xl bg-[#002632] hover:bg-[#05444d] border border-[#23ffc8]/40 text-[#23ffc8] text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${busy === 'check_providers' ? 'animate-spin' : ''}`} />
-              <span>{busy === 'check_providers' ? 'Checking...' : 'Check Live GameCloud API'}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {catalogAudit.totalGames > catalogAudit.activeGames && (
+                <button
+                  type="button"
+                  onClick={() => void handleActivateAllGames()}
+                  disabled={busy !== null}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-400/50 text-emerald-200 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>
+                    {busy === 'activate_all'
+                      ? 'Activating...'
+                      : `Activate All (${catalogAudit.totalGames - catalogAudit.activeGames})`}
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void handleCheckLiveProviders()}
+                disabled={busy !== null}
+                className="px-3.5 py-1.5 rounded-xl bg-[#002632] hover:bg-[#05444d] border border-[#23ffc8]/40 text-[#23ffc8] text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${busy === 'check_providers' ? 'animate-spin' : ''}`} />
+                <span>{busy === 'check_providers' ? 'Checking...' : 'Check Live GameCloud API'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Full GameCloud Sync Toolbar */}
+          <div className="p-3 rounded-xl bg-[#001f26] border border-[#075a51] space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs items-end">
+              <div>
+                <label className="text-[10px] text-slate-300 block mb-1">
+                  Provider Filter (খালি = সব প্রোভাইডার)
+                </label>
+                <input
+                  type="text"
+                  value={syncProviderFilter}
+                  onChange={(e) => setSyncProviderFilter(e.target.value)}
+                  placeholder="e.g. JILI, PG Soft, Pragmatic"
+                  disabled={Boolean(syncProgress?.running)}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#002632] border border-[#0b5d66] text-white text-[11px]"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] text-slate-300 block mb-1">Sync Depth (Pages × 500)</label>
+                <select
+                  value={syncMaxPages}
+                  onChange={(e) => setSyncMaxPages(Number(e.target.value))}
+                  disabled={Boolean(syncProgress?.running)}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#002632] border border-[#0b5d66] text-[#23ffc8] font-bold text-[11px]"
+                >
+                  <option value={0}>All Pages (Full GameCloud Catalog)</option>
+                  <option value={10}>10 Pages (~5,000 games)</option>
+                  <option value={5}>5 Pages (~2,500 games)</option>
+                  <option value={2}>2 Pages (~1,000 games)</option>
+                </select>
+              </div>
+              <div className="flex flex-col gap-1 text-[10px] text-slate-300 py-0.5">
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={syncSkipSweeps}
+                    onChange={(e) => setSyncSkipSweeps(e.target.checked)}
+                    disabled={Boolean(syncProgress?.running)}
+                    className="accent-[#23ffc8]"
+                  />
+                  <span>Skip Sweepstakes clones</span>
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={syncReactivate}
+                    onChange={(e) => setSyncReactivate(e.target.checked)}
+                    disabled={Boolean(syncProgress?.running)}
+                    className="accent-[#ffe600]"
+                  />
+                  <span>Auto-activate matching inactive games</span>
+                </label>
+              </div>
+              <div className="flex gap-2">
+                {syncProgress?.running ? (
+                  <button
+                    type="button"
+                    onClick={handleStopSync}
+                    className="w-full px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                    <span>Stop Sync</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleStartFullSync()}
+                    disabled={busy !== null}
+                    className="w-full ck-gold-btn py-2 text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <DownloadCloud className="w-4 h-4" />
+                    <span>Sync Full Catalog</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {syncProgress && (
+              <div className="space-y-1.5 pt-1 border-t border-[#075a51]/60">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                  <span className="font-bold text-[#23ffc8]">{syncProgress.message}</span>
+                  <span className="font-mono text-slate-300">
+                    Scanned: {syncProgress.fetched.toLocaleString()} · +Added: {syncProgress.added.toLocaleString()} · Updated: {syncProgress.updated.toLocaleString()} · Total: {syncProgress.totalGames.toLocaleString()}
+                  </span>
+                </div>
+                {syncProgress.lastPage && syncProgress.lastPage > 0 && (
+                  <div className="w-full h-2 rounded-full bg-[#002632] overflow-hidden border border-[#0b5d66]">
+                    <div
+                      className="h-full bg-gradient-to-r from-[#23ffc8] to-[#ffe600] transition-all duration-300"
+                      style={{
+                        width: `${Math.min(100, Math.round((syncProgress.page / syncProgress.lastPage) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 text-[11px] max-h-56 overflow-y-auto pr-1">

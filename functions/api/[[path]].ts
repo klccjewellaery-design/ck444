@@ -60,6 +60,10 @@ import {
   validateProofImageUrl,
 } from '../../src/utils/rbac';
 import { buildCatalogAuditSummary, mergeCatalogGames } from '../../src/utils/catalogMerge';
+import {
+  type GameCloudCatalogRow,
+  mergeGameCloudCatalogChunk,
+} from '../../src/utils/gameCloudCatalogMapper';
 
 // Lightweight Cloudflare Pages types (avoids requiring @cloudflare/workers-types)
 interface KVLike {
@@ -2538,6 +2542,132 @@ export async function onRequest(context: CfContext): Promise<Response> {
         }
       }
       return ok({ local, live });
+    }
+
+    if (method === 'POST' && rawPath === '/admin/gamecloud/activate-all') {
+      let activatedCount = 0;
+      for (const g of db.games || []) {
+        if (g.active === false) {
+          g.active = true;
+          activatedCount += 1;
+        }
+      }
+      if (activatedCount > 0) {
+        recordAuditLog(
+          db,
+          admin,
+          'GAMES_ACTIVATE_ALL',
+          `count:${activatedCount}`,
+          `Activated ${activatedCount} previously inactive games`
+        );
+        await saveDb(env, db);
+      }
+      return ok({
+        ok: true,
+        activatedCount,
+        local: buildCatalogAuditSummary(db.games || []),
+      });
+    }
+
+    if (method === 'POST' && rawPath === '/admin/gamecloud/sync-catalog') {
+      const body = await readJson<{
+        page?: number;
+        limit?: number;
+        providerFilter?: string;
+        search?: string;
+        activeOnly?: boolean;
+        skipSweeps?: boolean;
+        reactivateExisting?: boolean;
+      }>(req);
+      const creds = resolveEffectiveGameCloud(db.gameCloudConfig, env);
+      if (creds.resellerId <= 0 || (!creds.apiToken && !creds.secretKey)) {
+        return ok(
+          { ok: false, error: 'GameCloud Reseller ID / API credentials are not configured yet' },
+          400
+        );
+      }
+      const page = Math.max(1, Math.floor(Number(body.page) || 1));
+      const limit = Math.max(50, Math.min(500, Math.floor(Number(body.limit) || 500)));
+      const baseOrigin = new URL(creds.launchUrl).origin;
+      const qs = new URLSearchParams({ limit: String(limit), page: String(page) });
+      if (typeof body.search === 'string' && body.search.trim()) {
+        qs.set('search', body.search.trim());
+      }
+      try {
+        const upstream = await fetch(`${baseOrigin}/api/v1/game/games?${qs.toString()}`, {
+          headers: buildGameCloudHeaders(creds),
+        });
+        if (!upstream.ok) {
+          return ok(
+            { ok: false, error: `GameCloud games endpoint returned HTTP ${upstream.status}`, page },
+            400
+          );
+        }
+        const payload = (await upstream.json()) as {
+          data?: GameCloudCatalogRow[];
+          meta?: { total?: number; last_page?: number };
+          pagination?: { total?: number; total_pages?: number; last_page?: number };
+          total?: number;
+        };
+        const rows = Array.isArray(payload.data) ? payload.data : [];
+        const reportedTotalGames =
+          typeof payload.total === 'number'
+            ? payload.total
+            : typeof payload.meta?.total === 'number'
+            ? payload.meta.total
+            : typeof payload.pagination?.total === 'number'
+            ? payload.pagination.total
+            : undefined;
+        const lastPage =
+          payload.meta?.last_page ||
+          payload.pagination?.last_page ||
+          payload.pagination?.total_pages;
+        const hasMore =
+          rows.length >= limit && (typeof lastPage !== 'number' || page < lastPage);
+
+        const merged = mergeGameCloudCatalogChunk(db.games, rows, {
+          providerFilter: body.providerFilter,
+          activeOnly: body.activeOnly !== false,
+          skipSweeps: body.skipSweeps !== false,
+          reactivateExisting: body.reactivateExisting !== false,
+        });
+
+        if (merged.changed) {
+          db.games = merged.games;
+          recordAuditLog(
+            db,
+            admin,
+            'GAMECLOUD_CATALOG_SYNC',
+            `page:${page}`,
+            `fetched=${rows.length}, added=${merged.addedCount}, updated=${merged.updatedCount}, total=${db.games.length}`
+          );
+          await saveDb(env, db);
+        }
+
+        return ok({
+          ok: true,
+          page,
+          fetchedCount: rows.length,
+          addedCount: merged.addedCount,
+          updatedCount: merged.updatedCount,
+          skippedCount: merged.skippedCount,
+          providersAdded: merged.providersAdded,
+          reportedTotalGames,
+          lastPage,
+          hasMore,
+          nextPage: hasMore ? page + 1 : null,
+          totalCatalogGames: db.games.length,
+        });
+      } catch (err) {
+        return ok(
+          {
+            ok: false,
+            error: err instanceof Error ? err.message : 'Unable to reach GameCloud catalog endpoint',
+            page,
+          },
+          502
+        );
+      }
     }
 
     if (method === 'PUT' && rawPath === '/admin/gamecloud/config') {

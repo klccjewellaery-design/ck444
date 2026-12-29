@@ -485,3 +485,120 @@ export async function fetchGameCloudProviderSummary(
   }
 }
 
+export interface GameCloudCatalogPageResponse {
+  ok: boolean;
+  error?: string;
+  page: number;
+  limit: number;
+  rows: Array<Record<string, unknown>>;
+  reportedTotalGames?: number;
+  lastPage?: number;
+  hasMore: boolean;
+}
+
+export async function fetchGameCloudCatalogPage(
+  stored: GameCloudServerConfig,
+  page = 1,
+  limit = 500,
+  search?: string
+): Promise<GameCloudCatalogPageResponse> {
+  const safePage = Math.max(1, Math.floor(Number(page) || 1));
+  const safeLimit = Math.max(50, Math.min(500, Math.floor(Number(limit) || 500)));
+  const effective = resolveEffectiveGameCloudCreds(stored);
+  if (!effective.isConfigured) {
+    return {
+      ok: false,
+      error: 'GameCloud Reseller ID / API credentials are not configured yet',
+      page: safePage,
+      limit: safeLimit,
+      rows: [],
+      hasMore: false,
+    };
+  }
+
+  try {
+    const baseOrigin = new URL(validateHttpsApiUrl(effective.launchUrl)).origin;
+    const qs = new URLSearchParams({
+      limit: String(safeLimit),
+      page: String(safePage),
+    });
+    if (search && search.trim()) {
+      qs.set('search', search.trim());
+    }
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'X-Reseller-ID': String(effective.resellerId),
+    };
+    if (effective.apiToken) {
+      headers['Authorization'] = `Bearer ${effective.apiToken}`;
+      headers['X-API-Token'] = effective.apiToken;
+    }
+    if (effective.secretKey) {
+      headers['X-Secret-Key'] = effective.secretKey;
+    }
+    if (effective.prefixSegment) {
+      headers['X-API-Prefix'] = effective.prefixSegment;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 14000);
+    try {
+      const res = await fetch(`${baseOrigin}/api/v1/game/games?${qs.toString()}`, {
+        headers,
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          error: `GameCloud games endpoint returned HTTP ${res.status}`,
+          page: safePage,
+          limit: safeLimit,
+          rows: [],
+          hasMore: false,
+        };
+      }
+      const json = (await res.json()) as {
+        data?: Array<Record<string, unknown>>;
+        meta?: { total?: number; last_page?: number };
+        pagination?: { total?: number; total_pages?: number; last_page?: number };
+        total?: number;
+      };
+      const rows = Array.isArray(json.data) ? json.data : [];
+      const reportedTotalGames =
+        typeof json.total === 'number'
+          ? json.total
+          : typeof json.meta?.total === 'number'
+          ? json.meta.total
+          : typeof json.pagination?.total === 'number'
+          ? json.pagination.total
+          : undefined;
+      const lastPage =
+        json.meta?.last_page || json.pagination?.last_page || json.pagination?.total_pages;
+      const hasMore =
+        rows.length >= safeLimit && (typeof lastPage !== 'number' || safePage < lastPage);
+
+      return {
+        ok: true,
+        page: safePage,
+        limit: safeLimit,
+        rows,
+        reportedTotalGames,
+        lastPage,
+        hasMore,
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Unable to reach GameCloud catalog endpoint',
+      page: safePage,
+      limit: safeLimit,
+      rows: [],
+      hasMore: false,
+    };
+  }
+}
+
+

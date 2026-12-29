@@ -567,7 +567,7 @@ export const GameCatalog: React.FC<CatalogProps> = ({
       onExternalProviderHandled?.();
     }
   }, [externalProviderCode, onExternalProviderHandled]);
-  const PAGE_SIZE = 25;
+  const PAGE_SIZE = 40;
 
   useEffect(() => {
     if (selectedProviderCode !== 'ALL') {

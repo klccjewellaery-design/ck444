@@ -53,7 +53,12 @@ import {
 } from './src/utils/rbac';
 import { buildCatalogAuditSummary, mergeCatalogGames } from './src/utils/catalogMerge';
 import {
+  type GameCloudCatalogRow,
+  mergeGameCloudCatalogChunk,
+} from './src/utils/gameCloudCatalogMapper';
+import {
   DEFAULT_GAMECLOUD_CONFIG,
+  fetchGameCloudCatalogPage,
   fetchGameCloudProviderSummary,
   GameCloudServerConfig,
   launchGameCloudGame,
@@ -3322,6 +3327,100 @@ async function startServer() {
     res.json({
       local,
       live,
+    });
+  });
+
+  app.post('/api/admin/gamecloud/activate-all', (req, res) => {
+    const actor = getReqUser(req);
+    let activatedCount = 0;
+    for (const g of db.games || []) {
+      if (g.active === false) {
+        g.active = true;
+        activatedCount += 1;
+      }
+    }
+    if (activatedCount > 0) {
+      recordAuditLog(
+        actor,
+        'GAMES_ACTIVATE_ALL',
+        `count:${activatedCount}`,
+        `Activated ${activatedCount} previously inactive games`
+      );
+      saveDb(db);
+    }
+    res.json({
+      ok: true,
+      activatedCount,
+      local: buildCatalogAuditSummary(db.games || []),
+    });
+  });
+
+  app.post('/api/admin/gamecloud/sync-catalog', async (req, res) => {
+    const actor = getReqUser(req);
+    ensureGameCloudState();
+    const body = (req.body || {}) as {
+      page?: number;
+      limit?: number;
+      providerFilter?: string;
+      search?: string;
+      activeOnly?: boolean;
+      skipSweeps?: boolean;
+      reactivateExisting?: boolean;
+    };
+    const page = Math.max(1, Math.floor(Number(body.page) || 1));
+    const limit = Math.max(50, Math.min(500, Math.floor(Number(body.limit) || 500)));
+
+    const pageRes = await fetchGameCloudCatalogPage(
+      db.gameCloudConfig,
+      page,
+      limit,
+      typeof body.search === 'string' ? body.search : undefined
+    );
+    if (!pageRes.ok) {
+      return res.status(400).json({
+        ok: false,
+        error: pageRes.error || 'Failed to fetch GameCloud catalog page',
+        page,
+      });
+    }
+
+    const merged = mergeGameCloudCatalogChunk(
+      db.games,
+      pageRes.rows as GameCloudCatalogRow[],
+      {
+        providerFilter: body.providerFilter,
+        activeOnly: body.activeOnly !== false,
+        skipSweeps: body.skipSweeps !== false,
+        reactivateExisting: body.reactivateExisting !== false,
+      }
+    );
+
+    if (merged.changed) {
+      db.games = merged.games;
+      saveDb(db);
+    }
+    if (page === 1 || merged.addedCount > 0 || merged.updatedCount > 0) {
+      recordAuditLog(
+        actor,
+        'GAMECLOUD_CATALOG_SYNC',
+        `page:${page}`,
+        `fetched=${pageRes.rows.length}, added=${merged.addedCount}, updated=${merged.updatedCount}, total=${db.games.length}`
+      );
+    }
+
+    res.json({
+      ok: true,
+      page,
+      fetchedCount: pageRes.rows.length,
+      addedCount: merged.addedCount,
+      updatedCount: merged.updatedCount,
+      skippedCount: merged.skippedCount,
+      providersAdded: merged.providersAdded,
+      reportedTotalGames: pageRes.reportedTotalGames,
+      lastPage: pageRes.lastPage,
+      hasMore: pageRes.hasMore,
+      nextPage: pageRes.hasMore ? page + 1 : null,
+      totalCatalogGames: db.games.length,
     });
   });
 
