@@ -131,10 +131,13 @@ interface EdgeDb {
   gameCloudConfig: GameCloudServerConfig;
   gameCloudLedger: GameCloudLedgerEntry[];
   processedGameCloudTxns: string[];
+  gamesVersion?: number;
+  gamesSplit?: boolean;
   auditLogs: AdminAuditLog[];
 }
 
 const KV_DB_KEY = 'nagodjet_db_v1';
+const KV_GAMES_KEY = 'nagodjet_games_v1';
 const SESSION_COOKIE_NAME = 'nj_session';
 const DEFAULT_GAMECLOUD_LAUNCH_URL = 'https://api.gamecloudapi.com/api/v1/game/launch';
 const DEFAULT_GAMECLOUD_RESELLER_ID = 371;
@@ -143,6 +146,9 @@ const DEFAULT_FALLBACK_SECRET = 'nagodjet-edge-hmac-secret-2026-v1';
 
 const otpStore = new Map<string, { code: string; expiresAt: number }>();
 let memoryDb: EdgeDb | null = null;
+let cachedGames: GameItem[] | null = null;
+let cachedGamesVersion: number | null = null;
+let gamesPersistedSeparately = false;
 
 function todayKey(): string {
   return new Date().toISOString().slice(0, 10);
@@ -350,15 +356,58 @@ function createInitialDb(): EdgeDb {
   };
 }
 
+function mergeAndNormalizeGamesOnce(rawGames: GameItem[] | undefined): GameItem[] {
+  const merged = mergeCatalogGames(rawGames, DEFAULT_GAMES);
+  const norm = normalizeCatalogProviders(merged.games);
+  return norm.games;
+}
+
 async function loadDb(env: CfEnv): Promise<EdgeDb> {
   if (env.NAGODJET_KV) {
     try {
       const stored = (await env.NAGODJET_KV.get(KV_DB_KEY, 'json')) as Partial<EdgeDb> | null;
       if (stored && Array.isArray(stored.users) && stored.settings) {
         const seed = createInitialDb();
+        const storedVersion =
+          typeof stored.gamesVersion === 'number' ? stored.gamesVersion : 0;
+        let games: GameItem[];
+
+        if (cachedGames && cachedGames.length > 0 && cachedGamesVersion === storedVersion) {
+          games = cachedGames;
+          if (stored.gamesSplit === true) {
+            gamesPersistedSeparately = true;
+          }
+        } else if (stored.gamesSplit === true) {
+          const kvGames = (await env.NAGODJET_KV.get(KV_GAMES_KEY, 'json')) as GameItem[] | null;
+          if (Array.isArray(kvGames) && kvGames.length > 0) {
+            games = mergeAndNormalizeGamesOnce(kvGames);
+            gamesPersistedSeparately = true;
+          } else if (Array.isArray(stored.games) && stored.games.length > 0) {
+            games = mergeAndNormalizeGamesOnce(stored.games);
+            gamesPersistedSeparately = false;
+          } else {
+            games = mergeAndNormalizeGamesOnce(cachedGames || DEFAULT_GAMES);
+            gamesPersistedSeparately = false;
+          }
+          cachedGames = games;
+          cachedGamesVersion = storedVersion;
+        } else {
+          // Legacy single-key KV blob: migrate lazily on next saveDb without losing a single game
+          const rawGames = Array.isArray(stored.games) && stored.games.length > 0
+            ? stored.games
+            : DEFAULT_GAMES;
+          games = mergeAndNormalizeGamesOnce(rawGames);
+          cachedGames = games;
+          cachedGamesVersion = storedVersion;
+          gamesPersistedSeparately = false;
+        }
+
         memoryDb = {
           ...seed,
           ...stored,
+          games,
+          gamesVersion: storedVersion,
+          gamesSplit: gamesPersistedSeparately,
           settings: { ...seed.settings, ...stored.settings },
           gameCloudConfig: { ...seed.gameCloudConfig, ...(stored.gameCloudConfig || {}) },
           auditLogs: Array.isArray(stored.auditLogs) ? stored.auditLogs : [],
@@ -375,11 +424,6 @@ async function loadDb(env: CfEnv): Promise<EdgeDb> {
           rootKv.role = 'super_admin';
           rootKv.permissions = getDefaultPermissionsForRole('super_admin');
         }
-        const mergedKv = mergeCatalogGames(memoryDb.games, DEFAULT_GAMES);
-        const normKv = normalizeCatalogProviders(mergedKv.games);
-        if (mergedKv.changed || normKv.changed) {
-          memoryDb.games = normKv.games;
-        }
         return memoryDb;
       }
     } catch {
@@ -389,6 +433,11 @@ async function loadDb(env: CfEnv): Promise<EdgeDb> {
   if (!memoryDb) {
     memoryDb = createInitialDb();
   }
+  if (!cachedGames || cachedGames.length === 0) {
+    cachedGames = mergeAndNormalizeGamesOnce(memoryDb.games);
+    cachedGamesVersion = memoryDb.gamesVersion || 0;
+  }
+  memoryDb.games = cachedGames;
   if (resolveEffectiveGameCloud(memoryDb.gameCloudConfig, env).hasEnvCreds) {
     memoryDb.gameCloudConfig.enabled = true;
   }
@@ -397,19 +446,56 @@ async function loadDb(env: CfEnv): Promise<EdgeDb> {
     rootMem.role = 'super_admin';
     rootMem.permissions = getDefaultPermissionsForRole('super_admin');
   }
-  const mergedMem = mergeCatalogGames(memoryDb.games, DEFAULT_GAMES);
-  const normMem = normalizeCatalogProviders(mergedMem.games);
-  if (mergedMem.changed || normMem.changed) {
-    memoryDb.games = normMem.games;
-  }
   return memoryDb;
 }
 
-async function saveDb(env: CfEnv, db: EdgeDb): Promise<void> {
+async function saveDb(
+  env: CfEnv,
+  db: EdgeDb,
+  options: { saveGames?: boolean } = {}
+): Promise<void> {
   memoryDb = db;
+  const shouldSaveGames = Boolean(options.saveGames) || !gamesPersistedSeparately;
+
+  if (options.saveGames) {
+    db.gamesVersion = Date.now();
+    cachedGames = db.games;
+    cachedGamesVersion = db.gamesVersion;
+  } else if (!cachedGames) {
+    cachedGames = db.games;
+    cachedGamesVersion = db.gamesVersion || 0;
+  }
+
   if (env.NAGODJET_KV) {
+    let splitReady = gamesPersistedSeparately;
+    if (shouldSaveGames) {
+      try {
+        await env.NAGODJET_KV.put(KV_GAMES_KEY, JSON.stringify(db.games));
+        gamesPersistedSeparately = true;
+        splitReady = true;
+        cachedGames = db.games;
+        cachedGamesVersion = db.gamesVersion || 0;
+      } catch {
+        // Never strip legacy stored.games if separate KV write failed
+        splitReady = false;
+      }
+    }
+
     try {
-      await env.NAGODJET_KV.put(KV_DB_KEY, JSON.stringify(db));
+      if (splitReady) {
+        const { games: _omitGames, ...lightweightDb } = db;
+        await env.NAGODJET_KV.put(
+          KV_DB_KEY,
+          JSON.stringify({
+            ...lightweightDb,
+            games: [],
+            gamesSplit: true,
+            gamesVersion: db.gamesVersion || 0,
+          })
+        );
+      } else {
+        await env.NAGODJET_KV.put(KV_DB_KEY, JSON.stringify(db));
+      }
     } catch {
       // Keep isolate memory copy if KV write quota/error occurs
     }
@@ -853,11 +939,12 @@ export async function onRequest(context: CfContext): Promise<Response> {
     return new Response(null, { status: 204, headers: cors });
   }
 
-  const rawPath = url.pathname.replace(/^\/api\/?/, '/').replace(/\/+$/, '') || '/';
-  const db = await loadDb(env);
-
   const ok = (data: unknown, status = 200, extra: Record<string, string> = {}) =>
     jsonResponse(data, status, { ...cors, ...extra });
+
+  try {
+  const rawPath = url.pathname.replace(/^\/api\/?/, '/').replace(/\/+$/, '') || '/';
+  const db = await loadDb(env);
 
   // ==================== PUBLIC BOOTSTRAP & DAILY WHEEL ====================
   if (method === 'GET' && rawPath === '/bootstrap') {
@@ -1519,6 +1606,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
     }
     const game = db.games.find((g) => g.id === body.gameId);
     let gameUid = (body.gameCode || game?.gameCode || '').trim();
+    let gameCodeRepaired = false;
     if (!/^[a-f0-9]{32}$/i.test(gameUid) && game?.title) {
       try {
         const baseOrigin = new URL(creds.launchUrl).origin;
@@ -1542,6 +1630,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
           if (pick?.game_uid && /^[a-f0-9]{32}$/i.test(pick.game_uid)) {
             gameUid = pick.game_uid.toLowerCase();
             game.gameCode = gameUid;
+            gameCodeRepaired = true;
           }
         }
       } catch {
@@ -1564,28 +1653,57 @@ export async function onRequest(context: CfContext): Promise<Response> {
           home_url: body.homeUrl || creds.homeUrl || url.origin,
         }),
       });
-      const resp = (await upstream.json().catch(() => ({}))) as {
+      const rawText = await upstream.text();
+      let resp: {
         status?: string;
         game_launch_url?: string;
         message?: string;
         error?: string;
-      };
+        msg?: string;
+        detail?: string;
+      } = {};
+      try {
+        resp = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        resp = {};
+      }
       if (resp.status === 'SUCCESS' && resp.game_launch_url) {
-        db.gameCloudConfig.lastLaunchAt = new Date().toISOString();
+        const nowIso = new Date().toISOString();
+        const prevTs = db.gameCloudConfig.lastLaunchAt
+          ? Date.parse(db.gameCloudConfig.lastLaunchAt)
+          : 0;
+        const shouldSave =
+          gameCodeRepaired || Boolean(db.gameCloudConfig.lastError) || Date.now() - prevTs > 60_000;
+        db.gameCloudConfig.lastLaunchAt = nowIso;
         db.gameCloudConfig.lastError = undefined;
-        await saveDb(env, db);
+        if (shouldSave) {
+          await saveDb(env, db, { saveGames: gameCodeRepaired });
+        }
         return ok({ launched: true, launchUrl: resp.game_launch_url, gameUid, provider: 'gamecloud' });
       }
-      const errReason = resp.message || resp.error || `HTTP ${upstream.status}: Launch unavailable`;
-      db.gameCloudConfig.lastError = `[${gameUid}] ${errReason}`;
-      db.gameCloudConfig.lastErrorAt = new Date().toISOString();
-      await saveDb(env, db);
+      const rawSnippet = rawText
+        ? rawText.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140)
+        : '';
+      const errReason =
+        resp.message ||
+        resp.error ||
+        resp.msg ||
+        resp.detail ||
+        `HTTP ${upstream.status}: ${rawSnippet || 'Launch unavailable'}`;
+      const nextErr = `[${gameUid}] ${errReason}`;
+      if (gameCodeRepaired || db.gameCloudConfig.lastError !== nextErr) {
+        db.gameCloudConfig.lastError = nextErr;
+        db.gameCloudConfig.lastErrorAt = new Date().toISOString();
+        await saveDb(env, db, { saveGames: gameCodeRepaired });
+      }
       return ok({ launched: false, reason: errReason });
     } catch (err) {
       const errReason = err instanceof Error ? err.message : 'GameCloud request failed';
-      db.gameCloudConfig.lastError = errReason;
-      db.gameCloudConfig.lastErrorAt = new Date().toISOString();
-      await saveDb(env, db);
+      if (gameCodeRepaired || db.gameCloudConfig.lastError !== errReason) {
+        db.gameCloudConfig.lastError = errReason;
+        db.gameCloudConfig.lastErrorAt = new Date().toISOString();
+        await saveDb(env, db, { saveGames: gameCodeRepaired });
+      }
       return ok({ launched: false, reason: errReason });
     }
   }
@@ -2143,7 +2261,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
       };
       db.games.unshift(game);
       recordAuditLog(db, admin, 'GAME_CREATED', game.title, game.provider);
-      await saveDb(env, db);
+      await saveDb(env, db, { saveGames: true });
       return ok({ game });
     }
 
@@ -2157,7 +2275,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
       if (idx !== -1) {
         db.games[idx].isHot = desired;
         if (desired) db.games[idx].active = true;
-        await saveDb(env, db);
+        await saveDb(env, db, { saveGames: true });
         return ok({ game: db.games[idx], action: 'updated' });
       }
       const created: GameItem = {
@@ -2180,7 +2298,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
         image: body.game.image,
       };
       db.games.unshift(created);
-      await saveDb(env, db);
+      await saveDb(env, db, { saveGames: true });
       return ok({ game: created, action: 'created' });
     }
 
@@ -2191,12 +2309,12 @@ export async function onRequest(context: CfContext): Promise<Response> {
         if (idx === -1) return ok({ error: 'Game not found' }, 404);
         const body = await readJson<Partial<GameItem>>(req);
         db.games[idx] = { ...db.games[idx], ...body, id: db.games[idx].id };
-        await saveDb(env, db);
+        await saveDb(env, db, { saveGames: true });
         return ok({ game: db.games[idx] });
       }
       if (method === 'DELETE') {
         db.games = db.games.filter((g) => g.id !== gameIdMatch.id);
-        await saveDb(env, db);
+        await saveDb(env, db, { saveGames: true });
         return ok({ ok: true });
       }
     }
@@ -2584,7 +2702,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
           `count:${activatedCount}`,
           `Activated ${activatedCount} previously inactive games`
         );
-        await saveDb(env, db);
+        await saveDb(env, db, { saveGames: true });
       }
       return ok({
         ok: true,
@@ -2665,7 +2783,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
             `page:${page}`,
             `fetched=${rows.length}, added=${merged.addedCount}, updated=${merged.updatedCount}, total=${db.games.length}`
           );
-          await saveDb(env, db);
+          await saveDb(env, db, { saveGames: true });
         }
 
         return ok({
@@ -2795,4 +2913,8 @@ export async function onRequest(context: CfContext): Promise<Response> {
   }
 
   return ok({ error: `API route not found: ${method} /api${rawPath}` }, 404);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unexpected server error';
+    return ok({ error: message, reason: message }, 500);
+  }
 }

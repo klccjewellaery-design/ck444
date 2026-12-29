@@ -2921,7 +2921,7 @@ async function startServer() {
         homeUrl?: string;
       };
       const targetUserId = userId || authUser?.id;
-      if (!authUser || (authUser.id !== targetUserId && authUser.role !== 'admin')) {
+      if (!authUser || (authUser.id !== targetUserId && !isAdminTier(authUser.role))) {
         return res.status(403).json({ launched: false, error: 'অনুমতি নেই!' });
       }
       const user = db.users.find((u) => u.id === targetUserId);
@@ -2974,7 +2974,12 @@ async function startServer() {
         });
       }
 
-      const errReason = resp.message || resp.error || 'Unable to retrieve GameCloud launch URL';
+      const errReason =
+        resp.message ||
+        resp.error ||
+        resp.msg ||
+        resp.detail ||
+        'Unable to retrieve GameCloud launch URL';
       db.gameCloudConfig.lastError = `[${gameUid}] ${errReason}`;
       db.gameCloudConfig.lastErrorAt = new Date().toISOString();
       saveDb(db);

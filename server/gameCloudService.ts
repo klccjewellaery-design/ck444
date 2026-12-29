@@ -278,6 +278,8 @@ export interface GameCloudLaunchResponse {
   game_launch_url?: string;
   message?: string;
   error?: string;
+  msg?: string;
+  detail?: string;
 }
 
 export async function launchGameCloudGame(
@@ -345,11 +347,16 @@ export async function launchGameCloudGame(
     try {
       json = JSON.parse(text) as GameCloudLaunchResponse;
     } catch {
-      throw new Error(`GameCloud API returned non-JSON response (HTTP ${res.status})`);
+      const snippet = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+      throw new Error(
+        `GameCloud API returned non-JSON response (HTTP ${res.status}${snippet ? `: ${snippet}` : ''})`
+      );
     }
 
     if (!res.ok) {
-      throw new Error(json.message || json.error || `GameCloud API HTTP ${res.status}`);
+      throw new Error(
+        json.message || json.error || json.msg || json.detail || `GameCloud API HTTP ${res.status}`
+      );
     }
 
     if (json.game_launch_url) {

@@ -606,13 +606,44 @@ export default function App() {
           );
           return;
         }
-        const json = await res.json().catch(() => ({}));
-        if (json.launched && typeof json.launchUrl === 'string') {
+        const rawText = await res.text();
+        let json: {
+          launched?: boolean;
+          launchUrl?: string;
+          reason?: string;
+          error?: string;
+          message?: string;
+          msg?: string;
+        } = {};
+        try {
+          json = rawText ? JSON.parse(rawText) : {};
+        } catch {
+          json = {};
+        }
+        if (res.ok && json.launched && typeof json.launchUrl === 'string') {
           setLiveLaunchUrl(json.launchUrl);
           setLaunchedGame(game);
           return;
         }
-        const failReason = json.reason || json.error || 'GameCloud API could not start this game';
+        const rawSnippet =
+          !res.ok && rawText && !json.reason && !json.error && !json.message && !json.msg
+            ? rawText.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)
+            : '';
+        let failReason =
+          json.reason ||
+          json.error ||
+          json.message ||
+          json.msg ||
+          (rawSnippet
+            ? `HTTP ${res.status}: ${rawSnippet}`
+            : !res.ok
+            ? `HTTP ${res.status} server error`
+            : 'GameCloud API could not start this game');
+        if (failReason === 'gamecloud_not_enabled') {
+          failReason = isBangla
+            ? 'এই সার্ভারে GameCloud API সেটআপ/সক্রিয় করা নেই'
+            : 'GameCloud API is not enabled/configured on this server';
+        }
         if (gameCloudStatus.strictLiveMode) {
           showToastNotification(
             isBangla
