@@ -12,6 +12,7 @@ import { CategoryId, GameItem } from '../types';
 import type { PublicCatalogSummary } from '../utils/gameCloudCatalogMapper';
 import { PROVIDERS } from '../data/mockData';
 import { sound } from '../utils/soundEffects';
+import { GamePosterArtwork } from './GamePosterArtwork';
 
 interface CatalogProps {
   games: GameItem[];
@@ -36,326 +37,6 @@ const SECTION_CONFIG: Array<{ id: CategoryId; titleBn: string; titleEn: string }
   { id: 'my_games', titleBn: 'মাই গেমস', titleEn: 'My Games' },
 ];
 
-const IllustratedPosterArtwork: React.FC<{ game: GameItem }> = ({ game }) => {
-  const id = game.id;
-  const accent = game.coverAccent || '#ffe600';
-
-  // Crash / Mines / Plinko / Go Rush
-  if (id.includes('mines')) {
-    return (
-      <svg viewBox="0 0 300 400" className="absolute inset-0 w-full h-full group-hover:scale-105 transition-transform duration-500" preserveAspectRatio="xMidYMid slice">
-        <defs>
-          <radialGradient id={`bg-${id}`} cx="50%" cy="40%" r="70%">
-            <stop offset="0%" stopColor="#0f4c5c" />
-            <stop offset="60%" stopColor="#071f2b" />
-            <stop offset="100%" stopColor="#020912" />
-          </radialGradient>
-        </defs>
-        <rect width="300" height="400" fill={`url(#bg-${id})`} />
-        {/* 4x4 Mines Tile Grid */}
-        {[0, 1, 2, 3].map((r) =>
-          [0, 1, 2, 3].map((c) => {
-            const x = 46 + c * 54;
-            const y = 66 + r * 54;
-            const isStar = (r === 0 && c === 1) || (r === 1 && c === 2) || (r === 2 && c === 0) || (r === 2 && c === 3);
-            const isBomb = (r === 1 && c === 1) || (r === 3 && c === 2);
-            return (
-              <g key={`${r}-${c}`} transform={`translate(${x} ${y})`}>
-                <rect
-                  width="46"
-                  height="46"
-                  rx="9"
-                  fill={isBomb ? '#7f1d1d' : isStar ? '#b45309' : '#0c3b47'}
-                  stroke={isBomb ? '#f87171' : isStar ? '#fde047' : '#166b7a'}
-                  strokeWidth="2"
-                />
-                {isStar && (
-                  <polygon points="23,7 27,17 38,18 30,25 32,36 23,30 14,36 16,25 8,18 19,17" fill="#fef08a" />
-                )}
-                {isBomb && (
-                  <>
-                    <circle cx="23" cy="25" r="10" fill="#111827" stroke="#f87171" strokeWidth="2" />
-                    <path d="M23 15 L29 9" stroke="#fde047" strokeWidth="2.5" strokeLinecap="round" />
-                  </>
-                )}
-              </g>
-            );
-          })
-        )}
-      </svg>
-    );
-  }
-
-  if (id.includes('plinko') || id.includes('go-rush')) {
-    return (
-      <svg viewBox="0 0 300 400" className="absolute inset-0 w-full h-full group-hover:scale-105 transition-transform duration-500" preserveAspectRatio="xMidYMid slice">
-        <defs>
-          <radialGradient id={`bg-${id}`} cx="50%" cy="38%" r="72%">
-            <stop offset="0%" stopColor={id.includes('plinko') ? '#047857' : '#6d28d9'} />
-            <stop offset="60%" stopColor="#082f3a" />
-            <stop offset="100%" stopColor="#020b12" />
-          </radialGradient>
-        </defs>
-        <rect width="300" height="400" fill={`url(#bg-${id})`} />
-        {id.includes('plinko') ? (
-          <>
-            {[0, 1, 2, 3, 4, 5].map((row) =>
-              Array.from({ length: row + 2 }).map((_, col) => {
-                const cx = 150 - (row + 1) * 18 + col * 36;
-                const cy = 78 + row * 32;
-                return <circle key={`${row}-${col}`} cx={cx} cy={cy} r="5" fill="#e2e8f0" opacity="0.85" />;
-              })
-            )}
-            <circle cx="150" cy="142" r="14" fill="#fde047" stroke="#fff" strokeWidth="2.5" />
-            <circle cx="170" cy="206" r="12" fill="#34d399" stroke="#fff" strokeWidth="2" />
-            <rect x="44" y="268" width="44" height="22" rx="5" fill="#dc2626" />
-            <rect x="98" y="268" width="44" height="22" rx="5" fill="#f59e0b" />
-            <rect x="152" y="268" width="44" height="22" rx="5" fill="#10b981" />
-            <rect x="206" y="268" width="44" height="22" rx="5" fill="#dc2626" />
-          </>
-        ) : (
-          <>
-            <path d="M50 250 Q150 210 235 82" fill="none" stroke="#fb923c" strokeWidth="6" strokeLinecap="round" />
-            <polygon points="242,68 212,92 232,110" fill="#fde047" />
-            <circle cx="150" cy="165" r="52" fill="#f97316" opacity="0.18" />
-            <text x="150" y="176" textAnchor="middle" fill="#fde047" fontSize="34" fontWeight="900">100x</text>
-          </>
-        )}
-      </svg>
-    );
-  }
-
-  // Slots without raster images
-  if (game.category === 'slots') {
-    return (
-      <svg viewBox="0 0 300 400" className="absolute inset-0 w-full h-full group-hover:scale-105 transition-transform duration-500" preserveAspectRatio="xMidYMid slice">
-        <defs>
-          <radialGradient id={`bg-${id}`} cx="50%" cy="38%" r="72%">
-            <stop offset="0%" stopColor={accent} stopOpacity="0.55" />
-            <stop offset="50%" stopColor="#3b0764" stopOpacity="0.7" />
-            <stop offset="100%" stopColor="#090d16" />
-          </radialGradient>
-        </defs>
-        <rect width="300" height="400" fill="#0f172a" />
-        <rect width="300" height="400" fill={`url(#bg-${id})`} />
-        <circle cx="150" cy="155" r="98" fill={accent} opacity="0.15" />
-        <circle cx="150" cy="155" r="76" fill="none" stroke={accent} strokeWidth="2.5" strokeDasharray="10 6" opacity="0.65" />
-        {id.includes('777') ? (
-          <g transform="translate(150 165)">
-            <text x="-48" y="12" textAnchor="middle" fill="#fef08a" fontSize="62" fontWeight="900" stroke="#991b1b" strokeWidth="3">7</text>
-            <text x="48" y="12" textAnchor="middle" fill="#fef08a" fontSize="62" fontWeight="900" stroke="#991b1b" strokeWidth="3">7</text>
-            <text x="0" y="18" textAnchor="middle" fill="#fde047" fontSize="78" fontWeight="900" stroke="#7f1d1d" strokeWidth="3.5">7</text>
-          </g>
-        ) : id.includes('fortune-gems') || id.includes('aztec') || id.includes('empire') || id.includes('pharaoh') ? (
-          <g transform="translate(150 155)">
-            <polygon points="0,-68 58,-18 36,56 -36,56 -58,-18" fill={accent} stroke="#fffbeb" strokeWidth="3" />
-            <polygon points="0,-48 38,-12 24,38 -24,38 -38,-12" fill="#ffffff" opacity="0.28" />
-            <circle cx="-62" cy="48" r="14" fill="#fde047" stroke="#fff" strokeWidth="2" />
-            <circle cx="64" cy="-38" r="11" fill="#fde047" stroke="#fff" strokeWidth="2" />
-          </g>
-        ) : (
-          <g transform="translate(150 152)">
-            <path d="M-56 36 L-44 -34 L-14 4 L0 -46 L14 4 L44 -34 L56 36 Z" fill={accent} stroke="#fffbeb" strokeWidth="3" />
-            <rect x="-54" y="40" width="108" height="16" rx="6" fill="#fde047" stroke="#78350f" strokeWidth="2" />
-            <circle cx="0" cy="-52" r="9" fill="#f43f5e" stroke="#fff" strokeWidth="2" />
-          </g>
-        )}
-      </svg>
-    );
-  }
-
-  // Live Casino
-  if (game.category === 'live') {
-    return (
-      <svg viewBox="0 0 300 400" className="absolute inset-0 w-full h-full group-hover:scale-105 transition-transform duration-500" preserveAspectRatio="xMidYMid slice">
-        <defs>
-          <radialGradient id={`bg-${id}`} cx="50%" cy="38%" r="70%">
-            <stop offset="0%" stopColor={id.includes('monopoly') || id.includes('blackjack') ? '#065f46' : '#9d174d'} />
-            <stop offset="55%" stopColor="#3b0724" />
-            <stop offset="100%" stopColor="#12030b" />
-          </radialGradient>
-          <linearGradient id={`gold-${id}`} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#fef08a" />
-            <stop offset="50%" stopColor="#f59e0b" />
-            <stop offset="100%" stopColor="#b45309" />
-          </linearGradient>
-        </defs>
-        <rect width="300" height="400" fill={`url(#bg-${id})`} />
-        <circle cx="150" cy="150" r="110" fill={accent} opacity="0.16" />
-        <circle cx="150" cy="150" r="78" fill="none" stroke={`url(#gold-${id})`} strokeWidth="2.5" opacity="0.6" />
-        <g transform="translate(82 95) rotate(-14)">
-          <rect width="74" height="106" rx="10" fill="#fffdf7" stroke="#f59e0b" strokeWidth="2.5" />
-          <text x="12" y="28" fill="#be123c" fontSize="22" fontWeight="900">{id.includes('blackjack') ? 'A' : 'Q'}</text>
-          <path d="M37 44 C37 37, 25 37, 25 46 C25 56, 37 64, 37 68 C37 64, 49 56, 49 46 C49 37, 37 37, 37 44Z" fill="#e11d48" />
-        </g>
-        <g transform="translate(142 82) rotate(12)">
-          <rect width="74" height="106" rx="10" fill="#fffdf7" stroke="#f59e0b" strokeWidth="2.5" />
-          <text x="12" y="28" fill="#111827" fontSize="22" fontWeight="900">{id.includes('blackjack') ? 'K' : '9'}</text>
-          <polygon points="37,42 50,58 37,74 24,58" fill="#0f172a" />
-        </g>
-        <g transform="translate(150 228)">
-          <circle cx="-42" cy="8" r="24" fill="#be123c" stroke="#fde047" strokeWidth="3" strokeDasharray="8 5" />
-          <circle cx="44" cy="10" r="24" fill="#047857" stroke="#fde047" strokeWidth="3" strokeDasharray="8 5" />
-          <circle cx="0" cy="0" r="28" fill={`url(#gold-${id})`} stroke="#fffbeb" strokeWidth="3" strokeDasharray="9 5" />
-          <text x="0" y="6" textAnchor="middle" fill="#451a03" fontSize="14" fontWeight="900">LIVE</text>
-        </g>
-      </svg>
-    );
-  }
-
-  // Poker / Ludo / Dice / My Games 7Up7Down
-  if (game.category === 'poker' || game.category === 'my_games' || id.includes('7up')) {
-    return (
-      <svg viewBox="0 0 300 400" className="absolute inset-0 w-full h-full group-hover:scale-105 transition-transform duration-500" preserveAspectRatio="xMidYMid slice">
-        <defs>
-          <radialGradient id={`bg-${id}`} cx="50%" cy="40%" r="70%">
-            <stop offset="0%" stopColor={id.includes('7up') ? '#b45309' : id.includes('ludo') ? '#1d4ed8' : '#065f46'} />
-            <stop offset="60%" stopColor="#022c22" />
-            <stop offset="100%" stopColor="#020617" />
-          </radialGradient>
-        </defs>
-        <rect width="300" height="400" fill={`url(#bg-${id})`} />
-        <ellipse cx="150" cy="165" rx="120" ry="88" fill="#047857" opacity="0.35" stroke="#fbbf24" strokeWidth="3" />
-        {id.includes('ludo') || id.includes('7up') ? (
-          <g transform="translate(150 155)">
-            <rect x="-56" y="-50" width="52" height="52" rx="12" fill="#fffbeb" stroke="#f59e0b" strokeWidth="3" transform="rotate(-12)" />
-            <circle cx="-38" cy="-32" r="5" fill="#dc2626" />
-            <circle cx="-20" cy="-16" r="5" fill="#dc2626" />
-            <rect x="6" y="-36" width="54" height="54" rx="12" fill="#fef08a" stroke="#b45309" strokeWidth="3" transform="rotate(14)" />
-            <text x="32" y="-2" textAnchor="middle" fill="#451a03" fontSize="22" fontWeight="900">7</text>
-          </g>
-        ) : (
-          <>
-            <g transform="translate(65 102) rotate(-18)">
-              <rect width="62" height="90" rx="8" fill="#ffffff" stroke="#cbd5e1" strokeWidth="2" />
-              <text x="10" y="25" fill="#0f172a" fontSize="19" fontWeight="900">K♠</text>
-            </g>
-            <g transform="translate(115 84) rotate(-2)">
-              <rect width="64" height="94" rx="8" fill="#ffffff" stroke="#f59e0b" strokeWidth="2.5" />
-              <text x="10" y="26" fill="#0f172a" fontSize="20" fontWeight="900">A♠</text>
-              <path d="M32 42 C24 54 16 58 22 66 C26 70 30 67 32 64 C34 67 38 70 42 66 C48 58 40 54 32 42 Z" fill="#0f172a" />
-            </g>
-            <g transform="translate(166 96) rotate(16)">
-              <rect width="62" height="90" rx="8" fill="#ffffff" stroke="#cbd5e1" strokeWidth="2" />
-              <text x="10" y="25" fill="#dc2626" fontSize="19" fontWeight="900">A♥</text>
-            </g>
-          </>
-        )}
-        <g transform="translate(150 238)">
-          <ellipse cx="0" cy="12" rx="46" ry="12" fill="#b45309" />
-          <ellipse cx="0" cy="5" rx="46" ry="12" fill="#f59e0b" stroke="#fef3c7" strokeWidth="1.5" />
-          <ellipse cx="0" cy="-2" rx="46" ry="12" fill="#fde047" stroke="#b45309" strokeWidth="2" />
-          <text x="0" y="2" textAnchor="middle" fill="#451a03" fontSize="11" fontWeight="900">{id.includes('7up') ? '7 UP/DOWN' : 'DEAL'}</text>
-        </g>
-      </svg>
-    );
-  }
-
-  // Fishing
-  if (game.category === 'fishing') {
-    return (
-      <svg viewBox="0 0 300 400" className="absolute inset-0 w-full h-full group-hover:scale-105 transition-transform duration-500" preserveAspectRatio="xMidYMid slice">
-        <defs>
-          <linearGradient id={`bg-${id}`} x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#0e7490" />
-            <stop offset="55%" stopColor="#0f3d4c" />
-            <stop offset="100%" stopColor="#041923" />
-          </linearGradient>
-          <linearGradient id={`dgold-${id}`} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#fef08a" />
-            <stop offset="50%" stopColor={accent} />
-            <stop offset="100%" stopColor="#ea580c" />
-          </linearGradient>
-        </defs>
-        <rect width="300" height="400" fill={`url(#bg-${id})`} />
-        <circle cx="150" cy="145" r="95" fill="#22d3ee" opacity="0.16" />
-        <circle cx="62" cy="95" r="8" fill="#a5f3fc" opacity="0.4" />
-        <circle cx="242" cy="118" r="11" fill="#a5f3fc" opacity="0.35" />
-        <path
-          d="M72 182 C84 122, 145 86, 206 112 C232 124, 240 156, 212 172 C192 184, 160 162, 134 182 C110 202, 136 226, 178 214 C150 240, 90 236, 72 182 Z"
-          fill={`url(#dgold-${id})`}
-          stroke="#fffbeb"
-          strokeWidth="2.5"
-        />
-        <circle cx="195" cy="132" r="6" fill="#7f1d1d" />
-        <circle cx="150" cy="245" r="26" fill={`url(#dgold-${id})`} stroke="#fef9c3" strokeWidth="3" />
-        <text x="150" y="251" textAnchor="middle" fill="#451a03" fontSize="14" fontWeight="900">{game.maxMultiplier}</text>
-      </svg>
-    );
-  }
-
-  // Cricket / Sports
-  if (game.category === 'sports' || game.category === 'cricket') {
-    return (
-      <svg viewBox="0 0 300 400" className="absolute inset-0 w-full h-full group-hover:scale-105 transition-transform duration-500" preserveAspectRatio="xMidYMid slice">
-        <defs>
-          <radialGradient id={`bg-${id}`} cx="50%" cy="38%" r="72%">
-            <stop offset="0%" stopColor="#059669" />
-            <stop offset="55%" stopColor="#064e3b" />
-            <stop offset="100%" stopColor="#021814" />
-          </radialGradient>
-        </defs>
-        <rect width="300" height="400" fill={`url(#bg-${id})`} />
-        <ellipse cx="150" cy="160" rx="112" ry="74" fill="none" stroke="#4ade80" strokeWidth="2.5" opacity="0.45" />
-        <circle cx="150" cy="152" r="46" fill="#fde047" stroke="#fffbeb" strokeWidth="3" />
-        <text x="150" y="160" textAnchor="middle" fill="#064e3b" fontSize="22" fontWeight="900">LIVE</text>
-      </svg>
-    );
-  }
-
-  // Lottery
-  if (game.category === 'lottery') {
-    return (
-      <svg viewBox="0 0 300 400" className="absolute inset-0 w-full h-full group-hover:scale-105 transition-transform duration-500" preserveAspectRatio="xMidYMid slice">
-        <defs>
-          <radialGradient id={`bg-${id}`} cx="50%" cy="38%" r="72%">
-            <stop offset="0%" stopColor="#b45309" />
-            <stop offset="55%" stopColor="#4c0519" />
-            <stop offset="100%" stopColor="#140208" />
-          </radialGradient>
-        </defs>
-        <rect width="300" height="400" fill={`url(#bg-${id})`} />
-        {[
-          { x: 95, y: 120, n: '7', c: '#ef4444' },
-          { x: 150, y: 105, n: '8', c: '#eab308' },
-          { x: 205, y: 122, n: '9', c: '#10b981' },
-          { x: 120, y: 185, n: '4', c: '#3b82f6' },
-          { x: 182, y: 185, n: '6', c: '#a855f7' },
-        ].map((b) => (
-          <g key={b.n} transform={`translate(${b.x} ${b.y})`}>
-            <circle r="27" fill={b.c} stroke="#fffbeb" strokeWidth="3" />
-            <text y="8" textAnchor="middle" fill="#ffffff" fontSize="22" fontWeight="900">{b.n}</text>
-          </g>
-        ))}
-      </svg>
-    );
-  }
-
-  // E-Sports / Default Cyber Crest
-  return (
-    <svg viewBox="0 0 300 400" className="absolute inset-0 w-full h-full group-hover:scale-105 transition-transform duration-500" preserveAspectRatio="xMidYMid slice">
-      <defs>
-        <radialGradient id={`bg-${id}`} cx="50%" cy="38%" r="75%">
-          <stop offset="0%" stopColor="#6d28d9" />
-          <stop offset="55%" stopColor="#2e1065" />
-          <stop offset="100%" stopColor="#090314" />
-        </radialGradient>
-        <linearGradient id={`neon-${id}`} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#23ffc8" />
-          <stop offset="50%" stopColor="#a78bfa" />
-          <stop offset="100%" stopColor="#f43f5e" />
-        </linearGradient>
-      </defs>
-      <rect width="300" height="400" fill={`url(#bg-${id})`} />
-      <polygon points="150,64 232,110 232,202 150,248 68,202 68,110" fill="#1e1b4b" stroke={`url(#neon-${id})`} strokeWidth="4" />
-      <polygon points="150,84 214,120 214,192 150,228 86,192 86,120" fill="none" stroke="#fde047" strokeWidth="1.8" opacity="0.7" />
-      <path d="M108 194 L192 110 M192 194 L108 110" stroke="#e2e8f0" strokeWidth="6" strokeLinecap="round" />
-      <circle cx="150" cy="152" r="24" fill="#f59e0b" stroke="#fef08a" strokeWidth="3" />
-      <text x="150" y="158" textAnchor="middle" fill="#1e1b4b" fontSize="15" fontWeight="900">PRO</text>
-    </svg>
-  );
-};
-
 const PortraitGameCard: React.FC<{
   game: GameItem;
   isFav: boolean;
@@ -364,6 +45,10 @@ const PortraitGameCard: React.FC<{
   isBangla: boolean;
 }> = ({ game, isFav, onToggleFavorite, onLaunch, isBangla }) => {
   const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [game.image]);
 
   return (
     <div
@@ -385,11 +70,11 @@ const PortraitGameCard: React.FC<{
           className="absolute inset-0 w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
         />
       ) : (
-        <IllustratedPosterArtwork game={game} />
+        <GamePosterArtwork game={game} />
       )}
 
       {/* Subtle bottom vignette for crisp title contrast */}
-      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/15" />
+      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-black/20" />
 
       {/* Top-left Corner Provider Stamp NagodJet JL / PG / FC ribbon */}
       <div className="absolute top-0 left-0 z-10">
@@ -773,12 +458,23 @@ export const GameCatalog: React.FC<CatalogProps> = ({
     return pages;
   }, [totalPages, safePage]);
 
-  const activeProviderLabel =
-    providerButtons.find((p) => p.code === selectedProviderCode)?.label || selectedProviderCode;
+  const catalogTotalCount = catalogSummary?.totalGames || fullCatalog.length;
+  const activeProviderName =
+    catalogSummary?.providers?.find((p) => p.code === selectedProviderCode)?.name ||
+    providerButtons
+      .find((p) => p.code === selectedProviderCode)
+      ?.label.replace(/\s*\([\d,]+\)\s*$/, '') ||
+    selectedProviderCode;
+
+  const sectionRef = useRef<HTMLElement>(null);
+  const goToPage = (page: number) => {
+    setCurrentPage(page);
+    sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   return (
-    <section className="my-5 space-y-6 max-w-5xl mx-auto">
-      {/* Search + All API Games Bar (All 35 studios / 4,175+ games) */}
+    <section ref={sectionRef} className="my-5 space-y-6 max-w-5xl mx-auto">
+      {/* Search + All API Games Bar */}
       <div className="flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="relative flex-1 min-w-[220px] max-w-md">
@@ -787,8 +483,8 @@ export const GameCatalog: React.FC<CatalogProps> = ({
               type="text"
               placeholder={
                 isBangla
-                  ? `${fullCatalog.length.toLocaleString()}+ API গেম বা প্রভাইডার খুঁজুন...`
-                  : `Search ${fullCatalog.length.toLocaleString()}+ API games or providers...`
+                  ? `${catalogTotalCount.toLocaleString()}+ API গেম বা প্রভাইডার খুঁজুন...`
+                  : `Search ${catalogTotalCount.toLocaleString()}+ API games or providers...`
               }
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -827,8 +523,8 @@ export const GameCatalog: React.FC<CatalogProps> = ({
                     ? 'ক্যাটাগরি ভিউ'
                     : 'Section View'
                   : isBangla
-                  ? `সব API গেম দেখুন (${fullCatalog.length.toLocaleString()}+)`
-                  : `Browse All (${fullCatalog.length.toLocaleString()}+)`}
+                  ? `সব API গেম দেখুন (${catalogTotalCount.toLocaleString()}+)`
+                  : `Browse All (${catalogTotalCount.toLocaleString()}+)`}
               </span>
             </button>
           </div>
@@ -898,7 +594,7 @@ export const GameCatalog: React.FC<CatalogProps> = ({
               <Sparkles className="w-4 h-4 text-[#ffe600]" />
               <span>
                 {selectedProviderCode !== 'ALL'
-                  ? activeProviderLabel
+                  ? activeProviderName
                   : browseAllMode
                   ? isBangla
                     ? 'সকল গেম (GameCloud ক্যাটালগ)'
@@ -1006,7 +702,7 @@ export const GameCatalog: React.FC<CatalogProps> = ({
                     disabled={safePage <= 1}
                     onClick={() => {
                       sound.playClick();
-                      setCurrentPage((p) => Math.max(1, p - 1));
+                      goToPage(Math.max(1, safePage - 1));
                     }}
                     className="w-8 h-8 rounded-lg bg-[#013941] border border-[#0b5d66] text-white flex items-center justify-center disabled:opacity-40 hover:border-[#23ffc8]"
                   >
@@ -1024,7 +720,7 @@ export const GameCatalog: React.FC<CatalogProps> = ({
                         type="button"
                         onClick={() => {
                           sound.playClick();
-                          setCurrentPage(item);
+                          goToPage(item);
                         }}
                         className={`min-w-[32px] h-8 px-2 rounded-lg text-xs font-mono font-bold transition-all ${
                           safePage === item
@@ -1042,7 +738,7 @@ export const GameCatalog: React.FC<CatalogProps> = ({
                     disabled={safePage >= totalPages}
                     onClick={() => {
                       sound.playClick();
-                      setCurrentPage((p) => Math.min(totalPages, p + 1));
+                      goToPage(Math.min(totalPages, safePage + 1));
                     }}
                     className="w-8 h-8 rounded-lg bg-[#013941] border border-[#0b5d66] text-white flex items-center justify-center disabled:opacity-40 hover:border-[#23ffc8]"
                   >

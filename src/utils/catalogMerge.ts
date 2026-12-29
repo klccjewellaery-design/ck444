@@ -14,6 +14,8 @@ export interface ProviderSummaryItem {
 export interface CatalogAuditSummary {
   totalGames: number;
   activeGames: number;
+  inactiveGames: number;
+  withImageGames: number;
   md5VerifiedGames: number;
   nonMd5Games: number;
   totalProviders: number;
@@ -140,6 +142,7 @@ export function buildCatalogAuditSummary(games: GameItem[]): CatalogAuditSummary
   const seenMd5 = new Set<string>();
   let duplicateMd5Count = 0;
   let activeGames = 0;
+  let withImageGames = 0;
   let md5VerifiedGames = 0;
 
   for (const g of games) {
@@ -147,6 +150,7 @@ export function buildCatalogAuditSummary(games: GameItem[]): CatalogAuditSummary
     const codeRaw = String(g.gameCode || '').trim().toLowerCase();
     const isMd5 = MD5_UID_RE.test(codeRaw);
     if (isActive) activeGames += 1;
+    if (g.image && /^https:\/\//i.test(g.image.trim())) withImageGames += 1;
     if (isMd5) {
       md5VerifiedGames += 1;
       if (seenMd5.has(codeRaw)) duplicateMd5Count += 1;
@@ -182,6 +186,8 @@ export function buildCatalogAuditSummary(games: GameItem[]): CatalogAuditSummary
   return {
     totalGames: games.length,
     activeGames,
+    inactiveGames: games.length - activeGames,
+    withImageGames,
     md5VerifiedGames,
     nonMd5Games: games.length - md5VerifiedGames,
     totalProviders: providers.length,

@@ -22,12 +22,34 @@ export interface GameCloudCatalogRow {
   logo?: string;
   game_img?: string;
   game_image?: string;
+  game_logo?: string;
+  game_icon?: string;
+  game_thumb?: string;
   cover?: string;
   cover_url?: string;
   banner?: string;
+  banner_url?: string;
+  bannerUrl?: string;
   pic?: string;
   picture?: string;
   poster?: string;
+  poster_url?: string;
+  icon_url?: string;
+  iconUrl?: string;
+  logo_url?: string;
+  logoUrl?: string;
+  thumb_url?: string;
+  imageUrl?: string;
+  thumbnailUrl?: string;
+  img_path?: string;
+  artwork?: string;
+  artwork_url?: string;
+  square_img?: string;
+  portrait_img?: string;
+  cdn_image?: string;
+  images?: unknown;
+  media?: unknown;
+  assets?: unknown;
   status?: number | boolean | string;
 }
 
@@ -37,6 +59,7 @@ export interface CatalogSyncChunkOptions {
   skipSweeps?: boolean;
   reactivateExisting?: boolean;
   maxCatalogGames?: number;
+  baseOrigin?: string;
 }
 
 export interface CatalogSyncChunkResult {
@@ -45,6 +68,8 @@ export interface CatalogSyncChunkResult {
   addedCount: number;
   updatedCount: number;
   skippedCount: number;
+  imagesFoundCount: number;
+  sampleImageUrl?: string;
   providersAdded: string[];
 }
 
@@ -163,31 +188,98 @@ function isRowActive(status: GameCloudCatalogRow['status']): boolean {
   return s === '1' || s === 'true' || s === 'active';
 }
 
-function pickHttpsImage(row: GameCloudCatalogRow): string {
+function normalizeCandidateImageUrl(raw: unknown, baseOrigin?: string): string {
+  if (typeof raw !== 'string') return '';
+  let u = raw.trim();
+  if (!u || u === 'null' || u === 'undefined' || u === '-') return '';
+  if (u.startsWith('//')) {
+    u = `https:${u}`;
+  } else if (/^http:\/\//i.test(u)) {
+    u = `https://${u.slice(7)}`;
+  } else if (baseOrigin && u.startsWith('/')) {
+    u = `${baseOrigin.replace(/\/+$/, '')}${u}`;
+  } else if (baseOrigin && !/^https:\/\//i.test(u) && /\.(webp|png|jpg|jpeg|avif|gif)(\?.*)?$/i.test(u)) {
+    u = `${baseOrigin.replace(/\/+$/, '')}/${u.replace(/^\/+/, '')}`;
+  }
+  if (/^https:\/\//i.test(u)) return u;
+  return '';
+}
+
+function pickFromNested(obj: unknown, baseOrigin?: string, depth = 0): string {
+  if (!obj || typeof obj !== 'object' || depth > 2) return '';
+  const record = obj as Record<string, unknown>;
+  const preferred = ['portrait', 'vertical', 'poster', 'cover', 'url', 'src', 'image', 'img', 'thumb', 'thumbnail', 'icon', 'logo', 'banner', 'square', 'default'];
+  for (const key of preferred) {
+    const val = record[key];
+    const direct = normalizeCandidateImageUrl(val, baseOrigin);
+    if (direct) return direct;
+  }
+  for (const val of Object.values(record)) {
+    const direct = normalizeCandidateImageUrl(val, baseOrigin);
+    if (direct) return direct;
+    if (val && typeof val === 'object') {
+      const nested = pickFromNested(val, baseOrigin, depth + 1);
+      if (nested) return nested;
+    }
+  }
+  return '';
+}
+
+export function pickHttpsImage(row: GameCloudCatalogRow, baseOrigin?: string): string {
   const candidates = [
+    row.portrait_img,
     row.image,
     row.img,
     row.imgUrl,
     row.img_url,
     row.image_url,
-    row.thumbnail,
-    row.thumb,
+    row.imageUrl,
     row.game_img,
     row.game_image,
     row.cover,
     row.cover_url,
+    row.poster,
+    row.poster_url,
+    row.thumbnail,
+    row.thumbnailUrl,
+    row.thumb,
+    row.thumb_url,
+    row.game_thumb,
     row.banner,
+    row.banner_url,
+    row.bannerUrl,
+    row.artwork,
+    row.artwork_url,
+    row.cdn_image,
+    row.square_img,
     row.pic,
     row.picture,
-    row.poster,
-    row.icon,
+    row.game_logo,
+    row.logo_url,
+    row.logoUrl,
     row.logo,
+    row.game_icon,
+    row.icon_url,
+    row.iconUrl,
+    row.icon,
+    row.img_path,
   ];
   for (const raw of candidates) {
-    let u = String(raw || '').trim();
-    if (!u) continue;
-    if (u.startsWith('//')) u = `https:${u}`;
-    if (/^https:\/\//i.test(u)) return u;
+    const resolved = normalizeCandidateImageUrl(raw, baseOrigin);
+    if (resolved) return resolved;
+  }
+  const nestedSources = [row.images, row.media, row.assets];
+  for (const src of nestedSources) {
+    const resolved = pickFromNested(src, baseOrigin);
+    if (resolved) return resolved;
+  }
+  // Fallback scan for any unknown key containing img/image/thumb/logo/cover/banner
+  const rawRecord = row as Record<string, unknown>;
+  for (const [k, v] of Object.entries(rawRecord)) {
+    if (/(img|image|thumb|logo|cover|banner|poster|icon|art|pic)/i.test(k)) {
+      const resolved = normalizeCandidateImageUrl(v, baseOrigin);
+      if (resolved) return resolved;
+    }
   }
   return '';
 }
@@ -202,6 +294,7 @@ export function mergeGameCloudCatalogChunk(
   const skipSweeps = options.skipSweeps !== false;
   const reactivateExisting = options.reactivateExisting !== false;
   const maxCatalogGames = options.maxCatalogGames ?? 18000;
+  const baseOrigin = options.baseOrigin;
   const filterNorm = String(options.providerFilter || '')
     .trim()
     .toLowerCase()
@@ -224,6 +317,8 @@ export function mergeGameCloudCatalogChunk(
   let addedCount = 0;
   let updatedCount = 0;
   let skippedCount = 0;
+  let imagesFoundCount = 0;
+  let sampleImageUrl: string | undefined;
   const providersAddedSet = new Set<string>();
 
   for (const row of rows) {
@@ -253,16 +348,28 @@ export function mergeGameCloudCatalogChunk(
     }
 
     const existingGame = byMd5.get(uid);
+    const img = pickHttpsImage(row, baseOrigin);
+    if (img) {
+      imagesFoundCount += 1;
+      if (!sampleImageUrl) sampleImageUrl = img;
+    }
+
     if (existingGame) {
       let rowUpdated = false;
       if (reactivateExisting && existingGame.active === false) {
         existingGame.active = true;
         rowUpdated = true;
       }
-      if (!existingGame.image) {
-        const img = pickHttpsImage(row);
-        if (img) {
-          existingGame.image = img;
+      if (!existingGame.image && img) {
+        existingGame.image = img;
+        rowUpdated = true;
+      }
+      if (existingGame.provider !== provInfo.provider || existingGame.providerCode !== provInfo.code) {
+        const key = String(existingGame.provider || '').trim().toUpperCase();
+        if (EXACT_ALIAS_MAP[key]) {
+          existingGame.provider = provInfo.provider;
+          existingGame.providerCode = provInfo.code;
+          existingGame.providerShort = provInfo.short;
           rowUpdated = true;
         }
       }
@@ -283,7 +390,6 @@ export function mergeGameCloudCatalogChunk(
     const title = String(row.game_name || row.name || `${provInfo.provider} Game`).trim();
     const category = detectGameCloudCategory(title, provInfo.provider, row.category || row.game_type);
     const visual = GRADIENT_BY_CATEGORY[category] || GRADIENT_BY_CATEGORY.slots;
-    const img = pickHttpsImage(row);
     const id = `nxs-sync-${uid.slice(0, 12)}`;
     if (seenIds.has(id)) {
       skippedCount += 1;
@@ -329,6 +435,8 @@ export function mergeGameCloudCatalogChunk(
     addedCount,
     updatedCount,
     skippedCount,
+    imagesFoundCount,
+    sampleImageUrl,
     providersAdded: Array.from(providersAddedSet),
   };
 }
@@ -372,6 +480,100 @@ export function normalizeCatalogProviders(
     };
   });
   return { games: out, changed, normalizedCount };
+}
+
+export interface CatalogHealthRepairResult {
+  games: GameItem[];
+  changed: boolean;
+  activatedCount: number;
+  duplicatesRemoved: number;
+  providersNormalized: number;
+  categoriesRepaired: number;
+}
+
+/**
+ * Full one-click catalog repair:
+ * - Activates all inactive/off games
+ * - Removes duplicate MD5 gameCode entries (keeping the richest record)
+ * - Unifies split provider short-codes (PP, PGS, PG, SG, BG, KA, MG, QT)
+ * - Re-classifies generic synced games whose title clearly indicates fishing/live/crash/sports/lottery/poker
+ */
+export function repairCatalogHealth(games: GameItem[] | undefined): CatalogHealthRepairResult {
+  if (!Array.isArray(games) || games.length === 0) {
+    return {
+      games: [],
+      changed: false,
+      activatedCount: 0,
+      duplicatesRemoved: 0,
+      providersNormalized: 0,
+      categoriesRepaired: 0,
+    };
+  }
+
+  let activatedCount = 0;
+  let duplicatesRemoved = 0;
+  let providersNormalized = 0;
+  let categoriesRepaired = 0;
+
+  const deduped: GameItem[] = [];
+  const md5Index = new Map<string, number>();
+
+  for (const raw of games) {
+    let g: GameItem = { ...raw };
+    if (g.active === false) {
+      g.active = true;
+      activatedCount += 1;
+    }
+
+    const pKey = String(g.provider || '').trim().toUpperCase();
+    const mapped = EXACT_ALIAS_MAP[pKey];
+    if (mapped && (g.provider !== mapped.provider || g.providerCode !== mapped.code)) {
+      g.provider = mapped.provider;
+      g.providerCode = mapped.code;
+      g.providerShort = mapped.short;
+      providersNormalized += 1;
+    }
+
+    // Re-detect category only for synced games currently stuck in slots
+    if (g.id.startsWith('nxs-sync-') && g.category === 'slots') {
+      const detected = detectGameCloudCategory(g.title, g.provider);
+      if (detected !== g.category) {
+        g.category = detected;
+        categoriesRepaired += 1;
+      }
+    }
+
+    const code = String(g.gameCode || '').trim().toLowerCase();
+    if (MD5_UID_RE.test(code)) {
+      const existingIdx = md5Index.get(code);
+      if (existingIdx !== undefined) {
+        const cur = deduped[existingIdx];
+        const curScore = (cur.image ? 4 : 0) + (cur.isHot ? 2 : 0) + (cur.hasPlayableSim ? 1 : 0);
+        const newScore = (g.image ? 4 : 0) + (g.isHot ? 2 : 0) + (g.hasPlayableSim ? 1 : 0);
+        if (newScore > curScore) {
+          deduped[existingIdx] = g;
+        }
+        duplicatesRemoved += 1;
+        continue;
+      }
+      md5Index.set(code, deduped.length);
+    }
+
+    deduped.push(g);
+  }
+
+  return {
+    games: deduped,
+    changed:
+      activatedCount > 0 ||
+      duplicatesRemoved > 0 ||
+      providersNormalized > 0 ||
+      categoriesRepaired > 0,
+    activatedCount,
+    duplicatesRemoved,
+    providersNormalized,
+    categoriesRepaired,
+  };
 }
 
 export interface CompactProviderCount {
@@ -507,11 +709,12 @@ export function queryPaginatedGames(allGames: GameItem[] | undefined, params: Ga
     return game.category === category;
   });
 
-  // Sort games with real images & isHot first so pages always look vibrant
+  // Sort games with real images & isHot first, with deterministic title tie-break
   const sorted = filtered.slice().sort((a, b) => {
     const aScore = (a.image ? 2 : 0) + (a.isHot ? 1 : 0);
     const bScore = (b.image ? 2 : 0) + (b.isHot ? 1 : 0);
-    return bScore - aScore;
+    if (bScore !== aScore) return bScore - aScore;
+    return a.title.localeCompare(b.title);
   });
 
   const total = sorted.length;

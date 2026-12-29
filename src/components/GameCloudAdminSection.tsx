@@ -97,6 +97,8 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
     totalGames: number;
     message?: string;
     sampleRowKeys?: string[];
+    imagesFound?: number;
+    sampleImageUrl?: string;
   } | null>(null);
   const stopSyncRef = React.useRef(false);
 
@@ -172,11 +174,16 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
         showStatus(false, json.error || 'Could not activate games');
       } else {
         if (json.local) setCatalogAudit(json.local);
+        const parts: string[] = [];
+        if (json.activatedCount > 0) parts.push(`${json.activatedCount} activated`);
+        if (json.duplicatesRemoved > 0) parts.push(`${json.duplicatesRemoved} duplicates removed`);
+        if (json.providersNormalized > 0) parts.push(`${json.providersNormalized} providers unified`);
+        if (json.categoriesRepaired > 0) parts.push(`${json.categoriesRepaired} categories fixed`);
         showStatus(
           true,
-          json.activatedCount > 0
-            ? `Activated ${json.activatedCount} hidden/inactive games! Total active: ${json.local?.activeGames ?? ''}`
-            : 'All games are already active!'
+          parts.length > 0
+            ? `Catalog repaired: ${parts.join(', ')} · Total active: ${json.local?.activeGames ?? ''}`
+            : `All ${json.local?.activeGames ?? ''} games are already active and clean!`
         );
         await onRefreshParent();
         onSyncFrontend();
@@ -197,6 +204,8 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
     let totalFetched = 0;
     let totalAdded = 0;
     let totalUpdated = 0;
+    let totalImagesFound = 0;
+    let sampleImageUrl: string | undefined;
     let lastPage: number | undefined;
     let totalCatalogGames = catalogAudit?.totalGames || 0;
     const maxPages = syncMaxPages > 0 ? syncMaxPages : 60;
@@ -243,6 +252,10 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
         totalFetched += Number(json.fetchedCount || 0);
         totalAdded += Number(json.addedCount || 0);
         totalUpdated += Number(json.updatedCount || 0);
+        totalImagesFound += Number(json.imagesFoundCount || 0);
+        if (!sampleImageUrl && typeof json.sampleImageUrl === 'string' && json.sampleImageUrl) {
+          sampleImageUrl = json.sampleImageUrl;
+        }
         totalCatalogGames = Number(json.totalCatalogGames || totalCatalogGames);
         if (typeof json.lastPage === 'number') {
           lastPage = json.lastPage;
@@ -258,8 +271,10 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
           added: totalAdded,
           updated: totalUpdated,
           totalGames: totalCatalogGames,
-          message: `Synced page ${page}${lastPage ? `/${lastPage}` : ''} · +${totalAdded} added`,
+          message: `Synced page ${page}${lastPage ? `/${lastPage}` : ''} · +${totalAdded} added · ${totalImagesFound} logos found`,
           sampleRowKeys: Array.isArray(json.sampleRowKeys) ? json.sampleRowKeys : undefined,
+          imagesFound: totalImagesFound,
+          sampleImageUrl,
         });
 
         if (!json.hasMore || !json.nextPage) break;
@@ -784,7 +799,8 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
               </h4>
               <p className="text-[11px] text-slate-300 mt-0.5">
                 {catalogAudit.totalProviders} providers · {catalogAudit.activeGames}/{catalogAudit.totalGames} active games ·{' '}
-                <span className="text-[#23ffc8] font-bold">{catalogAudit.md5VerifiedGames} MD5-verified UIDs</span>
+                <span className="text-[#23ffc8] font-bold">{catalogAudit.md5VerifiedGames} MD5-verified UIDs</span> ·{' '}
+                <span className="text-sky-300 font-bold">{catalogAudit.withImageGames ?? 0} real API logos</span>
                 {catalogAudit.totalGames > catalogAudit.activeGames && (
                   <span className="text-amber-300 font-bold">
                     {' '}· {catalogAudit.totalGames - catalogAudit.activeGames} hidden/inactive
@@ -796,21 +812,21 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {catalogAudit.totalGames > catalogAudit.activeGames && (
-                <button
-                  type="button"
-                  onClick={() => void handleActivateAllGames()}
-                  disabled={busy !== null}
-                  className="px-3 py-1.5 rounded-xl bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-400/50 text-emerald-200 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Zap className="w-3.5 h-3.5" />
-                  <span>
-                    {busy === 'activate_all'
-                      ? 'Activating...'
-                      : `Activate All (${catalogAudit.totalGames - catalogAudit.activeGames})`}
-                  </span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => void handleActivateAllGames()}
+                disabled={busy !== null}
+                className="px-3 py-1.5 rounded-xl bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-400/50 text-emerald-200 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                <span>
+                  {busy === 'activate_all'
+                    ? 'Repairing...'
+                    : catalogAudit.totalGames > catalogAudit.activeGames
+                    ? `Repair & Activate All (${catalogAudit.totalGames - catalogAudit.activeGames})`
+                    : 'Repair Catalog'}
+                </span>
+              </button>
               <button
                 type="button"
                 onClick={() => void handleCheckLiveProviders()}
@@ -920,6 +936,14 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
                 {syncProgress.sampleRowKeys && syncProgress.sampleRowKeys.length > 0 && (
                   <p className="text-[10px] text-slate-400 font-mono break-all">
                     API fields: {syncProgress.sampleRowKeys.join(', ')}
+                    {typeof syncProgress.imagesFound === 'number'
+                      ? ` · Logos detected: ${syncProgress.imagesFound}`
+                      : ''}
+                  </p>
+                )}
+                {syncProgress.sampleImageUrl && (
+                  <p className="text-[10px] text-emerald-300 font-mono break-all">
+                    Sample logo URL: {syncProgress.sampleImageUrl}
                   </p>
                 )}
               </div>

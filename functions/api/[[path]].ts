@@ -66,6 +66,7 @@ import {
   mergeGameCloudCatalogChunk,
   normalizeCatalogProviders,
   queryPaginatedGames,
+  repairCatalogHealth,
 } from '../../src/utils/gameCloudCatalogMapper';
 
 // Lightweight Cloudflare Pages types (avoids requiring @cloudflare/workers-types)
@@ -2687,26 +2688,24 @@ export async function onRequest(context: CfContext): Promise<Response> {
     }
 
     if (method === 'POST' && rawPath === '/admin/gamecloud/activate-all') {
-      let activatedCount = 0;
-      for (const g of db.games || []) {
-        if (g.active === false) {
-          g.active = true;
-          activatedCount += 1;
-        }
-      }
-      if (activatedCount > 0) {
+      const repaired = repairCatalogHealth(db.games || []);
+      if (repaired.changed) {
+        db.games = repaired.games;
         recordAuditLog(
           db,
           admin,
-          'GAMES_ACTIVATE_ALL',
-          `count:${activatedCount}`,
-          `Activated ${activatedCount} previously inactive games`
+          'GAMES_REPAIR_ACTIVATE_ALL',
+          `activated:${repaired.activatedCount}`,
+          `activated=${repaired.activatedCount}, dupesRemoved=${repaired.duplicatesRemoved}, providersFixed=${repaired.providersNormalized}, categoriesFixed=${repaired.categoriesRepaired}`
         );
         await saveDb(env, db, { saveGames: true });
       }
       return ok({
         ok: true,
-        activatedCount,
+        activatedCount: repaired.activatedCount,
+        duplicatesRemoved: repaired.duplicatesRemoved,
+        providersNormalized: repaired.providersNormalized,
+        categoriesRepaired: repaired.categoriesRepaired,
         local: buildCatalogAuditSummary(db.games || []),
       });
     }
@@ -2772,6 +2771,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
           activeOnly: body.activeOnly !== false,
           skipSweeps: body.skipSweeps !== false,
           reactivateExisting: body.reactivateExisting !== false,
+          baseOrigin,
         });
 
         if (merged.changed) {
@@ -2781,7 +2781,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
             admin,
             'GAMECLOUD_CATALOG_SYNC',
             `page:${page}`,
-            `fetched=${rows.length}, added=${merged.addedCount}, updated=${merged.updatedCount}, total=${db.games.length}`
+            `fetched=${rows.length}, added=${merged.addedCount}, updated=${merged.updatedCount}, imgs=${merged.imagesFoundCount}, total=${db.games.length}`
           );
           await saveDb(env, db, { saveGames: true });
         }
@@ -2793,6 +2793,8 @@ export async function onRequest(context: CfContext): Promise<Response> {
           addedCount: merged.addedCount,
           updatedCount: merged.updatedCount,
           skippedCount: merged.skippedCount,
+          imagesFoundCount: merged.imagesFoundCount,
+          sampleImageUrl: merged.sampleImageUrl,
           providersAdded: merged.providersAdded,
           reportedTotalGames,
           lastPage,

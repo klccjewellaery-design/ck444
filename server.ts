@@ -58,6 +58,7 @@ import {
   mergeGameCloudCatalogChunk,
   normalizeCatalogProviders,
   queryPaginatedGames,
+  repairCatalogHealth,
 } from './src/utils/gameCloudCatalogMapper';
 import {
   DEFAULT_GAMECLOUD_CONFIG,
@@ -3360,25 +3361,23 @@ async function startServer() {
 
   app.post('/api/admin/gamecloud/activate-all', (req, res) => {
     const actor = getReqUser(req);
-    let activatedCount = 0;
-    for (const g of db.games || []) {
-      if (g.active === false) {
-        g.active = true;
-        activatedCount += 1;
-      }
-    }
-    if (activatedCount > 0) {
+    const repaired = repairCatalogHealth(db.games || []);
+    if (repaired.changed) {
+      db.games = repaired.games;
       recordAuditLog(
         actor,
-        'GAMES_ACTIVATE_ALL',
-        `count:${activatedCount}`,
-        `Activated ${activatedCount} previously inactive games`
+        'GAMES_REPAIR_ACTIVATE_ALL',
+        `activated:${repaired.activatedCount}`,
+        `activated=${repaired.activatedCount}, dupesRemoved=${repaired.duplicatesRemoved}, providersFixed=${repaired.providersNormalized}, categoriesFixed=${repaired.categoriesRepaired}`
       );
       saveDb(db);
     }
     res.json({
       ok: true,
-      activatedCount,
+      activatedCount: repaired.activatedCount,
+      duplicatesRemoved: repaired.duplicatesRemoved,
+      providersNormalized: repaired.providersNormalized,
+      categoriesRepaired: repaired.categoriesRepaired,
       local: buildCatalogAuditSummary(db.games || []),
     });
   });
@@ -3412,6 +3411,14 @@ async function startServer() {
       });
     }
 
+    let baseOrigin: string | undefined;
+    try {
+      const creds = resolveEffectiveGameCloudCreds(db.gameCloudConfig);
+      baseOrigin = new URL(creds.launchUrl).origin;
+    } catch {
+      baseOrigin = undefined;
+    }
+
     const merged = mergeGameCloudCatalogChunk(
       db.games,
       pageRes.rows as GameCloudCatalogRow[],
@@ -3420,6 +3427,7 @@ async function startServer() {
         activeOnly: body.activeOnly !== false,
         skipSweeps: body.skipSweeps !== false,
         reactivateExisting: body.reactivateExisting !== false,
+        baseOrigin,
       }
     );
 
@@ -3432,7 +3440,7 @@ async function startServer() {
         actor,
         'GAMECLOUD_CATALOG_SYNC',
         `page:${page}`,
-        `fetched=${pageRes.rows.length}, added=${merged.addedCount}, updated=${merged.updatedCount}, total=${db.games.length}`
+        `fetched=${pageRes.rows.length}, added=${merged.addedCount}, updated=${merged.updatedCount}, imgs=${merged.imagesFoundCount}, total=${db.games.length}`
       );
     }
 
@@ -3443,6 +3451,8 @@ async function startServer() {
       addedCount: merged.addedCount,
       updatedCount: merged.updatedCount,
       skippedCount: merged.skippedCount,
+      imagesFoundCount: merged.imagesFoundCount,
+      sampleImageUrl: merged.sampleImageUrl,
       providersAdded: merged.providersAdded,
       reportedTotalGames: pageRes.reportedTotalGames,
       lastPage: pageRes.lastPage,
