@@ -59,6 +59,7 @@ import {
   STAFF_ROLES,
   validateProofImageUrl,
 } from '../../src/utils/rbac';
+import { buildCatalogAuditSummary, mergeCatalogGames } from '../../src/utils/catalogMerge';
 
 // Lightweight Cloudflare Pages types (avoids requiring @cloudflare/workers-types)
 interface KVLike {
@@ -367,6 +368,10 @@ async function loadDb(env: CfEnv): Promise<EdgeDb> {
           rootKv.role = 'super_admin';
           rootKv.permissions = getDefaultPermissionsForRole('super_admin');
         }
+        const mergedKv = mergeCatalogGames(memoryDb.games, DEFAULT_GAMES);
+        if (mergedKv.changed) {
+          memoryDb.games = mergedKv.games;
+        }
         return memoryDb;
       }
     } catch {
@@ -383,6 +388,10 @@ async function loadDb(env: CfEnv): Promise<EdgeDb> {
   if (rootMem && rootMem.role === 'admin') {
     rootMem.role = 'super_admin';
     rootMem.permissions = getDefaultPermissionsForRole('super_admin');
+  }
+  const mergedMem = mergeCatalogGames(memoryDb.games, DEFAULT_GAMES);
+  if (mergedMem.changed) {
+    memoryDb.games = mergedMem.games;
   }
   return memoryDb;
 }
@@ -2428,6 +2437,107 @@ export async function onRequest(context: CfContext): Promise<Response> {
         ledger: db.gameCloudLedger.slice(0, 60),
         stats: { totalBets, totalWins, totalRefunds, totalTxnCount: db.gameCloudLedger.length },
       });
+    }
+
+    if (method === 'GET' && rawPath === '/admin/gamecloud/providers') {
+      const local = buildCatalogAuditSummary(db.games || []);
+      const wantLive = url.searchParams.get('live') === '1';
+      let live: {
+        ok: boolean;
+        error?: string;
+        sampledGames: number;
+        reportedTotalGames?: number;
+        providers: Array<{ name: string; count: number; activeCount: number }>;
+        checkedAt: string;
+      } | null = null;
+      if (wantLive) {
+        const checkedAt = new Date().toISOString();
+        const creds = resolveEffectiveGameCloud(db.gameCloudConfig, env);
+        if (creds.resellerId <= 0 || (!creds.apiToken && !creds.secretKey)) {
+          live = {
+            ok: false,
+            error: 'GameCloud Reseller ID / API credentials are not configured yet',
+            sampledGames: 0,
+            providers: [],
+            checkedAt,
+          };
+        } else {
+          try {
+            const baseOrigin = new URL(creds.launchUrl).origin;
+            const counts = new Map<string, { count: number; activeCount: number }>();
+            let sampledGames = 0;
+            let reportedTotalGames: number | undefined;
+            for (let page = 1; page <= 5; page += 1) {
+              const upstream = await fetch(
+                `${baseOrigin}/api/v1/game/games?limit=500&page=${page}`,
+                { headers: buildGameCloudHeaders(creds) }
+              );
+              if (!upstream.ok) {
+                if (page === 1) {
+                  live = {
+                    ok: false,
+                    error: `GameCloud games endpoint returned HTTP ${upstream.status}`,
+                    sampledGames: 0,
+                    providers: [],
+                    checkedAt,
+                  };
+                }
+                break;
+              }
+              const payload = (await upstream.json()) as {
+                data?: Array<{ provider_name?: string; status?: number }>;
+                meta?: { total?: number; last_page?: number };
+                pagination?: { total?: number; total_pages?: number; last_page?: number };
+                total?: number;
+              };
+              const rows = Array.isArray(payload.data) ? payload.data : [];
+              if (rows.length === 0) break;
+              if (typeof payload.total === 'number') reportedTotalGames = payload.total;
+              else if (typeof payload.meta?.total === 'number') reportedTotalGames = payload.meta.total;
+              else if (typeof payload.pagination?.total === 'number') {
+                reportedTotalGames = payload.pagination.total;
+              }
+              for (const row of rows) {
+                const name = String(row.provider_name || 'Unknown').trim();
+                const cur = counts.get(name) || { count: 0, activeCount: 0 };
+                cur.count += 1;
+                if (row.status === undefined || row.status === 1) cur.activeCount += 1;
+                counts.set(name, cur);
+                sampledGames += 1;
+              }
+              const lastPage =
+                payload.meta?.last_page ||
+                payload.pagination?.last_page ||
+                payload.pagination?.total_pages;
+              if (rows.length < 500 || (typeof lastPage === 'number' && page >= lastPage)) break;
+            }
+            if (!live) {
+              live = {
+                ok: true,
+                sampledGames,
+                reportedTotalGames,
+                providers: Array.from(counts.entries())
+                  .map(([name, info]) => ({
+                    name,
+                    count: info.count,
+                    activeCount: info.activeCount,
+                  }))
+                  .sort((a, b) => b.activeCount - a.activeCount || a.name.localeCompare(b.name)),
+                checkedAt,
+              };
+            }
+          } catch (err) {
+            live = {
+              ok: false,
+              error: err instanceof Error ? err.message : 'Unable to reach GameCloud catalog endpoint',
+              sampledGames: 0,
+              providers: [],
+              checkedAt,
+            };
+          }
+        }
+      }
+      return ok({ local, live });
     }
 
     if (method === 'PUT' && rawPath === '/admin/gamecloud/config') {

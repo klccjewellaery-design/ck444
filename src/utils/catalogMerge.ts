@@ -1,0 +1,191 @@
+import type { GameItem } from '../types';
+
+export const MD5_UID_RE = /^[a-f0-9]{32}$/i;
+
+export interface ProviderSummaryItem {
+  name: string;
+  code: string;
+  total: number;
+  active: number;
+  md5Verified: number;
+  nonMd5: number;
+}
+
+export interface CatalogAuditSummary {
+  totalGames: number;
+  activeGames: number;
+  md5VerifiedGames: number;
+  nonMd5Games: number;
+  totalProviders: number;
+  duplicateMd5Count: number;
+  providers: ProviderSummaryItem[];
+}
+
+// Known UID repairs applied during schema upgrade / KV catalog merge so
+// existing Cloudflare KV stores get the corrected verified UIDs automatically.
+const CATALOG_REPAIRS: Record<string, Partial<GameItem>> = {
+  'nxs-playngo-piggy-blitz': {
+    gameCode: 'piggyblitzcasinogold',
+  },
+  'nxs-spribe-plinko': {
+    gameCode: '6ab7a4fe5161936012d6b06143918223',
+  },
+  'nxs-esports-goal': {
+    gameCode: 'spribe_goal_pro',
+  },
+  'nxs-esports-nexustrike': {
+    gameCode: 'ESPORTS',
+  },
+  'cricket-9wickets': {
+    providerCode: 'WICKETS9',
+    gameCode: '07baf9e1388d32cd4cee0c0c91b23020',
+  },
+};
+
+/**
+ * Safely merges newly verified DEFAULT_GAMES into an existing DB game list
+ * without overwriting admin edits, custom games, users, settings, or secrets.
+ */
+export function mergeCatalogGames(
+  existing: GameItem[] | undefined,
+  defaults: GameItem[]
+): { games: GameItem[]; changed: boolean; addedCount: number; repairedCount: number } {
+  const base = Array.isArray(existing) ? existing.map((g) => ({ ...g })) : [];
+  let changed = !Array.isArray(existing);
+  let repairedCount = 0;
+  let addedCount = 0;
+
+  if (base.length === 0) {
+    return {
+      games: defaults.map((g) => ({ ...g })),
+      changed: true,
+      addedCount: defaults.length,
+      repairedCount: 0,
+    };
+  }
+
+  // 1. Repair known UID collisions / unmapped flagship entries in place
+  for (const game of base) {
+    const patch = CATALOG_REPAIRS[game.id];
+    if (!patch) continue;
+    // Repair Piggy Blitz only if it still holds Plinko's MD5
+    if (
+      game.id === 'nxs-playngo-piggy-blitz' &&
+      (game.gameCode || '').toLowerCase() === '6ab7a4fe5161936012d6b06143918223'
+    ) {
+      game.gameCode = patch.gameCode;
+      changed = true;
+      repairedCount += 1;
+      continue;
+    }
+    // Repair Plinko if it lacks a valid 32-char MD5
+    if (game.id === 'nxs-spribe-plinko' && !MD5_UID_RE.test((game.gameCode || '').trim())) {
+      game.gameCode = patch.gameCode;
+      changed = true;
+      repairedCount += 1;
+      continue;
+    }
+    // Repair 9Wickets if it lacks a valid 32-char MD5
+    if (game.id === 'cricket-9wickets' && !MD5_UID_RE.test((game.gameCode || '').trim())) {
+      game.gameCode = patch.gameCode;
+      if (!game.providerCode) game.providerCode = patch.providerCode;
+      changed = true;
+      repairedCount += 1;
+      continue;
+    }
+    // Deduplicate non-primary duplicate gameCode aliases
+    if (
+      game.id === 'nxs-esports-goal' &&
+      (game.gameCode || '').toLowerCase() === 'c68a515f0b3b10eec96cf6d33299f4e2'
+    ) {
+      game.gameCode = patch.gameCode;
+      changed = true;
+      repairedCount += 1;
+      continue;
+    }
+    if (
+      game.id === 'nxs-esports-nexustrike' &&
+      (game.gameCode || '').toUpperCase() === 'SPORTSBOOK'
+    ) {
+      game.gameCode = patch.gameCode;
+      changed = true;
+      repairedCount += 1;
+    }
+  }
+
+  // 2. Append any missing default game (deduped by id and 32-char MD5 gameCode)
+  const seenIds = new Set(base.map((g) => g.id));
+  const seenMd5 = new Set(
+    base
+      .map((g) => String(g.gameCode || '').trim().toLowerCase())
+      .filter((code) => MD5_UID_RE.test(code))
+  );
+
+  for (const def of defaults) {
+    if (seenIds.has(def.id)) continue;
+    const defCode = String(def.gameCode || '').trim().toLowerCase();
+    if (MD5_UID_RE.test(defCode) && seenMd5.has(defCode)) continue;
+    base.push({ ...def });
+    seenIds.add(def.id);
+    if (MD5_UID_RE.test(defCode)) seenMd5.add(defCode);
+    changed = true;
+    addedCount += 1;
+  }
+
+  return { games: base, changed, addedCount, repairedCount };
+}
+
+export function buildCatalogAuditSummary(games: GameItem[]): CatalogAuditSummary {
+  const map = new Map<string, ProviderSummaryItem>();
+  const seenMd5 = new Set<string>();
+  let duplicateMd5Count = 0;
+  let activeGames = 0;
+  let md5VerifiedGames = 0;
+
+  for (const g of games) {
+    const isActive = g.active !== false;
+    const codeRaw = String(g.gameCode || '').trim().toLowerCase();
+    const isMd5 = MD5_UID_RE.test(codeRaw);
+    if (isActive) activeGames += 1;
+    if (isMd5) {
+      md5VerifiedGames += 1;
+      if (seenMd5.has(codeRaw)) duplicateMd5Count += 1;
+      else seenMd5.add(codeRaw);
+    }
+    const provName = String(g.provider || g.providerCode || 'Unknown').trim();
+    const provCode = String(g.providerCode || provName)
+      .trim()
+      .toUpperCase()
+      .replace(/\s+/g, '_');
+    const existing = map.get(provName);
+    if (existing) {
+      existing.total += 1;
+      if (isActive) existing.active += 1;
+      if (isMd5) existing.md5Verified += 1;
+      else existing.nonMd5 += 1;
+    } else {
+      map.set(provName, {
+        name: provName,
+        code: provCode,
+        total: 1,
+        active: isActive ? 1 : 0,
+        md5Verified: isMd5 ? 1 : 0,
+        nonMd5: isMd5 ? 0 : 1,
+      });
+    }
+  }
+
+  const providers = Array.from(map.values()).sort(
+    (a, b) => b.md5Verified - a.md5Verified || b.total - a.total || a.name.localeCompare(b.name)
+  );
+
+  return {
+    totalGames: games.length,
+    activeGames,
+    md5VerifiedGames,
+    nonMd5Games: games.length - md5VerifiedGames,
+    totalProviders: providers.length,
+    duplicateMd5Count,
+    providers,
+  };
+}

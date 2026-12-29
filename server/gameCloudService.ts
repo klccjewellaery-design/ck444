@@ -364,3 +364,124 @@ export async function launchGameCloudGame(
     clearTimeout(timer);
   }
 }
+
+export interface LiveGameCloudProviderSummary {
+  ok: boolean;
+  error?: string;
+  sampledGames: number;
+  reportedTotalGames?: number;
+  providers: Array<{ name: string; count: number; activeCount: number }>;
+  checkedAt: string;
+}
+
+export async function fetchGameCloudProviderSummary(
+  stored: GameCloudServerConfig
+): Promise<LiveGameCloudProviderSummary> {
+  const checkedAt = new Date().toISOString();
+  const effective = resolveEffectiveGameCloudCreds(stored);
+  if (!effective.isConfigured) {
+    return {
+      ok: false,
+      error: 'GameCloud Reseller ID / API credentials are not configured yet',
+      sampledGames: 0,
+      providers: [],
+      checkedAt,
+    };
+  }
+
+  try {
+    const baseOrigin = new URL(validateHttpsApiUrl(effective.launchUrl)).origin;
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'X-Reseller-ID': String(effective.resellerId),
+    };
+    if (effective.apiToken) {
+      headers['Authorization'] = `Bearer ${effective.apiToken}`;
+      headers['X-API-Token'] = effective.apiToken;
+    }
+    if (effective.secretKey) {
+      headers['X-Secret-Key'] = effective.secretKey;
+    }
+    if (effective.prefixSegment) {
+      headers['X-API-Prefix'] = effective.prefixSegment;
+    }
+
+    const counts = new Map<string, { count: number; activeCount: number }>();
+    let sampledGames = 0;
+    let reportedTotalGames: number | undefined;
+    const maxPages = 5;
+
+    for (let page = 1; page <= maxPages; page += 1) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 9000);
+      try {
+        const res = await fetch(`${baseOrigin}/api/v1/game/games?limit=500&page=${page}`, {
+          headers,
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          if (page === 1) {
+            return {
+              ok: false,
+              error: `GameCloud games endpoint returned HTTP ${res.status}`,
+              sampledGames: 0,
+              providers: [],
+              checkedAt,
+            };
+          }
+          break;
+        }
+        const json = (await res.json()) as {
+          data?: Array<{ provider_name?: string; status?: number }>;
+          meta?: { total?: number; last_page?: number };
+          pagination?: { total?: number; total_pages?: number; last_page?: number };
+          total?: number;
+        };
+        const rows = Array.isArray(json.data) ? json.data : [];
+        if (rows.length === 0) break;
+
+        if (typeof json.total === 'number') reportedTotalGames = json.total;
+        else if (typeof json.meta?.total === 'number') reportedTotalGames = json.meta.total;
+        else if (typeof json.pagination?.total === 'number') reportedTotalGames = json.pagination.total;
+
+        for (const row of rows) {
+          const name = String(row.provider_name || 'Unknown').trim();
+          const cur = counts.get(name) || { count: 0, activeCount: 0 };
+          cur.count += 1;
+          if (row.status === undefined || row.status === 1) cur.activeCount += 1;
+          counts.set(name, cur);
+          sampledGames += 1;
+        }
+
+        const lastPage =
+          json.meta?.last_page || json.pagination?.last_page || json.pagination?.total_pages;
+        if (rows.length < 500 || (typeof lastPage === 'number' && page >= lastPage)) {
+          break;
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    const providers = Array.from(counts.entries())
+      .map(([name, info]) => ({ name, count: info.count, activeCount: info.activeCount }))
+      .sort((a, b) => b.activeCount - a.activeCount || a.name.localeCompare(b.name));
+
+    return {
+      ok: true,
+      sampledGames,
+      reportedTotalGames,
+      providers,
+      checkedAt,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Unable to reach GameCloud catalog endpoint',
+      sampledGames: 0,
+      providers: [],
+      checkedAt,
+    };
+  }
+}
+

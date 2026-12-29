@@ -10,8 +10,11 @@ import {
   Activity,
   BookOpen,
   DollarSign,
+  Layers,
+  RefreshCw,
 } from 'lucide-react';
 import { GameCloudConfigPublic, GameCloudLedgerEntry, UserAccount } from '../types';
+import type { CatalogAuditSummary } from '../utils/catalogMerge';
 import { sound } from '../utils/soundEffects';
 
 interface GameCloudAdminSectionProps {
@@ -68,6 +71,15 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
 
   const [busy, setBusy] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<{ ok: boolean; text: string } | null>(null);
+  const [catalogAudit, setCatalogAudit] = useState<CatalogAuditSummary | null>(null);
+  const [liveProviderAudit, setLiveProviderAudit] = useState<{
+    ok: boolean;
+    error?: string;
+    sampledGames: number;
+    reportedTotalGames?: number;
+    providers: Array<{ name: string; count: number; activeCount: number }>;
+    checkedAt: string;
+  } | null>(null);
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const callbackUrl = `${origin}/api/gamecloud/webhook`;
@@ -92,6 +104,11 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
       }
       if (Array.isArray(json.ledger)) setLedger(json.ledger);
       if (json.stats) setStats(json.stats);
+      const provRes = await authFetch('/api/admin/gamecloud/providers');
+      if (provRes.ok) {
+        const provJson = await provRes.json();
+        if (provJson.local) setCatalogAudit(provJson.local);
+      }
     } catch {
       // Ignore transient error
     }
@@ -100,6 +117,31 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const handleCheckLiveProviders = async () => {
+    setBusy('check_providers');
+    sound.playClick();
+    try {
+      const res = await authFetch('/api/admin/gamecloud/providers?live=1');
+      const json = await res.json();
+      if (json.local) setCatalogAudit(json.local);
+      if (json.live) {
+        setLiveProviderAudit(json.live);
+        if (json.live.ok) {
+          showStatus(
+            true,
+            `Live GameCloud check OK: ${json.live.providers.length} providers found across ${json.live.sampledGames} sampled games`
+          );
+        } else {
+          showStatus(false, json.live.error || 'Could not reach live GameCloud catalog endpoint');
+        }
+      }
+    } catch {
+      showStatus(false, 'Network error checking live GameCloud providers');
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const showStatus = (ok: boolean, text: string) => {
     setStatusBanner({ ok, text });
@@ -586,7 +628,89 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
         )}
       </div>
 
-      {/* 5. Provider Pricing Catalogue Reference (from PDF Page 6) */}
+      {/* 5. Active Providers & Catalog Audit */}
+      {catalogAudit && (
+        <div className="p-4 rounded-2xl bg-[#013941] border border-[#0b5d66] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-xs font-black text-[#ffe600] uppercase tracking-wider flex items-center gap-1.5">
+                <Layers className="w-4 h-4 text-[#23ffc8]" />
+                Active Providers & Catalog Audit
+              </h4>
+              <p className="text-[11px] text-slate-300 mt-0.5">
+                {catalogAudit.totalProviders} providers · {catalogAudit.activeGames}/{catalogAudit.totalGames} active games ·{' '}
+                <span className="text-[#23ffc8] font-bold">{catalogAudit.md5VerifiedGames} MD5-verified UIDs</span>
+                {catalogAudit.duplicateMd5Count > 0 && (
+                  <span className="text-rose-300 font-bold"> · {catalogAudit.duplicateMd5Count} duplicate MD5!</span>
+                )}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleCheckLiveProviders()}
+              disabled={busy === 'check_providers'}
+              className="px-3.5 py-1.5 rounded-xl bg-[#002632] hover:bg-[#05444d] border border-[#23ffc8]/40 text-[#23ffc8] text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${busy === 'check_providers' ? 'animate-spin' : ''}`} />
+              <span>{busy === 'check_providers' ? 'Checking...' : 'Check Live GameCloud API'}</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 text-[11px] max-h-56 overflow-y-auto pr-1">
+            {catalogAudit.providers.map((p) => (
+              <div
+                key={p.name}
+                className="p-2 rounded-xl bg-[#002632] border border-[#0b5d66] flex items-center justify-between gap-2"
+              >
+                <span className="font-bold text-white truncate">{p.name}</span>
+                <span
+                  className={`font-mono text-[10px] shrink-0 px-1.5 py-0.5 rounded ${
+                    p.md5Verified === p.total
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : p.md5Verified > 0
+                      ? 'bg-amber-500/20 text-amber-300'
+                      : 'bg-slate-600/30 text-slate-300'
+                  }`}
+                >
+                  {p.md5Verified}/{p.total} MD5
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {liveProviderAudit && (
+            <div className="p-3 rounded-xl bg-[#001f26] border border-[#075a51] text-[11px] space-y-2">
+              {liveProviderAudit.ok ? (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-[#23ffc8]">
+                      Live GameCloud API: {liveProviderAudit.providers.length} providers ({liveProviderAudit.sampledGames} sampled
+                      {liveProviderAudit.reportedTotalGames ? ` / ${liveProviderAudit.reportedTotalGames.toLocaleString()} total` : ''})
+                    </span>
+                    <span className="text-[10px] text-slate-400">
+                      {new Date(liveProviderAudit.checkedAt).toLocaleTimeString()}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {liveProviderAudit.providers.slice(0, 24).map((lp) => (
+                      <span
+                        key={lp.name}
+                        className="px-2 py-0.5 rounded bg-[#013941] border border-[#0b5d66] text-slate-200 font-mono text-[10px]"
+                      >
+                        {lp.name}: {lp.activeCount}
+                      </span>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <span className="text-rose-300">{liveProviderAudit.error}</span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 6. Provider Pricing Catalogue Reference (from PDF Page 6) */}
       <div className="p-4 rounded-2xl bg-[#001f26] border border-[#0b5d66] space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-xs font-black text-[#ffe600] flex items-center gap-1.5">

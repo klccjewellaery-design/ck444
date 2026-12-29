@@ -51,8 +51,10 @@ import {
   STAFF_ROLES,
   validateProofImageUrl,
 } from './src/utils/rbac';
+import { buildCatalogAuditSummary, mergeCatalogGames } from './src/utils/catalogMerge';
 import {
   DEFAULT_GAMECLOUD_CONFIG,
+  fetchGameCloudProviderSummary,
   GameCloudServerConfig,
   launchGameCloudGame,
   lookupGameCloudUidByTitle,
@@ -97,7 +99,7 @@ interface DatabaseSchema {
   notifications?: BroadcastNotification[];
 }
 
-const CURRENT_SCHEMA_VERSION = 13;
+const CURRENT_SCHEMA_VERSION = 14;
 const otpStore = new Map<string, { code: string; expiresAt: number }>();
 
 function getTodayDateKey(): string {
@@ -313,9 +315,6 @@ function loadDb(): DatabaseSchema {
     // Auto-migrate older schema versions so new banners, game artworks, and settings apply cleanly
     if (!parsed.schemaVersion || parsed.schemaVersion < CURRENT_SCHEMA_VERSION) {
       const fresh = createInitialDb();
-      const adminCreatedGames = (parsed.games || []).filter(
-        (pg) => pg.id.startsWith('game-') || pg.id.startsWith('nxs-sync-')
-      );
       const upgradedToV10 = !parsed.schemaVersion || parsed.schemaVersion < 10;
       const mergedGateways = DEFAULT_GATEWAYS.map((dg) => {
         const existing = (parsed.gateways || []).find((pg) => pg.id === dg.id);
@@ -420,7 +419,7 @@ function loadDb(): DatabaseSchema {
               })
             : [...DEFAULT_ANNOUNCEMENTS],
         gateways: mergedGateways,
-        games: [...DEFAULT_GAMES, ...adminCreatedGames],
+        games: mergeCatalogGames(parsed.games, DEFAULT_GAMES).games,
         sportsBets: parsed.sportsBets || [],
         dailyWheel: parsed.dailyWheel || fresh.dailyWheel,
         gameCloudConfig: { ...DEFAULT_GAMECLOUD_CONFIG, ...(parsed.gameCloudConfig || {}) },
@@ -452,6 +451,11 @@ function loadDb(): DatabaseSchema {
     if (!Array.isArray(parsed.auditLogs)) parsed.auditLogs = [];
     if (!parsed.gameCloudBetIndex || typeof parsed.gameCloudBetIndex !== 'object') {
       parsed.gameCloudBetIndex = {};
+    }
+    const mergedNormal = mergeCatalogGames(parsed.games, DEFAULT_GAMES);
+    if (mergedNormal.changed) {
+      parsed.games = mergedNormal.games;
+      saveDb(parsed as DatabaseSchema);
     }
     return parsed as DatabaseSchema;
   } catch (err) {
@@ -3307,6 +3311,17 @@ async function startServer() {
         totalRefunds: Number(totalRefunds.toFixed(2)),
         totalTxnCount: ledger.length,
       },
+    });
+  });
+
+  app.get('/api/admin/gamecloud/providers', async (req, res) => {
+    ensureGameCloudState();
+    const local = buildCatalogAuditSummary(db.games || []);
+    const wantLive = String(req.query.live || '') === '1';
+    const live = wantLive ? await fetchGameCloudProviderSummary(db.gameCloudConfig) : null;
+    res.json({
+      local,
+      live,
     });
   });
 
