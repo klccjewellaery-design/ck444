@@ -8,9 +8,10 @@ import {
   ArrowUpRight,
   User,
 } from 'lucide-react';
-import { SiteSettings, UserAccount } from '../types';
+import { BroadcastNotification, SiteSettings, UserAccount } from '../types';
 import { sound } from '../utils/soundEffects';
 import { NagodJetLogo } from './NagodJetLogo';
+import { NotificationBell } from './NotificationBell';
 
 interface HeaderProps {
   user: UserAccount | null;
@@ -23,6 +24,7 @@ interface HeaderProps {
   onOpenDashboard: () => void;
   onOpenAdmin: () => void;
   onRefreshUser: () => void;
+  notifications?: BroadcastNotification[];
   isBangla: boolean;
 }
 
@@ -37,6 +39,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenDashboard,
   onOpenAdmin,
   onRefreshUser,
+  notifications = [],
   isBangla,
 }) => {
   const [showBalance, setShowBalance] = useState(true);
@@ -96,8 +99,9 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
       </div>
 
-      {/* Right: Auth / Wallet / Admin Controls */}
+      {/* Right: Notifications / Auth / Wallet / Admin Controls */}
       <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+        <NotificationBell notifications={notifications} isBangla={isBangla} />
         {user ? (
           <>
             {/* Balance Pill */}

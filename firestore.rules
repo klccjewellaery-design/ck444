@@ -1,0 +1,256 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedAdminEmail() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'klccjewellaery@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerifiedAdminEmail()
+        || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function hasStaffDoc() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/staffRoles/$(request.auth.uid));
+    }
+
+    function staffData() {
+      return get(/databases/$(database)/documents/staffRoles/$(request.auth.uid)).data;
+    }
+
+    function hasPermission(perm) {
+      return isAdmin()
+        || (hasStaffDoc() && staffData().active == true && perm in staffData() && staffData()[perm] == true);
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 120 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function optionalStrOk(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidTimestampString(val) {
+      return val is string && val.size() >= 10 && val.size() <= 40;
+    }
+
+    function isValidRole(role) {
+      return role in ['user', 'moderator', 'sub_agent', 'admin', 'super_admin'];
+    }
+
+    function isValidStaffRole(role) {
+      return role in ['super_admin', 'admin', 'sub_agent', 'moderator'];
+    }
+
+    // Health check document
+    match /test/connection {
+      allow get: if true;
+      allow write: if isAdmin();
+    }
+
+    // Bootstrapped admin marker documents
+    match /admins/{uid} {
+      allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid)
+        && isVerifiedAdminEmail()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasAll(['email', 'role', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['email', 'role', 'createdAt', 'serverTs'])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.role in ['super_admin', 'admin']
+        && isValidTimestampString(request.resource.data.createdAt);
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'serverTs'])
+        && request.resource.data.role in ['super_admin', 'admin'];
+      allow delete: if false;
+    }
+
+    // RBAC Staff roles and permissions
+    match /staffRoles/{staffId} {
+      allow get: if isAdmin() || hasPermission('canManageRoles') || (isSignedIn() && request.auth.uid == staffId);
+      allow list: if isAdmin() || hasPermission('canManageRoles');
+      allow create, update: if isValidId(staffId)
+        && (isAdmin() || hasPermission('canManageRoles'))
+        && request.resource.data.keys().hasAll(['staffId', 'username', 'role', 'active', 'updatedAt'])
+        && request.resource.data.keys().hasOnly([
+          'staffId', 'username', 'email', 'role', 'active',
+          'canManageChat', 'canViewProofs', 'canManageDeposits', 'canManageWithdraws',
+          'canManageUsers', 'canManageGateways', 'canBroadcast', 'canManageGames',
+          'canManageRoles', 'canSyncFirebase', 'updatedAt'
+        ])
+        && isNonEmptyString(request.resource.data.staffId, 120)
+        && isNonEmptyString(request.resource.data.username, 64)
+        && isValidStaffRole(request.resource.data.role)
+        && request.resource.data.active is bool
+        && isValidTimestampString(request.resource.data.updatedAt);
+      allow delete: if isAdmin();
+    }
+
+    // Mirrored non-PII user summaries and financial metrics
+    match /users/{userId} {
+      allow get, list: if isAdmin() || hasPermission('canManageUsers') || hasPermission('canSyncFirebase');
+      allow create, update: if isValidId(userId)
+        && (isAdmin() || hasPermission('canSyncFirebase'))
+        && request.resource.data.keys().hasAll(['userId', 'username', 'role', 'status', 'balance', 'updatedAt'])
+        && request.resource.data.keys().hasOnly([
+          'userId', 'username', 'role', 'status', 'vipLevel',
+          'balance', 'bonusBalance', 'turnover', 'requiredTurnover',
+          'totalDeposit', 'totalWithdraw', 'totalBet', 'totalWin',
+          'netProfitLoss', 'updatedAt'
+        ])
+        && isNonEmptyString(request.resource.data.userId, 120)
+        && isNonEmptyString(request.resource.data.username, 64)
+        && isValidRole(request.resource.data.role)
+        && request.resource.data.status in ['active', 'banned']
+        && request.resource.data.balance is number
+        && isValidTimestampString(request.resource.data.updatedAt);
+      allow delete: if isAdmin();
+
+      // PII-isolated private contact & device info
+      match /private/info {
+        allow get: if isAdmin() || hasPermission('canManageUsers') || hasPermission('canSyncFirebase');
+        allow list: if false;
+        allow create, update: if (isAdmin() || hasPermission('canSyncFirebase'))
+          && request.resource.data.keys().hasAll(['userId', 'phone', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['userId', 'phone', 'boundWallet', 'registeredIp', 'deviceId', 'notes', 'updatedAt'])
+          && isNonEmptyString(request.resource.data.userId, 120)
+          && optionalStrOk(request.resource.data, 'phone', 32)
+          && optionalStrOk(request.resource.data, 'boundWallet', 40)
+          && optionalStrOk(request.resource.data, 'registeredIp', 64)
+          && optionalStrOk(request.resource.data, 'deviceId', 120)
+          && optionalStrOk(request.resource.data, 'notes', 300)
+          && isValidTimestampString(request.resource.data.updatedAt);
+        allow delete: if isAdmin();
+      }
+    }
+
+    // Deposit and withdrawal transaction ledger
+    match /transactions/{txId} {
+      allow get, list: if isAdmin()
+        || hasPermission('canManageDeposits')
+        || hasPermission('canManageWithdraws')
+        || hasPermission('canSyncFirebase');
+      allow create, update: if isValidId(txId)
+        && (isAdmin() || hasPermission('canManageDeposits') || hasPermission('canManageWithdraws') || hasPermission('canSyncFirebase'))
+        && request.resource.data.keys().hasAll(['id', 'userId', 'username', 'type', 'method', 'amount', 'status', 'createdAt'])
+        && request.resource.data.keys().hasOnly([
+          'id', 'userId', 'username', 'type', 'method',
+          'amount', 'bonusAmount', 'fee', 'status', 'trxId',
+          'accountNumber', 'note', 'createdAt'
+        ])
+        && request.resource.data.type in ['deposit', 'withdraw']
+        && request.resource.data.status in ['pending', 'completed', 'rejected']
+        && request.resource.data.amount is number
+        && request.resource.data.amount >= 0
+        && optionalStrOk(request.resource.data, 'note', 200)
+        && isValidTimestampString(request.resource.data.createdAt);
+      allow delete: if isAdmin();
+    }
+
+    // Manual & Auto payment gateway configs (non-secret fields only)
+    match /gateways/{gatewayId} {
+      allow get, list: if isAdmin() || hasPermission('canManageGateways') || hasPermission('canSyncFirebase');
+      allow create, update: if isValidId(gatewayId)
+        && (isAdmin() || hasPermission('canManageGateways') || hasPermission('canSyncFirebase'))
+        && request.resource.data.keys().hasAll(['id', 'name', 'active', 'updatedAt'])
+        && request.resource.data.keys().hasOnly([
+          'id', 'name', 'mode', 'autoEnabled', 'autoApprove',
+          'minDeposit', 'maxDeposit', 'minWithdraw', 'maxWithdraw',
+          'bonusPercent', 'active', 'updatedAt'
+        ])
+        && request.resource.data.active is bool
+        && isValidTimestampString(request.resource.data.updatedAt);
+      allow delete: if isAdmin();
+    }
+
+    // Broadcast push notifications
+    match /notifications/{notifId} {
+      allow get, list: if resource.data.active == true || isAdmin() || hasPermission('canBroadcast');
+      allow create, update: if isValidId(notifId)
+        && (isAdmin() || hasPermission('canBroadcast') || hasPermission('canSyncFirebase'))
+        && request.resource.data.keys().hasAll(['id', 'title', 'message', 'type', 'targetAudience', 'active', 'createdAt'])
+        && request.resource.data.keys().hasOnly([
+          'id', 'title', 'titleBn', 'message', 'messageBn',
+          'type', 'targetAudience', 'createdBy', 'active', 'createdAt'
+        ])
+        && isNonEmptyString(request.resource.data.title, 160)
+        && isNonEmptyString(request.resource.data.message, 800)
+        && optionalStrOk(request.resource.data, 'titleBn', 160)
+        && optionalStrOk(request.resource.data, 'messageBn', 800)
+        && request.resource.data.type in ['info', 'promo', 'warning', 'winner']
+        && request.resource.data.targetAudience in ['all', 'vip', 'depositors']
+        && request.resource.data.active is bool
+        && isValidTimestampString(request.resource.data.createdAt);
+      allow delete: if isAdmin() || hasPermission('canBroadcast');
+    }
+
+    // Moderator Live Chat threads and screenshot proofs
+    match /supportThreads/{userId} {
+      allow get, list: if isAdmin() || hasPermission('canManageChat') || hasPermission('canSyncFirebase');
+      allow create, update: if isValidId(userId)
+        && (isAdmin() || hasPermission('canManageChat') || hasPermission('canSyncFirebase'))
+        && request.resource.data.keys().hasAll(['userId', 'username', 'updatedAt'])
+        && request.resource.data.keys().hasOnly([
+          'userId', 'username', 'lastMessage', 'lastSender', 'hasProof', 'unreadCount', 'updatedAt'
+        ])
+        && isNonEmptyString(request.resource.data.userId, 120)
+        && isNonEmptyString(request.resource.data.username, 64)
+        && optionalStrOk(request.resource.data, 'lastMessage', 220)
+        && isValidTimestampString(request.resource.data.updatedAt);
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        allow get, list: if isAdmin() || hasPermission('canManageChat') || hasPermission('canSyncFirebase');
+        allow create, update: if isValidId(messageId)
+          && (isAdmin() || hasPermission('canManageChat') || hasPermission('canSyncFirebase'))
+          && request.resource.data.keys().hasAll(['id', 'userId', 'username', 'sender', 'text', 'createdAt'])
+          && request.resource.data.keys().hasOnly([
+            'id', 'userId', 'username', 'sender', 'senderRole', 'senderName',
+            'text', 'imageUrl', 'isProof', 'createdAt'
+          ])
+          && request.resource.data.sender in ['user', 'admin']
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 1200
+          && optionalStrOk(request.resource.data, 'imageUrl', 360000)
+          && isValidTimestampString(request.resource.data.createdAt);
+        allow delete: if isAdmin();
+      }
+    }
+
+    // Sync audit snapshots (immutable once created)
+    match /syncSnapshots/{snapshotId} {
+      allow get, list: if isAdmin() || hasPermission('canSyncFirebase');
+      allow create: if isValidId(snapshotId)
+        && (isAdmin() || hasPermission('canSyncFirebase'))
+        && request.resource.data.keys().hasAll(['snapshotId', 'source', 'userCount', 'txCount', 'syncedBy', 'createdAt'])
+        && request.resource.data.keys().hasOnly([
+          'snapshotId', 'source', 'userCount', 'txCount', 'messageCount', 'notificationCount', 'syncedBy', 'createdAt'
+        ])
+        && isNonEmptyString(request.resource.data.syncedBy, 120)
+        && request.resource.data.userCount is number
+        && request.resource.data.txCount is number
+        && isValidTimestampString(request.resource.data.createdAt);
+      allow update, delete: if false;
+    }
+
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

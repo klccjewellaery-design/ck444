@@ -22,6 +22,7 @@ import type {
   AnnouncementItem,
   BannerSlide,
   BetRecord,
+  BroadcastNotification,
   CategoryId,
   DailyWheelState,
   GameCloudLedgerEntry,
@@ -33,10 +34,23 @@ import type {
   SiteSettings,
   SportsBetRecord,
   SportsMatch,
+  StaffPermissions,
   SupportMessage,
   Transaction,
   UserAccount,
+  UserRole,
 } from './src/types';
+import {
+  enrichUsersWithFinancials,
+  getDefaultPermissionsForRole,
+  getEffectivePermissions,
+  hasPermission,
+  isAdminTier,
+  isStaffRole,
+  sanitizePermissionsPatch,
+  STAFF_ROLES,
+  validateProofImageUrl,
+} from './src/utils/rbac';
 import {
   DEFAULT_GAMECLOUD_CONFIG,
   GameCloudServerConfig,
@@ -80,6 +94,7 @@ interface DatabaseSchema {
   processedGameCloudTxns: string[];
   gameCloudBetIndex?: Record<string, { playerId: string; amount: number; gameCode?: string }>;
   auditLogs?: AdminAuditLog[];
+  notifications?: BroadcastNotification[];
 }
 
 const CURRENT_SCHEMA_VERSION = 13;
@@ -125,7 +140,8 @@ function createInitialDb(): DatabaseSchema {
         username: 'admin',
         phone: '01700000001',
         password: 'admin123',
-        role: 'admin',
+        role: 'super_admin',
+        permissions: getDefaultPermissionsForRole('super_admin'),
         balance: 50000,
         bonusBalance: 0,
         turnover: 120000,
@@ -486,6 +502,13 @@ function saveDb(database: DatabaseSchema) {
 }
 
 let db = loadDb();
+// Auto-upgrade legacy primary root admin account to super_admin so RBAC role assignment works immediately
+const rootAdmin = db.users.find((u) => u.id === 'admin-1' || u.username === 'admin');
+if (rootAdmin && rootAdmin.role === 'admin') {
+  rootAdmin.role = 'super_admin';
+  rootAdmin.permissions = getDefaultPermissionsForRole('super_admin');
+  saveDb(db);
+}
 
 function recordAuditLog(
   actor: UserAccount | undefined,
@@ -751,8 +774,61 @@ async function startServer() {
   const requireAdmin: express.RequestHandler = (req, res, next) => {
     requireAuth(req, res, () => {
       const authUser = (req as express.Request & { authUser?: UserAccount }).authUser;
-      if (!authUser || authUser.role !== 'admin') {
-        return res.status(403).json({ error: 'অ্যাডমিন অনুমোদন প্রয়োজন!' });
+      if (!authUser || !isStaffRole(authUser.role)) {
+        return res.status(403).json({ error: 'স্টাফ বা অ্যাডমিন অনুমোদন প্রয়োজন!' });
+      }
+      const p = req.path;
+      // Scoped server-side RBAC for every /api/admin/* route
+      if (p === '/overview') {
+        return next();
+      }
+      if (p.startsWith('/support')) {
+        if (!hasPermission(authUser, 'canManageChat')) {
+          return res.status(403).json({ error: 'লাইভ চ্যাট পরিচালনার অনুমতি নেই!' });
+        }
+        return next();
+      }
+      if (p.startsWith('/transactions')) {
+        if (
+          !hasPermission(authUser, 'canManageDeposits') &&
+          !hasPermission(authUser, 'canManageWithdraws')
+        ) {
+          return res.status(403).json({ error: 'ডিপোজিট/উইথড্র অনুমোদনের অনুমতি নেই!' });
+        }
+        return next();
+      }
+      if (p.startsWith('/gateways')) {
+        if (!hasPermission(authUser, 'canManageGateways')) {
+          return res.status(403).json({ error: 'পেমেন্ট গেটওয়ে পরিবর্তনের অনুমতি নেই!' });
+        }
+        return next();
+      }
+      if (p.startsWith('/notifications')) {
+        if (!hasPermission(authUser, 'canBroadcast')) {
+          return res.status(403).json({ error: 'পুশ নোটিফিকেশন পাঠানোর অনুমতি নেই!' });
+        }
+        return next();
+      }
+      if (/^\/users\/[^/]+\/role$/.test(p)) {
+        if (!hasPermission(authUser, 'canManageRoles') && authUser.role !== 'super_admin') {
+          return res.status(403).json({ error: 'রোল ও অ্যাক্সেস পরিবর্তনের অনুমতি নেই!' });
+        }
+        return next();
+      }
+      if (p.startsWith('/users')) {
+        if (!hasPermission(authUser, 'canManageUsers')) {
+          return res.status(403).json({ error: 'ইউজার ম্যানেজমেন্টের অনুমতি নেই!' });
+        }
+        return next();
+      }
+      if (p.startsWith('/games') || p.startsWith('/gamecloud')) {
+        if (!hasPermission(authUser, 'canManageGames')) {
+          return res.status(403).json({ error: 'গেম ম্যানেজমেন্টের অনুমতি নেই!' });
+        }
+        return next();
+      }
+      if (!isAdminTier(authUser.role)) {
+        return res.status(403).json({ error: 'এই সেকশনে শুধুমাত্র অ্যাডমিন প্রবেশ করতে পারবেন!' });
       }
       next();
     });
@@ -761,7 +837,10 @@ async function startServer() {
   const requireSelfOrAdmin = (paramKey: string): express.RequestHandler => (req, res, next) => {
     const authUser = (req as express.Request & { authUser?: UserAccount }).authUser;
     const targetId = String(req.params[paramKey] || '');
-    if (!authUser || (authUser.id !== targetId && authUser.role !== 'admin')) {
+    if (
+      !authUser ||
+      (authUser.id !== targetId && !isAdminTier(authUser.role) && !hasPermission(authUser, 'canManageUsers'))
+    ) {
       return res.status(403).json({ error: 'অন্য ইউজারের ডেটা দেখার বা পরিবর্তনের অনুমতি নেই!' });
     }
     next();
@@ -830,6 +909,9 @@ async function startServer() {
       missions: db.missions.filter((m) => m.active),
       sportsMatches: db.sportsMatches,
       recentWinners: db.recentWinners,
+      notifications: (db.notifications || [])
+        .filter((n) => n.active)
+        .slice(0, 20),
       gameCloudStatus: {
         enabled: db.gameCloudConfig?.enabled ?? false,
         strictLiveMode: Boolean(db.gameCloudConfig?.strictLiveMode),
@@ -841,6 +923,11 @@ async function startServer() {
         lastError: db.gameCloudConfig?.lastError || '',
       },
     });
+  });
+
+  app.get('/api/notifications', (_req, res) => {
+    const notifications = (db.notifications || []).filter((n) => n.active).slice(0, 30);
+    res.json({ notifications });
   });
 
   const normalizePhone = (raw?: string): string => {
@@ -1754,38 +1841,72 @@ async function startServer() {
     res.json({ user: sanitizeUser(user), bet: record, jackpotPool: db.settings.jackpotPool });
   });
 
-  // Live Support Messages (auth + ownership protected)
-  app.get('/api/support/:userId', requireAuth, requireSelfOrAdmin('userId'), (req, res) => {
-    const messages = db.supportMessages.filter((m) => m.userId === req.params.userId);
+  // Live Support Messages (auth + ownership or chat moderator protected)
+  app.get('/api/support/:userId', requireAuth, (req, res) => {
+    const authUser = getReqUser(req);
+    const targetId = String(req.params.userId || '');
+    if (
+      !authUser ||
+      (authUser.id !== targetId && !isAdminTier(authUser.role) && !hasPermission(authUser, 'canManageChat'))
+    ) {
+      return res.status(403).json({ error: 'অনুমতি নেই!' });
+    }
+    const messages = db.supportMessages.filter((m) => m.userId === targetId);
     res.json({ messages });
   });
 
   app.post('/api/support/send', requireAuth, (req, res) => {
     const authUser = getReqUser(req);
-    const { userId, text } = req.body as { userId: string; text: string };
+    const { userId, text, imageUrl, isProof } = req.body as {
+      userId?: string;
+      text?: string;
+      imageUrl?: string;
+      isProof?: boolean;
+    };
     const targetUserId = userId || authUser?.id;
-    if (!authUser || (authUser.id !== targetUserId && authUser.role !== 'admin')) {
+    if (
+      !authUser ||
+      (authUser.id !== targetUserId && !isAdminTier(authUser.role) && !hasPermission(authUser, 'canManageChat'))
+    ) {
       return res.status(403).json({ error: 'অনুমতি নেই!' });
     }
     const user = db.users.find((u) => u.id === targetUserId);
-    if (!user || !text?.trim()) {
-      return res.status(400).json({ error: 'Valid user and message required' });
+    const safeImage = validateProofImageUrl(imageUrl);
+    const cleanText = String(text || '').trim().slice(0, 1200);
+    if (!user || (!cleanText && !safeImage)) {
+      return res.status(400).json({ error: 'Valid user and message or screenshot proof required' });
     }
     const msg: SupportMessage = {
-      id: `msg-${Date.now()}`,
+      id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       userId: user.id,
       username: user.username,
       sender: 'user',
-      text: text.trim(),
+      senderRole: authUser.role,
+      senderName: authUser.username,
+      text: cleanText || (safeImage ? 'স্ক্রিনশট প্রুফ পাঠানো হয়েছে' : ''),
+      ...(safeImage ? { imageUrl: safeImage, isProof: true } : { isProof: Boolean(isProof) }),
+      read: false,
       createdAt: new Date().toISOString(),
     };
     db.supportMessages.push(msg);
+    if (db.supportMessages.length > 1000) {
+      db.supportMessages = db.supportMessages.slice(-1000);
+    }
     saveDb(db);
     res.json({ message: msg });
   });
 
   // ==================== ADMIN PANEL A-TO-Z ROUTES ====================
-  app.get('/api/admin/overview', (_req, res) => {
+  app.get('/api/admin/overview', (req, res) => {
+    const actor = getReqUser(req);
+    const perms = getEffectivePermissions(actor);
+    const canSeeFinance = isAdminTier(actor?.role) || Boolean(perms.canManageDeposits) || Boolean(perms.canManageWithdraws);
+    const canSeeUsers = isAdminTier(actor?.role) || Boolean(perms.canManageUsers) || Boolean(perms.canManageRoles);
+    const canSeeChat = isAdminTier(actor?.role) || Boolean(perms.canManageChat);
+    const canSeeGateways = isAdminTier(actor?.role) || Boolean(perms.canManageGateways);
+    const canSeeGames = isAdminTier(actor?.role) || Boolean(perms.canManageGames);
+    const canSeeBroadcast = isAdminTier(actor?.role) || Boolean(perms.canBroadcast);
+
     const completedDeposits = db.transactions
       .filter((t) => t.type === 'deposit' && t.status === 'completed')
       .reduce((acc, t) => acc + t.amount, 0);
@@ -1795,34 +1916,149 @@ async function startServer() {
     const pendingCount = db.transactions.filter((t) => t.status === 'pending').length;
     const totalTurnover = db.users.reduce((acc, u) => acc + u.turnover, 0);
 
+    const enrichedUsers = canSeeUsers
+      ? enrichUsersWithFinancials(db.users.map(sanitizeUser), db.transactions, db.bets)
+      : [];
+
     res.json({
+      currentStaff: actor
+        ? {
+            id: actor.id,
+            username: actor.username,
+            role: actor.role,
+            permissions: perms,
+          }
+        : null,
       stats: {
         totalUsers: db.users.length,
-        completedDeposits,
-        completedWithdraws,
-        netRevenue: completedDeposits - completedWithdraws,
-        pendingCount,
-        totalTurnover,
+        completedDeposits: canSeeFinance ? completedDeposits : 0,
+        completedWithdraws: canSeeFinance ? completedWithdraws : 0,
+        netRevenue: canSeeFinance ? completedDeposits - completedWithdraws : 0,
+        pendingCount: canSeeFinance ? pendingCount : 0,
+        totalTurnover: canSeeFinance ? totalTurnover : 0,
         activeGames: db.games.filter((g) => g.active).length,
       },
       settings: db.settings,
-      banners: db.banners,
-      announcements: [...(db.announcements || [])].sort(
-        (a, b) => (a.order ?? 99) - (b.order ?? 99)
-      ),
-      gateways: db.gateways,
-      games: db.games,
-      promotions: db.promotions,
-      missions: db.missions,
-      sportsMatches: db.sportsMatches,
-      sportsBets: db.sportsBets,
-      users: db.users.map(sanitizeUser),
-      transactions: db.transactions,
-      bets: db.bets.slice(0, 60),
-      supportMessages: db.supportMessages,
+      banners: isAdminTier(actor?.role) ? db.banners : [],
+      announcements: isAdminTier(actor?.role)
+        ? [...(db.announcements || [])].sort((a, b) => (a.order ?? 99) - (b.order ?? 99))
+        : [],
+      gateways: canSeeGateways ? db.gateways : [],
+      games: canSeeGames ? db.games : [],
+      promotions: isAdminTier(actor?.role) ? db.promotions : [],
+      missions: isAdminTier(actor?.role) ? db.missions : [],
+      sportsMatches: isAdminTier(actor?.role) ? db.sportsMatches : [],
+      sportsBets: isAdminTier(actor?.role) ? db.sportsBets : [],
+      users: enrichedUsers,
+      transactions: canSeeFinance ? db.transactions : [],
+      bets: canSeeUsers ? db.bets.slice(0, 120) : [],
+      supportMessages: canSeeChat ? db.supportMessages : [],
+      notifications: canSeeBroadcast ? db.notifications || [] : [],
       dailyWheel: db.dailyWheel,
-      auditLogs: (db.auditLogs || []).slice(0, 120),
+      auditLogs: isAdminTier(actor?.role) ? (db.auditLogs || []).slice(0, 120) : [],
     });
+  });
+
+  // Admin Broadcast Push Notifications CRUD
+  app.post('/api/admin/notifications', (req, res) => {
+    const actor = getReqUser(req);
+    const body = req.body as Partial<BroadcastNotification>;
+    const title = String(body.title || body.titleBn || '').trim().slice(0, 160);
+    const titleBn = String(body.titleBn || title).trim().slice(0, 160);
+    const message = String(body.message || body.messageBn || '').trim().slice(0, 800);
+    const messageBn = String(body.messageBn || message).trim().slice(0, 800);
+    if (!title || !message) {
+      return res.status(400).json({ error: 'শিরোনাম এবং বার্তা দেওয়া আবশ্যক!' });
+    }
+    const notif: BroadcastNotification = {
+      id: `notif-${Date.now()}`,
+      title,
+      titleBn,
+      message,
+      messageBn,
+      type:
+        body.type === 'promo' || body.type === 'warning' || body.type === 'winner'
+          ? body.type
+          : 'info',
+      targetAudience:
+        body.targetAudience === 'vip' || body.targetAudience === 'depositors'
+          ? body.targetAudience
+          : 'all',
+      createdBy: actor?.username || 'admin',
+      createdAt: new Date().toISOString(),
+      active: body.active !== false,
+    };
+    if (!Array.isArray(db.notifications)) db.notifications = [];
+    db.notifications.unshift(notif);
+    if (db.notifications.length > 100) db.notifications = db.notifications.slice(0, 100);
+    recordAuditLog(actor, 'NOTIFICATION_BROADCAST', notif.targetAudience, `${notif.title}`);
+    saveDb(db);
+    res.json({ notification: notif, notifications: db.notifications });
+  });
+
+  app.put('/api/admin/notifications/:id', (req, res) => {
+    const actor = getReqUser(req);
+    if (!Array.isArray(db.notifications)) db.notifications = [];
+    const idx = db.notifications.findIndex((n) => n.id === req.params.id);
+    if (idx === -1) return res.status(404).json({ error: 'Notification not found' });
+    const body = req.body as Partial<BroadcastNotification>;
+    db.notifications[idx] = {
+      ...db.notifications[idx],
+      ...(typeof body.active === 'boolean' ? { active: body.active } : {}),
+      ...(typeof body.title === 'string' && body.title.trim() ? { title: body.title.trim().slice(0, 160) } : {}),
+      ...(typeof body.titleBn === 'string' && body.titleBn.trim() ? { titleBn: body.titleBn.trim().slice(0, 160) } : {}),
+      ...(typeof body.message === 'string' && body.message.trim() ? { message: body.message.trim().slice(0, 800) } : {}),
+      ...(typeof body.messageBn === 'string' && body.messageBn.trim() ? { messageBn: body.messageBn.trim().slice(0, 800) } : {}),
+    };
+    recordAuditLog(actor, 'NOTIFICATION_UPDATED', req.params.id, `active=${db.notifications[idx].active}`);
+    saveDb(db);
+    res.json({ notification: db.notifications[idx] });
+  });
+
+  app.delete('/api/admin/notifications/:id', (req, res) => {
+    const actor = getReqUser(req);
+    if (!Array.isArray(db.notifications)) db.notifications = [];
+    db.notifications = db.notifications.filter((n) => n.id !== req.params.id);
+    recordAuditLog(actor, 'NOTIFICATION_DELETED', req.params.id, 'Removed broadcast notification');
+    saveDb(db);
+    res.json({ ok: true });
+  });
+
+  // RBAC Role & Granular Permissions Assignment (Super Admin / canManageRoles)
+  app.post('/api/admin/users/:id/role', (req, res) => {
+    const actor = getReqUser(req);
+    const user = db.users.find((u) => u.id === req.params.id);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    const { role, permissions } = req.body as {
+      role?: UserRole;
+      permissions?: StaffPermissions;
+    };
+    const validRoles: UserRole[] = ['user', ...STAFF_ROLES];
+    if (!role || !validRoles.includes(role)) {
+      return res.status(400).json({ error: 'Invalid role' });
+    }
+    if (user.role === 'super_admin' && actor?.role !== 'super_admin') {
+      return res.status(403).json({ error: 'সুপার অ্যাডমিনের রোল পরিবর্তন করতে পারবেন না!' });
+    }
+    if (role === 'super_admin' && actor?.role !== 'super_admin') {
+      return res.status(403).json({ error: 'শুধুমাত্র সুপার অ্যাডমিন নতুন সুপার অ্যাডমিন বানাতে পারবেন!' });
+    }
+    user.role = role;
+    if (role === 'user') {
+      user.permissions = {};
+    } else {
+      const defaults = getDefaultPermissionsForRole(role);
+      const patched = sanitizePermissionsPatch(permissions);
+      user.permissions = { ...defaults, ...patched };
+    }
+    recordAuditLog(
+      actor,
+      'ROLE_UPDATED',
+      user.username,
+      `role=${role} · chat=${Boolean(user.permissions?.canManageChat)} dep=${Boolean(user.permissions?.canManageDeposits)} wd=${Boolean(user.permissions?.canManageWithdraws)}`
+    );
+    saveDb(db);
+    res.json({ user: sanitizeUser(user) });
   });
 
   // Sanitized JSON backup snapshot for admin download (strips password hashes & webhook secrets)
@@ -1983,6 +2219,19 @@ async function startServer() {
       ...(typeof body.channelType === 'string' ? { channelType: body.channelType.trim() } : {}),
       ...(body.mode === 'api' || body.mode === 'manual' ? { mode: body.mode } : {}),
       ...(typeof body.hideApiNumber === 'boolean' ? { hideApiNumber: body.hideApiNumber } : {}),
+      ...(typeof body.autoEnabled === 'boolean' ? { autoEnabled: body.autoEnabled } : {}),
+      ...(typeof body.apiProvider === 'string' ? { apiProvider: body.apiProvider.trim().slice(0, 80) } : {}),
+      ...(typeof body.merchantId === 'string' ? { merchantId: body.merchantId.trim().slice(0, 80) } : {}),
+      ...(typeof body.webhookPath === 'string' ? { webhookPath: body.webhookPath.trim().slice(0, 120) } : {}),
+      ...(Number.isFinite(Number(body.dailyDepositLimit)) && Number(body.dailyDepositLimit) >= 0
+        ? { dailyDepositLimit: Number(body.dailyDepositLimit) }
+        : {}),
+      ...(Number.isFinite(Number(body.dailyWithdrawLimit)) && Number(body.dailyWithdrawLimit) >= 0
+        ? { dailyWithdrawLimit: Number(body.dailyWithdrawLimit) }
+        : {}),
+      ...(Number.isFinite(Number(body.feePercent)) && Number(body.feePercent) >= 0
+        ? { feePercent: Number(body.feePercent) }
+        : {}),
       ...(typeof body.autoApprove === 'boolean' ? { autoApprove: body.autoApprove } : {}),
       ...(typeof body.active === 'boolean' ? { active: body.active } : {}),
       ...(Number.isFinite(Number(body.minDeposit)) && Number(body.minDeposit) >= 0
@@ -2061,21 +2310,31 @@ async function startServer() {
     if (!user) return res.status(404).json({ error: 'User not found' });
     const {
       balanceDelta,
+      bonusBalanceDelta,
+      turnoverDelta,
+      rebateDelta,
+      lossCashbackDelta,
       affiliateDelta,
       requiredTurnover,
       vipLevel,
       status,
       role,
       newPassword,
+      notes,
       note,
     } = req.body as {
       balanceDelta?: number;
+      bonusBalanceDelta?: number;
+      turnoverDelta?: number;
+      rebateDelta?: number;
+      lossCashbackDelta?: number;
       affiliateDelta?: number;
       requiredTurnover?: number;
       vipLevel?: number;
       status?: 'active' | 'banned';
-      role?: 'user' | 'admin';
+      role?: UserRole;
       newPassword?: string;
+      notes?: string;
       note?: string;
     };
     const changes: string[] = [];
@@ -2083,6 +2342,25 @@ async function startServer() {
       const prev = user.balance;
       user.balance = Math.max(0, Number((user.balance + balanceDelta).toFixed(2)));
       changes.push(`balance: ৳${prev}→৳${user.balance}`);
+    }
+    if (typeof bonusBalanceDelta === 'number' && Number.isFinite(bonusBalanceDelta) && bonusBalanceDelta !== 0) {
+      user.bonusBalance = Math.max(0, Number(((user.bonusBalance || 0) + bonusBalanceDelta).toFixed(2)));
+      changes.push(`bonus: ${bonusBalanceDelta > 0 ? '+' : ''}৳${bonusBalanceDelta}`);
+    }
+    if (typeof turnoverDelta === 'number' && Number.isFinite(turnoverDelta) && turnoverDelta !== 0) {
+      user.turnover = Math.max(0, Number(((user.turnover || 0) + turnoverDelta).toFixed(2)));
+      changes.push(`turnover: ${turnoverDelta > 0 ? '+' : ''}৳${turnoverDelta}`);
+    }
+    if (typeof rebateDelta === 'number' && Number.isFinite(rebateDelta) && rebateDelta !== 0) {
+      user.rebateClaimable = Math.max(0, Number(((user.rebateClaimable || 0) + rebateDelta).toFixed(2)));
+      changes.push(`rebate: ${rebateDelta > 0 ? '+' : ''}৳${rebateDelta}`);
+    }
+    if (typeof lossCashbackDelta === 'number' && Number.isFinite(lossCashbackDelta) && lossCashbackDelta !== 0) {
+      user.lossCashbackClaimable = Math.max(
+        0,
+        Number(((user.lossCashbackClaimable || 0) + lossCashbackDelta).toFixed(2))
+      );
+      changes.push(`cashback: ${lossCashbackDelta > 0 ? '+' : ''}৳${lossCashbackDelta}`);
     }
     if (typeof affiliateDelta === 'number' && Number.isFinite(affiliateDelta) && affiliateDelta !== 0) {
       user.affiliateClaimable = Math.max(
@@ -2106,9 +2384,18 @@ async function startServer() {
       user.status = status;
       changes.push(`status→${status}`);
     }
-    if (role === 'user' || role === 'admin') {
-      user.role = role;
-      changes.push(`role→${role}`);
+    if (role && ['user', 'moderator', 'sub_agent', 'admin', 'super_admin'].includes(role)) {
+      if (actor?.role === 'super_admin' || (hasPermission(actor, 'canManageRoles') && role !== 'super_admin')) {
+        user.role = role;
+        if (role !== 'user' && !user.permissions) {
+          user.permissions = getDefaultPermissionsForRole(role);
+        }
+        changes.push(`role→${role}`);
+      }
+    }
+    if (typeof notes === 'string') {
+      user.notes = notes.trim().slice(0, 300);
+      changes.push('notes updated');
     }
     if (typeof newPassword === 'string' && newPassword.trim().length > 0) {
       if (newPassword.trim().length < 4) {
@@ -2532,21 +2819,35 @@ async function startServer() {
 
   app.post('/api/admin/support/reply', (req, res) => {
     const actor = getReqUser(req);
-    const { userId, text } = req.body as { userId: string; text: string };
+    const { userId, text, imageUrl, isProof } = req.body as {
+      userId: string;
+      text?: string;
+      imageUrl?: string;
+      isProof?: boolean;
+    };
     const user = db.users.find((u) => u.id === userId);
-    if (!user || !text?.trim()) {
-      return res.status(400).json({ error: 'Valid user and reply text required' });
+    const safeImage = validateProofImageUrl(imageUrl);
+    const cleanText = String(text || '').trim().slice(0, 1200);
+    if (!user || (!cleanText && !safeImage)) {
+      return res.status(400).json({ error: 'Valid user and reply text or image required' });
     }
     const msg: SupportMessage = {
-      id: `msg-${Date.now()}`,
+      id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       userId: user.id,
       username: user.username,
       sender: 'admin',
-      text: text.trim(),
+      senderRole: actor?.role || 'admin',
+      senderName: actor?.username || 'Support',
+      text: cleanText || (safeImage ? 'স্ক্রিনশট/প্রুফ পাঠানো হয়েছে' : ''),
+      ...(safeImage ? { imageUrl: safeImage, isProof: true } : { isProof: Boolean(isProof) }),
+      read: true,
       createdAt: new Date().toISOString(),
     };
     db.supportMessages.push(msg);
-    recordAuditLog(actor, 'SUPPORT_REPLY', user.username, text.trim().slice(0, 80));
+    if (db.supportMessages.length > 1000) {
+      db.supportMessages = db.supportMessages.slice(-1000);
+    }
+    recordAuditLog(actor, 'SUPPORT_REPLY', user.username, cleanText.slice(0, 80) || '[Image Proof]');
     saveDb(db);
     res.json({ message: msg });
   });

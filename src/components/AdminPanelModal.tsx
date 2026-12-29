@@ -43,6 +43,7 @@ import {
   AnnouncementItem,
   BannerSlide,
   BetRecord,
+  BroadcastNotification,
   CategoryId,
   DailyWheelState,
   GameItem,
@@ -53,15 +54,25 @@ import {
   SiteSettings,
   SportsBetRecord,
   SportsMatch,
+  StaffPermissions,
   SupportMessage,
   Transaction,
   UserAccount,
+  UserRole,
 } from '../types';
 import { sound } from '../utils/soundEffects';
+import { isAdminTier } from '../utils/rbac';
 import { PaymentLogo } from './PaymentLogo';
 import { GameCloudAdminSection } from './GameCloudAdminSection';
 import { AdminAnnouncementsSection } from './AdminAnnouncementsSection';
 import { AdminHotGamesPicker } from './AdminHotGamesPicker';
+import { AdminDepositsWithdrawalsSection } from './AdminDepositsWithdrawalsSection';
+import { AdminAutoGatewaySection } from './AdminAutoGatewaySection';
+import { AdminUsersControlSection } from './AdminUsersControlSection';
+import { AdminNotificationsSection } from './AdminNotificationsSection';
+import { AdminRolesAccessSection } from './AdminRolesAccessSection';
+import { AdminSupportChatSection } from './AdminSupportChatSection';
+import { AdminFirebaseSyncSection } from './AdminFirebaseSyncSection';
 
 interface AdminPanelProps {
   onClose: () => void;
@@ -92,19 +103,32 @@ interface AdminOverview {
   transactions: Transaction[];
   bets: BetRecord[];
   supportMessages: SupportMessage[];
+  notifications?: BroadcastNotification[];
+  currentStaff?: {
+    id: string;
+    username: string;
+    role: UserRole;
+    permissions: StaffPermissions;
+  } | null;
   dailyWheel?: DailyWheelState;
   auditLogs?: AdminAuditLog[];
 }
 
 type AdminTab =
   | 'overview'
+  | 'dw_desk'
+  | 'auto_gateways'
   | 'payments'
+  | 'users_control'
   | 'users'
   | 'games'
   | 'gamecloud'
   | 'announcements'
+  | 'push_notifications'
   | 'marketing'
   | 'support'
+  | 'roles_access'
+  | 'firebase_sync'
   | 'settings'
   | 'audit';
 
@@ -223,8 +247,17 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
         if (syncDraft || !settingsDraft) {
           setSettingsDraft(overview.settings);
         }
+        // Auto-land non-admin staff (e.g. chat-only Moderator) straight on their permitted tab
+        if (syncDraft && overview.currentStaff && !isAdminTier(overview.currentStaff.role)) {
+          const p = overview.currentStaff.permissions || {};
+          if (p.canManageChat && !p.canManageDeposits && !p.canManageWithdraws) {
+            setTab('support');
+          } else if (p.canManageDeposits || p.canManageWithdraws) {
+            setTab('dw_desk');
+          }
+        }
         if (!selectedChatUserId && overview.users.length > 0) {
-          const firstNonAdmin = overview.users.find((u) => u.role !== 'admin') || overview.users[0];
+          const firstNonAdmin = overview.users.find((u) => !isAdminTier(u.role)) || overview.users[0];
           setSelectedChatUserId(firstNonAdmin.id);
         }
       } catch (err) {
@@ -708,76 +741,171 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
     await fetchOverview(false);
   };
 
-  const navGroups: Array<{
+  const staffRole = data?.currentStaff?.role || 'super_admin';
+  const staffPerms = data?.currentStaff?.permissions || {};
+  const isFullAdmin = isAdminTier(staffRole);
+  const canSeeFinance = isFullAdmin || Boolean(staffPerms.canManageDeposits) || Boolean(staffPerms.canManageWithdraws);
+  const canSeeUsers = isFullAdmin || Boolean(staffPerms.canManageUsers);
+  const canSeeGateways = isFullAdmin || Boolean(staffPerms.canManageGateways);
+  const canSeeGames = isFullAdmin || Boolean(staffPerms.canManageGames);
+  const canSeeBroadcast = isFullAdmin || Boolean(staffPerms.canBroadcast);
+  const canSeeChat = isFullAdmin || Boolean(staffPerms.canManageChat);
+  const canSeeRoles = staffRole === 'super_admin' || Boolean(staffPerms.canManageRoles);
+  const canSeeFirebase = isFullAdmin || Boolean(staffPerms.canSyncFirebase);
+
+  const navGroupsRaw: Array<{
     group: string;
-    items: Array<{ id: AdminTab; label: string; icon: React.ReactNode; badge?: number; badgeTone?: string }>;
+    items: Array<{
+      id: AdminTab;
+      label: string;
+      icon: React.ReactNode;
+      badge?: number;
+      badgeTone?: string;
+      visible: boolean;
+    }>;
   }> = [
     {
       group: isBangla ? 'ড্যাশবোর্ড' : 'Dashboard',
       items: [
-        { id: 'overview', label: isBangla ? 'ওভারভিউ ও রিস্ক' : 'Overview & Risk', icon: <LayoutDashboard className="w-4 h-4 shrink-0" /> },
+        {
+          id: 'overview',
+          label: isBangla ? 'ওভারভিউ ও রিস্ক' : 'Overview & Risk',
+          icon: <LayoutDashboard className="w-4 h-4 shrink-0" />,
+          visible: isFullAdmin,
+        },
       ],
     },
     {
-      group: isBangla ? 'ফাইন্যান্স ও প্লেয়ার' : 'Finance & Players',
+      group: isBangla ? 'ডিপোজিট ও ফাইন্যান্স' : 'Finance & Gateways',
       items: [
         {
-          id: 'payments',
-          label: isBangla ? 'পেমেন্ট ও গেটওয়ে' : 'Payments & Gateways',
-          icon: <CreditCard className="w-4 h-4 shrink-0" />,
+          id: 'dw_desk',
+          label: isBangla ? 'ডিপোজিট ও উইথড্র' : 'Deposits & Withdrawals',
+          icon: <TrendingUp className="w-4 h-4 shrink-0" />,
           badge: data?.stats.pendingCount || undefined,
           badgeTone: 'bg-rose-600 text-white',
+          visible: canSeeFinance,
         },
         {
-          id: 'users',
-          label: isBangla ? 'ইউজার ও অ্যাফিলিয়েট' : 'Users & Affiliate',
+          id: 'auto_gateways',
+          label: isBangla ? 'অটো পেমেন্ট গেটওয়ে' : 'Auto Payment Gateways',
+          icon: <Sparkles className="w-4 h-4 shrink-0" />,
+          visible: canSeeGateways,
+        },
+        {
+          id: 'payments',
+          label: isBangla ? 'ম্যানুয়াল পেমেন্ট নম্বর' : 'Manual Numbers',
+          icon: <CreditCard className="w-4 h-4 shrink-0" />,
+          visible: canSeeGateways,
+        },
+      ],
+    },
+    {
+      group: isBangla ? 'প্লেয়ার ও P/L কন্ট্রোল' : 'Users & Risk Control',
+      items: [
+        {
+          id: 'users_control',
+          label: isBangla ? 'ইউজার সার্চ, P/L ও টার্নওভার' : 'Users, P/L & Turnover',
           icon: <Users className="w-4 h-4 shrink-0" />,
           badge: data?.users.filter((u) => u.status === 'banned').length || undefined,
           badgeTone: 'bg-amber-500 text-slate-950',
+          visible: canSeeUsers,
+        },
+        {
+          id: 'users',
+          label: isBangla ? 'ইউজার তালিকা (ক্লাসিক)' : 'Classic Users List',
+          icon: <Users className="w-4 h-4 shrink-0" />,
+          visible: isFullAdmin,
+        },
+      ],
+    },
+    {
+      group: isBangla ? 'সাপোর্ট ও নোটিফিকেশন' : 'Support & Push',
+      items: [
+        {
+          id: 'support',
+          label: isBangla ? 'মডারেটর লাইভ চ্যাট ও প্রুফ' : 'Live Chat & SS Proofs',
+          icon: <MessageSquare className="w-4 h-4 shrink-0" />,
+          visible: canSeeChat,
+        },
+        {
+          id: 'push_notifications',
+          label: isBangla ? 'পুশ নোটিফিকেশন পাঠান' : 'Push Notifications',
+          icon: <Bell className="w-4 h-4 shrink-0" />,
+          badge: data?.notifications?.filter((n) => n.active).length || undefined,
+          badgeTone: 'bg-amber-500 text-slate-950',
+          visible: canSeeBroadcast,
+        },
+        {
+          id: 'announcements',
+          label: isBangla ? 'নোটিশ / পপআপ' : 'Notices / Popups',
+          icon: <Bell className="w-4 h-4 shrink-0" />,
+          badge: data?.announcements?.filter((a) => a.active).length || undefined,
+          badgeTone: 'bg-cyan-500 text-slate-950',
+          visible: isFullAdmin,
+        },
+        {
+          id: 'marketing',
+          label: isBangla ? 'ব্যানার ও মিশন' : 'Banners & Missions',
+          icon: <Image className="w-4 h-4 shrink-0" />,
+          visible: isFullAdmin,
         },
       ],
     },
     {
       group: isBangla ? 'গেম ও এপিআই' : 'Games & API',
       items: [
-        { id: 'games', label: isBangla ? 'গেম ও স্পোর্টস' : 'Games & Sports', icon: <Gamepad2 className="w-4 h-4 shrink-0" /> },
-        { id: 'gamecloud', label: 'GameCloud API', icon: <Plug className="w-4 h-4 shrink-0" /> },
-      ],
-    },
-    {
-      group: isBangla ? 'মার্কেটিং ও সাপোর্ট' : 'Content & Support',
-      items: [
         {
-          id: 'announcements',
-          label: isBangla ? 'নোটিশ / ঘোষণা' : 'Notices / Popups',
-          icon: <Bell className="w-4 h-4 shrink-0" />,
-          badge: data?.announcements?.filter((a) => a.active).length || undefined,
-          badgeTone: 'bg-cyan-500 text-slate-950',
+          id: 'games',
+          label: isBangla ? 'গেম ও স্পোর্টস' : 'Games & Sports',
+          icon: <Gamepad2 className="w-4 h-4 shrink-0" />,
+          visible: canSeeGames,
         },
-        { id: 'marketing', label: isBangla ? 'ব্যানার ও মিশন' : 'Banners & Missions', icon: <Image className="w-4 h-4 shrink-0" /> },
         {
-          id: 'support',
-          label: isBangla ? 'সাপোর্ট ইনবক্স' : 'Support Inbox',
-          icon: <MessageSquare className="w-4 h-4 shrink-0" />,
+          id: 'gamecloud',
+          label: 'GameCloud API',
+          icon: <Plug className="w-4 h-4 shrink-0" />,
+          visible: canSeeGames,
         },
       ],
     },
     {
-      group: isBangla ? 'সিস্টেম' : 'System',
+      group: isBangla ? 'সিস্টেম, রোল ও ফায়ারবেস' : 'System, Roles & Firebase',
       items: [
-        { id: 'settings', label: isBangla ? 'সাইট ও A-Z সেটিংস' : 'Site & A-Z Settings', icon: <Settings className="w-4 h-4 shrink-0" /> },
+        {
+          id: 'roles_access',
+          label: isBangla ? 'রোল ও অ্যাক্সেস রুলস' : 'Roles & Access Rules',
+          icon: <ShieldCheck className="w-4 h-4 shrink-0" />,
+          visible: canSeeRoles,
+        },
+        {
+          id: 'firebase_sync',
+          label: isBangla ? 'Firebase সিঙ্ক' : 'Firebase Sync',
+          icon: <Flame className="w-4 h-4 shrink-0" />,
+          visible: canSeeFirebase,
+        },
+        {
+          id: 'settings',
+          label: isBangla ? 'সাইট ও A-Z সেটিংস' : 'Site & A-Z Settings',
+          icon: <Settings className="w-4 h-4 shrink-0" />,
+          visible: isFullAdmin,
+        },
         {
           id: 'audit',
           label: isBangla ? 'অডিট লগ ও ব্যাকআপ' : 'Audit Log & Backup',
           icon: <History className="w-4 h-4 shrink-0" />,
           badge: data?.auditLogs?.length || undefined,
           badgeTone: 'bg-teal-600 text-white',
+          visible: isFullAdmin,
         },
       ],
     },
   ];
+  const navGroups = navGroupsRaw
+    .map((g) => ({ ...g, items: g.items.filter((i) => i.visible) }))
+    .filter((g) => g.items.length > 0);
   const activeTabLabel =
-    navGroups.flatMap((g) => g.items).find((i) => i.id === tab)?.label || 'Overview';
+    navGroups.flatMap((g) => g.items).find((i) => i.id === tab)?.label || 'Admin';
 
   const filteredTx = (data?.transactions || []).filter((tx) => {
     if (txFilter !== 'all' && tx.status !== txFilter) return false;
@@ -2804,93 +2932,194 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
                 </div>
               )}
 
-              {/* 6. 24/7 LIVE SUPPORT INBOX */}
+              {/* 6. MODERATOR & ADMIN LIVE SUPPORT INBOX WITH SS PROOFS */}
               {tab === 'support' && (
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 min-h-[460px]">
-                  <div className="md:col-span-4 bg-[#002a33] border border-[#0b5d66] rounded-2xl p-3 overflow-y-auto max-h-[220px] md:max-h-[480px] space-y-2">
-                    <h4 className="text-xs font-bold text-[#23ffc8] px-2 pb-1 border-b border-[#075a51]">
-                      Player Support Threads
-                    </h4>
-                    {data.users.map((u) => (
-                      <button
-                        key={u.id}
-                        onClick={() => setSelectedChatUserId(u.id)}
-                        className={`w-full text-left p-2.5 rounded-xl text-xs transition-colors ${
-                          selectedChatUserId === u.id
-                            ? 'bg-[#004e56] border border-[#ffe600] text-white'
-                            : 'bg-[#013941] text-slate-300 hover:bg-[#05444d]'
-                        }`}
-                      >
-                        <div className="font-bold">{u.username}</div>
-                        <div className="text-[10px] font-mono text-[#23ffc8]">{u.phone}</div>
-                      </button>
-                    ))}
-                  </div>
+                <AdminSupportChatSection
+                  messages={data.supportMessages}
+                  isBangla={isBangla}
+                  onReply={async (userId, text, imageUrl) => {
+                    const res = await authFetch('/api/admin/support/reply', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ userId, text, imageUrl }),
+                    });
+                    if (!res.ok) {
+                      const err = await res.json().catch(() => ({}));
+                      notify(err.error || 'Failed to send reply');
+                      return;
+                    }
+                    notify(isBangla ? 'রিপ্লাই পাঠানো হয়েছে!' : 'Reply sent!');
+                    await fetchOverview(false);
+                  }}
+                />
+              )}
 
-                  <div className="md:col-span-8 bg-[#002a33] border border-[#0b5d66] rounded-2xl flex flex-col overflow-hidden h-[380px] md:h-[480px]">
-                    <div className="flex-1 p-4 overflow-y-auto space-y-2.5">
-                      {data.supportMessages
-                        .filter((m) => m.userId === selectedChatUserId)
-                        .map((m) => (
-                          <div
-                            key={m.id}
-                            className={`flex flex-col ${
-                              m.sender === 'admin' ? 'items-end' : 'items-start'
-                            }`}
-                          >
-                            <div
-                              className={`max-w-[82%] px-3.5 py-2 rounded-xl text-xs ${
-                                m.sender === 'admin'
-                                  ? 'bg-[#ffe600] text-[#421700] font-bold'
-                                  : 'bg-[#013941] text-white border border-[#0b5d66]'
-                              }`}
-                            >
-                              {m.text}
-                            </div>
-                            <span className="text-[9px] text-slate-400 mt-0.5">
-                              {m.sender === 'admin' ? 'Admin Reply' : m.username}
-                            </span>
-                          </div>
-                        ))}
-                    </div>
+              {/* SEPARATE DEPOSITS & WITHDRAWALS + RECENT A-TO-Z */}
+              {tab === 'dw_desk' && (
+                <AdminDepositsWithdrawalsSection
+                  transactions={data.transactions}
+                  users={data.users}
+                  busyId={txBusyId}
+                  isBangla={isBangla}
+                  onAction={async (txId, action, note) => {
+                    setTxBusyId(txId);
+                    try {
+                      const res = await authFetch(`/api/admin/transactions/${txId}/action`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ action, note }),
+                      });
+                      const json = await res.json().catch(() => ({}));
+                      if (!res.ok) {
+                        notify(json.error || 'Action failed');
+                        return;
+                      }
+                      notify(
+                        action === 'approve'
+                          ? isBangla
+                            ? 'অনুমোদিত হয়েছে!'
+                            : 'Transaction approved!'
+                          : isBangla
+                            ? 'বাতিল হয়েছে!'
+                            : 'Transaction rejected!'
+                      );
+                      await fetchOverview(false);
+                      onSyncFrontend();
+                    } finally {
+                      setTxBusyId(null);
+                    }
+                  }}
+                  onQuickAdjustUser={async (userId, delta, label) => {
+                    const res = await authFetch(`/api/admin/users/${userId}/adjust`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ balanceDelta: delta, note: label }),
+                    });
+                    if (res.ok) {
+                      notify(isBangla ? 'ব্যালেন্স সমন্বয় সম্পন্ন!' : 'Balance adjusted!');
+                      await fetchOverview(false);
+                    }
+                  }}
+                />
+              )}
 
-                    {/* Quick Canned Support Replies */}
-                    <div className="px-3 py-1.5 bg-[#00242c] border-t border-[#075a51] flex gap-1.5 overflow-x-auto no-scrollbar">
-                      {[
-                        'আপনার ডিপোজিট যাচাই করা হচ্ছে, ১-২ মিনিট অপেক্ষা করুন।',
-                        'আপনার উইথড্র সফলভাবে অনুমোদন হয়েছে!',
-                        'Deposit approved & credited!',
-                      ].map((canned, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => void handleSendAdminReply(canned)}
-                          className="px-2.5 py-1 rounded-lg bg-[#013941] hover:bg-[#004e56] text-[10px] text-[#23ffc8] whitespace-nowrap border border-[#0b5d66]"
-                        >
-                          ⚡ {canned}
-                        </button>
-                      ))}
-                    </div>
+              {/* AUTO PAYMENT GATEWAYS */}
+              {tab === 'auto_gateways' && (
+                <AdminAutoGatewaySection
+                  gateways={data.gateways}
+                  isBangla={isBangla}
+                  onSaveGateway={async (id, patch) => {
+                    const res = await authFetch(`/api/admin/gateways/${id}`, {
+                      method: 'PUT',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify(patch),
+                    });
+                    if (res.ok) {
+                      notify(isBangla ? `${id} অটো গেটওয়ে সেভ হয়েছে!` : `${id} Auto gateway saved!`);
+                      await fetchOverview(false);
+                      onSyncFrontend();
+                    }
+                  }}
+                />
+              )}
 
-                    <div className="p-3 bg-[#00352f] border-t border-[#0b5d66] flex items-center gap-2">
-                      <input
-                        type="text"
-                        placeholder="Reply to player as Support Admin..."
-                        value={adminReplyText}
-                        onChange={(e) => setAdminReplyText(e.target.value)}
-                        onKeyDown={(e) => e.key === 'Enter' && void handleSendAdminReply()}
-                        className="flex-1 px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-white focus:outline-none"
-                      />
-                      <button
-                        onClick={() => void handleSendAdminReply()}
-                        className="ck-gold-btn px-4 py-2 text-xs flex items-center gap-1"
-                      >
-                        <Send className="w-3.5 h-3.5" />
-                        Send
-                      </button>
-                    </div>
-                  </div>
-                </div>
+              {/* ENHANCED USERS SEARCH, P/L, TURNOVER & BALANCE CONTROL */}
+              {tab === 'users_control' && (
+                <AdminUsersControlSection
+                  users={data.users}
+                  isBangla={isBangla}
+                  onAdjustUser={async (userId, payload) => {
+                    const res = await authFetch(`/api/admin/users/${userId}/adjust`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify(payload),
+                    });
+                    const json = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                      notify(json.error || 'Failed to adjust user');
+                      return;
+                    }
+                    notify(isBangla ? 'ইউজারের তথ্য আপডেট হয়েছে!' : 'User updated!');
+                    await fetchOverview(false);
+                  }}
+                />
+              )}
+
+              {/* ADMIN BROADCAST PUSH NOTIFICATIONS */}
+              {tab === 'push_notifications' && (
+                <AdminNotificationsSection
+                  notifications={data.notifications || []}
+                  isBangla={isBangla}
+                  onCreate={async (payload) => {
+                    const res = await authFetch('/api/admin/notifications', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify(payload),
+                    });
+                    if (res.ok) {
+                      notify(isBangla ? 'পুশ নোটিফিকেশন পাঠানো হয়েছে!' : 'Notification broadcast sent!');
+                      await fetchOverview(false);
+                      onSyncFrontend();
+                    }
+                  }}
+                  onToggle={async (id, active) => {
+                    const res = await authFetch(`/api/admin/notifications/${id}`, {
+                      method: 'PUT',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ active }),
+                    });
+                    if (res.ok) {
+                      await fetchOverview(false);
+                      onSyncFrontend();
+                    }
+                  }}
+                  onDelete={async (id) => {
+                    const res = await authFetch(`/api/admin/notifications/${id}`, {
+                      method: 'DELETE',
+                    });
+                    if (res.ok) {
+                      notify(isBangla ? 'নোটিফিকেশন মুছে ফেলা হয়েছে' : 'Notification deleted');
+                      await fetchOverview(false);
+                      onSyncFrontend();
+                    }
+                  }}
+                />
+              )}
+
+              {/* RBAC ROLES & ACCESS RULES */}
+              {tab === 'roles_access' && (
+                <AdminRolesAccessSection
+                  users={data.users}
+                  currentRole={staffRole}
+                  isBangla={isBangla}
+                  onUpdateRole={async (userId, role, permissions) => {
+                    const res = await authFetch(`/api/admin/users/${userId}/role`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ role, permissions }),
+                    });
+                    const json = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                      notify(json.error || 'Role update failed');
+                      return;
+                    }
+                    notify(isBangla ? 'রোল ও অ্যাক্সেস রুলস আপডেট হয়েছে!' : 'Role & permissions saved!');
+                    await fetchOverview(false);
+                  }}
+                />
+              )}
+
+              {/* CLOUDFLARE <-> FIREBASE FIRESTORE SYNC */}
+              {tab === 'firebase_sync' && (
+                <AdminFirebaseSyncSection
+                  users={data.users}
+                  transactions={data.transactions}
+                  gateways={data.gateways}
+                  notifications={data.notifications || []}
+                  supportMessages={data.supportMessages}
+                  syncedBy={data.currentStaff?.username || 'admin'}
+                  isBangla={isBangla}
+                />
               )}
 
               {/* 7. MOBILE & SITE A-TO-Z SETTINGS */}

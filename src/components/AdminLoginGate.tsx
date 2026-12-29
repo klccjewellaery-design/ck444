@@ -3,6 +3,7 @@ import { ShieldCheck, Lock, User, X, ArrowLeft, Eye, EyeOff } from 'lucide-react
 import { UserAccount } from '../types';
 import { authFetch, setSessionToken } from '../utils/authSession';
 import { sound } from '../utils/soundEffects';
+import { isStaffRole } from '../utils/rbac';
 
 interface AdminLoginGateProps {
   brandName: string;
@@ -63,11 +64,11 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
         );
         return;
       }
-      if (json.user.role !== 'admin') {
+      if (!isStaffRole(json.user.role)) {
         setError(
           isBangla
-            ? 'এই অ্যাকাউন্টটি অ্যাডমিন নয়। শুধুমাত্র অ্যাডমিন অ্যাকাউন্ট দিয়ে লগইন করুন।'
-            : 'This account does not have administrator access.'
+            ? 'এই অ্যাকাউন্টটির অ্যাডমিন বা মডারেটর অ্যাক্সেস নেই।'
+            : 'This account does not have admin or moderator access.'
         );
         return;
       }
@@ -111,11 +112,11 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
           </p>
         </div>
 
-        {currentUser && currentUser.role !== 'admin' && (
+        {currentUser && !isStaffRole(currentUser.role) && (
           <div className="px-3 py-2 rounded-xl bg-amber-950/40 border border-amber-500/40 text-[11px] text-amber-200 text-center">
             {isBangla
-              ? `বর্তমানে "${currentUser.username}" হিসেবে লগইন আছেন। অ্যাডমিন প্যানেল খুলতে অ্যাডমিন অ্যাকাউন্ট দিয়ে সাইন-ইন করুন।`
-              : `Signed in as "${currentUser.username}". Sign in with an admin account to continue.`}
+              ? `বর্তমানে "${currentUser.username}" হিসেবে লগইন আছেন। অ্যাডমিন বা মডারেটর অ্যাকাউন্ট দিয়ে সাইন-ইন করুন।`
+              : `Signed in as "${currentUser.username}". Sign in with a staff or admin account to continue.`}
           </div>
         )}
 

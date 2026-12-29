@@ -29,6 +29,7 @@ import type {
   AnnouncementItem,
   BannerSlide,
   BetRecord,
+  BroadcastNotification,
   CategoryId,
   DailyWheelState,
   GameCloudConfigPublic,
@@ -41,10 +42,23 @@ import type {
   SiteSettings,
   SportsBetRecord,
   SportsMatch,
+  StaffPermissions,
   SupportMessage,
   Transaction,
   UserAccount,
+  UserRole,
 } from '../../src/types';
+import {
+  enrichUsersWithFinancials,
+  getDefaultPermissionsForRole,
+  getEffectivePermissions,
+  hasPermission,
+  isAdminTier,
+  isStaffRole,
+  sanitizePermissionsPatch,
+  STAFF_ROLES,
+  validateProofImageUrl,
+} from '../../src/utils/rbac';
 
 // Lightweight Cloudflare Pages types (avoids requiring @cloudflare/workers-types)
 interface KVLike {
@@ -103,6 +117,7 @@ interface EdgeDb {
   transactions: Transaction[];
   bets: BetRecord[];
   supportMessages: SupportMessage[];
+  notifications?: BroadcastNotification[];
   recentWinners: { user: string; game: string; win: string }[];
   dailyWheel: DailyWheelState;
   gameCloudConfig: GameCloudServerConfig;
@@ -347,6 +362,11 @@ async function loadDb(env: CfEnv): Promise<EdgeDb> {
         if (resolveEffectiveGameCloud(memoryDb.gameCloudConfig, env).hasEnvCreds) {
           memoryDb.gameCloudConfig.enabled = true;
         }
+        const rootKv = memoryDb.users.find((u) => u.id === 'admin-1' || u.username === 'admin');
+        if (rootKv && rootKv.role === 'admin') {
+          rootKv.role = 'super_admin';
+          rootKv.permissions = getDefaultPermissionsForRole('super_admin');
+        }
         return memoryDb;
       }
     } catch {
@@ -358,6 +378,11 @@ async function loadDb(env: CfEnv): Promise<EdgeDb> {
   }
   if (resolveEffectiveGameCloud(memoryDb.gameCloudConfig, env).hasEnvCreds) {
     memoryDb.gameCloudConfig.enabled = true;
+  }
+  const rootMem = memoryDb.users.find((u) => u.id === 'admin-1' || u.username === 'admin');
+  if (rootMem && rootMem.role === 'admin') {
+    rootMem.role = 'super_admin';
+    rootMem.permissions = getDefaultPermissionsForRole('super_admin');
   }
   return memoryDb;
 }
@@ -498,7 +523,7 @@ async function verifyPassword(password: string, stored?: string): Promise<boolea
 
 interface SessionPayload {
   sub: string;
-  role: 'user' | 'admin';
+  role: UserRole;
   username: string;
   phone: string;
   exp: number;
@@ -831,6 +856,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
       missions: db.missions.filter((m) => m.active),
       sportsMatches: db.sportsMatches,
       recentWinners: db.recentWinners,
+      notifications: (db.notifications || []).filter((n) => n.active).slice(0, 20),
       gameCloudStatus: {
         enabled: Boolean(db.gameCloudConfig.enabled),
         strictLiveMode: Boolean(db.gameCloudConfig.strictLiveMode),
@@ -840,6 +866,10 @@ export async function onRequest(context: CfContext): Promise<Response> {
       edgeRuntime: 'cloudflare-pages',
       persistentKv: Boolean(env.NAGODJET_KV),
     });
+  }
+
+  if (method === 'GET' && rawPath === '/notifications') {
+    return ok({ notifications: (db.notifications || []).filter((n) => n.active).slice(0, 30) });
   }
 
   if (method === 'GET' && rawPath === '/daily-wheel') {
@@ -1055,7 +1085,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
   const requireAdminUser = async (): Promise<UserAccount | Response> => {
     const authUser = await requireUser();
     if (authUser instanceof Response) return authUser;
-    if (authUser.role !== 'admin') return ok({ error: 'অ্যাডমিন অনুমোদন প্রয়োজন!' }, 403);
+    if (!isStaffRole(authUser.role)) return ok({ error: 'স্টাফ বা অ্যাডমিন অনুমোদন প্রয়োজন!' }, 403);
     return authUser;
   };
 
@@ -1064,7 +1094,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
   if (method === 'GET' && userGetMatch) {
     const auth = await requireUser();
     if (auth instanceof Response) return auth;
-    if (auth.id !== userGetMatch.id && auth.role !== 'admin') {
+    if (auth.id !== userGetMatch.id && !isAdminTier(auth.role) && !hasPermission(auth, 'canManageUsers')) {
       return ok({ error: 'অনুমতি নেই!' }, 403);
     }
     const target = db.users.find((u) => u.id === userGetMatch.id) || auth;
@@ -1399,7 +1429,11 @@ export async function onRequest(context: CfContext): Promise<Response> {
   if (method === 'GET' && supportMatch) {
     const auth = await requireUser();
     if (auth instanceof Response) return auth;
-    if (auth.id !== supportMatch.userId && auth.role !== 'admin') {
+    if (
+      auth.id !== supportMatch.userId &&
+      !isAdminTier(auth.role) &&
+      !hasPermission(auth, 'canManageChat')
+    ) {
       return ok({ error: 'অনুমতি নেই!' }, 403);
     }
     return ok({ messages: db.supportMessages.filter((m) => m.userId === supportMatch.userId) });
@@ -1408,18 +1442,26 @@ export async function onRequest(context: CfContext): Promise<Response> {
   if (method === 'POST' && rawPath === '/support/send') {
     const auth = await requireUser();
     if (auth instanceof Response) return auth;
-    const body = await readJson<{ text?: string }>(req);
-    const text = String(body.text || '').trim();
-    if (!text) return ok({ error: 'বার্তা লিখুন' }, 400);
+    const body = await readJson<{ text?: string; imageUrl?: string; isProof?: boolean }>(req);
+    const text = String(body.text || '').trim().slice(0, 1200);
+    const safeImage = validateProofImageUrl(body.imageUrl);
+    if (!text && !safeImage) return ok({ error: 'বার্তা বা স্ক্রিনশট প্রুফ দিন' }, 400);
     const msg: SupportMessage = {
-      id: `msg-${Date.now()}`,
+      id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       userId: auth.id,
       username: auth.username,
       sender: 'user',
-      text: text.slice(0, 600),
+      senderRole: auth.role,
+      senderName: auth.username,
+      text: text || (safeImage ? 'স্ক্রিনশট প্রুফ পাঠানো হয়েছে' : ''),
+      ...(safeImage ? { imageUrl: safeImage, isProof: true } : { isProof: Boolean(body.isProof) }),
+      read: false,
       createdAt: new Date().toISOString(),
     };
     db.supportMessages.push(msg);
+    if (db.supportMessages.length > 1000) {
+      db.supportMessages = db.supportMessages.slice(-1000);
+    }
     await saveDb(env, db);
     return ok({ message: msg });
   }
@@ -1685,40 +1727,173 @@ export async function onRequest(context: CfContext): Promise<Response> {
   if (rawPath.startsWith('/admin/')) {
     const admin = await requireAdminUser();
     if (admin instanceof Response) return admin;
+    const perms = getEffectivePermissions(admin);
+
+    // Scoped server-side RBAC enforcement for Cloudflare Worker edge routes
+    const isRoleRoute = /^\/admin\/users\/[^/]+\/role$/.test(rawPath);
+    if (rawPath === '/admin/overview') {
+      // allowed for all active staff, data filtered below
+    } else if (rawPath.startsWith('/admin/support')) {
+      if (!hasPermission(admin, 'canManageChat')) {
+        return ok({ error: 'লাইভ চ্যাট পরিচালনার অনুমতি নেই!' }, 403);
+      }
+    } else if (rawPath.startsWith('/admin/transactions')) {
+      if (!hasPermission(admin, 'canManageDeposits') && !hasPermission(admin, 'canManageWithdraws')) {
+        return ok({ error: 'ডিপোজিট/উইথড্র অনুমোদনের অনুমতি নেই!' }, 403);
+      }
+    } else if (rawPath.startsWith('/admin/gateways')) {
+      if (!hasPermission(admin, 'canManageGateways')) {
+        return ok({ error: 'পেমেন্ট গেটওয়ে পরিবর্তনের অনুমতি নেই!' }, 403);
+      }
+    } else if (rawPath.startsWith('/admin/notifications')) {
+      if (!hasPermission(admin, 'canBroadcast')) {
+        return ok({ error: 'পুশ নোটিফিকেশন পাঠানোর অনুমতি নেই!' }, 403);
+      }
+    } else if (isRoleRoute) {
+      if (!hasPermission(admin, 'canManageRoles') && admin.role !== 'super_admin') {
+        return ok({ error: 'রোল ও অ্যাক্সেস পরিবর্তনের অনুমতি নেই!' }, 403);
+      }
+    } else if (rawPath.startsWith('/admin/users')) {
+      if (!hasPermission(admin, 'canManageUsers')) {
+        return ok({ error: 'ইউজার ম্যানেজমেন্টের অনুমতি নেই!' }, 403);
+      }
+    } else if (rawPath.startsWith('/admin/games') || rawPath.startsWith('/admin/gamecloud')) {
+      if (!hasPermission(admin, 'canManageGames')) {
+        return ok({ error: 'গেম ম্যানেজমেন্টের অনুমতি নেই!' }, 403);
+      }
+    } else if (!isAdminTier(admin.role)) {
+      return ok({ error: 'এই সেকশনে শুধুমাত্র অ্যাডমিন প্রবেশ করতে পারবেন!' }, 403);
+    }
 
     if (method === 'GET' && rawPath === '/admin/overview') {
+      const canSeeFinance = isAdminTier(admin.role) || Boolean(perms.canManageDeposits) || Boolean(perms.canManageWithdraws);
+      const canSeeUsers = isAdminTier(admin.role) || Boolean(perms.canManageUsers) || Boolean(perms.canManageRoles);
+      const canSeeChat = isAdminTier(admin.role) || Boolean(perms.canManageChat);
+      const canSeeGateways = isAdminTier(admin.role) || Boolean(perms.canManageGateways);
+      const canSeeGames = isAdminTier(admin.role) || Boolean(perms.canManageGames);
+      const canSeeBroadcast = isAdminTier(admin.role) || Boolean(perms.canBroadcast);
+
       const completedDeposits = db.transactions
         .filter((t) => t.type === 'deposit' && t.status === 'completed')
         .reduce((acc, t) => acc + t.amount, 0);
       const completedWithdraws = db.transactions
         .filter((t) => t.type === 'withdraw' && t.status === 'completed')
         .reduce((acc, t) => acc + t.amount, 0);
+      const enrichedUsers = canSeeUsers
+        ? enrichUsersWithFinancials(db.users.map(sanitizeUser), db.transactions, db.bets)
+        : [];
       return ok({
+        currentStaff: {
+          id: admin.id,
+          username: admin.username,
+          role: admin.role,
+          permissions: perms,
+        },
         stats: {
           totalUsers: db.users.length,
-          completedDeposits,
-          completedWithdraws,
-          netRevenue: completedDeposits - completedWithdraws,
-          pendingCount: db.transactions.filter((t) => t.status === 'pending').length,
-          totalTurnover: db.users.reduce((acc, u) => acc + Number(u.turnover || 0), 0),
+          completedDeposits: canSeeFinance ? completedDeposits : 0,
+          completedWithdraws: canSeeFinance ? completedWithdraws : 0,
+          netRevenue: canSeeFinance ? completedDeposits - completedWithdraws : 0,
+          pendingCount: canSeeFinance ? db.transactions.filter((t) => t.status === 'pending').length : 0,
+          totalTurnover: canSeeFinance ? db.users.reduce((acc, u) => acc + Number(u.turnover || 0), 0) : 0,
           activeGames: db.games.filter((g) => g.active).length,
         },
         settings: db.settings,
-        banners: db.banners,
-        announcements: [...(db.announcements || [])].sort((a, b) => (a.order ?? 99) - (b.order ?? 99)),
-        gateways: db.gateways,
-        games: db.games,
-        promotions: db.promotions,
-        missions: db.missions,
-        sportsMatches: db.sportsMatches,
-        sportsBets: db.sportsBets,
-        users: db.users.map(sanitizeUser),
-        transactions: db.transactions,
-        bets: db.bets.slice(0, 60),
-        supportMessages: db.supportMessages,
+        banners: isAdminTier(admin.role) ? db.banners : [],
+        announcements: isAdminTier(admin.role)
+          ? [...(db.announcements || [])].sort((a, b) => (a.order ?? 99) - (b.order ?? 99))
+          : [],
+        gateways: canSeeGateways ? db.gateways : [],
+        games: canSeeGames ? db.games : [],
+        promotions: isAdminTier(admin.role) ? db.promotions : [],
+        missions: isAdminTier(admin.role) ? db.missions : [],
+        sportsMatches: isAdminTier(admin.role) ? db.sportsMatches : [],
+        sportsBets: isAdminTier(admin.role) ? db.sportsBets : [],
+        users: enrichedUsers,
+        transactions: canSeeFinance ? db.transactions : [],
+        bets: canSeeUsers ? db.bets.slice(0, 120) : [],
+        supportMessages: canSeeChat ? db.supportMessages : [],
+        notifications: canSeeBroadcast ? db.notifications || [] : [],
         dailyWheel: db.dailyWheel,
-        auditLogs: (db.auditLogs || []).slice(0, 120),
+        auditLogs: isAdminTier(admin.role) ? (db.auditLogs || []).slice(0, 120) : [],
       });
+    }
+
+    // Notifications CRUD
+    if (method === 'POST' && rawPath === '/admin/notifications') {
+      const body = await readJson<Partial<BroadcastNotification>>(req);
+      const title = String(body.title || body.titleBn || '').trim().slice(0, 160);
+      const titleBn = String(body.titleBn || title).trim().slice(0, 160);
+      const message = String(body.message || body.messageBn || '').trim().slice(0, 800);
+      const messageBn = String(body.messageBn || message).trim().slice(0, 800);
+      if (!title || !message) return ok({ error: 'শিরোনাম এবং বার্তা দেওয়া আবশ্যক!' }, 400);
+      const notif: BroadcastNotification = {
+        id: `notif-${Date.now()}`,
+        title,
+        titleBn,
+        message,
+        messageBn,
+        type: body.type === 'promo' || body.type === 'warning' || body.type === 'winner' ? body.type : 'info',
+        targetAudience: body.targetAudience === 'vip' || body.targetAudience === 'depositors' ? body.targetAudience : 'all',
+        createdBy: admin.username,
+        createdAt: new Date().toISOString(),
+        active: body.active !== false,
+      };
+      if (!Array.isArray(db.notifications)) db.notifications = [];
+      db.notifications.unshift(notif);
+      if (db.notifications.length > 100) db.notifications = db.notifications.slice(0, 100);
+      recordAuditLog(db, admin, 'NOTIFICATION_BROADCAST', notif.targetAudience, notif.title);
+      await saveDb(env, db);
+      return ok({ notification: notif, notifications: db.notifications });
+    }
+
+    const notifMatch = matchPath('/admin/notifications/:id', rawPath);
+    if (notifMatch && method === 'PUT') {
+      if (!Array.isArray(db.notifications)) db.notifications = [];
+      const idx = db.notifications.findIndex((n) => n.id === notifMatch.id);
+      if (idx === -1) return ok({ error: 'Notification not found' }, 404);
+      const body = await readJson<Partial<BroadcastNotification>>(req);
+      db.notifications[idx] = {
+        ...db.notifications[idx],
+        ...(typeof body.active === 'boolean' ? { active: body.active } : {}),
+        ...(typeof body.title === 'string' && body.title.trim() ? { title: body.title.trim().slice(0, 160) } : {}),
+        ...(typeof body.titleBn === 'string' && body.titleBn.trim() ? { titleBn: body.titleBn.trim().slice(0, 160) } : {}),
+        ...(typeof body.message === 'string' && body.message.trim() ? { message: body.message.trim().slice(0, 800) } : {}),
+        ...(typeof body.messageBn === 'string' && body.messageBn.trim() ? { messageBn: body.messageBn.trim().slice(0, 800) } : {}),
+      };
+      await saveDb(env, db);
+      return ok({ notification: db.notifications[idx] });
+    }
+
+    if (notifMatch && method === 'DELETE') {
+      if (!Array.isArray(db.notifications)) db.notifications = [];
+      db.notifications = db.notifications.filter((n) => n.id !== notifMatch.id);
+      await saveDb(env, db);
+      return ok({ ok: true });
+    }
+
+    // RBAC Role & Permission Update
+    const roleMatch = matchPath('/admin/users/:id/role', rawPath);
+    if (method === 'POST' && roleMatch) {
+      const targetUser = db.users.find((u) => u.id === roleMatch.id);
+      if (!targetUser) return ok({ error: 'User not found' }, 404);
+      const body = await readJson<{ role?: UserRole; permissions?: StaffPermissions }>(req);
+      const validRoles: UserRole[] = ['user', ...STAFF_ROLES];
+      if (!body.role || !validRoles.includes(body.role)) return ok({ error: 'Invalid role' }, 400);
+      if (targetUser.role === 'super_admin' && admin.role !== 'super_admin') {
+        return ok({ error: 'সুপার অ্যাডমিনের রোল পরিবর্তন করতে পারবেন না!' }, 403);
+      }
+      if (body.role === 'super_admin' && admin.role !== 'super_admin') {
+        return ok({ error: 'শুধুমাত্র সুপার অ্যাডমিন নতুন সুপার অ্যাডমিন বানাতে পারবেন!' }, 403);
+      }
+      targetUser.role = body.role;
+      targetUser.permissions =
+        body.role === 'user'
+          ? {}
+          : { ...getDefaultPermissionsForRole(body.role), ...sanitizePermissionsPatch(body.permissions) };
+      recordAuditLog(db, admin, 'ROLE_UPDATED', targetUser.username, `role=${body.role}`);
+      await saveDb(env, db);
+      return ok({ user: sanitizeUser(targetUser) });
     }
 
     if (method === 'GET' && rawPath === '/admin/backup') {
@@ -1852,15 +2027,32 @@ export async function onRequest(context: CfContext): Promise<Response> {
       if (!user) return ok({ error: 'User not found' }, 404);
       const body = await readJson<{
         balanceDelta?: number;
+        bonusBalanceDelta?: number;
+        turnoverDelta?: number;
+        rebateDelta?: number;
+        lossCashbackDelta?: number;
         affiliateDelta?: number;
         requiredTurnover?: number;
         vipLevel?: number;
         status?: 'active' | 'banned';
-        role?: 'user' | 'admin';
+        role?: UserRole;
+        notes?: string;
         newPassword?: string;
       }>(req);
       if (typeof body.balanceDelta === 'number' && Number.isFinite(body.balanceDelta)) {
         user.balance = Math.max(0, Number((user.balance + body.balanceDelta).toFixed(2)));
+      }
+      if (typeof body.bonusBalanceDelta === 'number' && Number.isFinite(body.bonusBalanceDelta)) {
+        user.bonusBalance = Math.max(0, Number(((user.bonusBalance || 0) + body.bonusBalanceDelta).toFixed(2)));
+      }
+      if (typeof body.turnoverDelta === 'number' && Number.isFinite(body.turnoverDelta)) {
+        user.turnover = Math.max(0, Number(((user.turnover || 0) + body.turnoverDelta).toFixed(2)));
+      }
+      if (typeof body.rebateDelta === 'number' && Number.isFinite(body.rebateDelta)) {
+        user.rebateClaimable = Math.max(0, Number(((user.rebateClaimable || 0) + body.rebateDelta).toFixed(2)));
+      }
+      if (typeof body.lossCashbackDelta === 'number' && Number.isFinite(body.lossCashbackDelta)) {
+        user.lossCashbackClaimable = Math.max(0, Number(((user.lossCashbackClaimable || 0) + body.lossCashbackDelta).toFixed(2)));
       }
       if (typeof body.affiliateDelta === 'number' && Number.isFinite(body.affiliateDelta)) {
         user.affiliateClaimable = Math.max(0, Number(((user.affiliateClaimable || 0) + body.affiliateDelta).toFixed(2)));
@@ -1872,11 +2064,19 @@ export async function onRequest(context: CfContext): Promise<Response> {
         user.vipLevel = Math.max(0, Math.min(8, Math.floor(body.vipLevel)));
       }
       if (body.status === 'active' || body.status === 'banned') user.status = body.status;
-      if (body.role === 'user' || body.role === 'admin') user.role = body.role;
+      if (body.role && ['user', 'moderator', 'sub_agent', 'admin', 'super_admin'].includes(body.role)) {
+        if (admin.role === 'super_admin' || (hasPermission(admin, 'canManageRoles') && body.role !== 'super_admin')) {
+          user.role = body.role;
+          if (body.role !== 'user' && !user.permissions) {
+            user.permissions = getDefaultPermissionsForRole(body.role);
+          }
+        }
+      }
+      if (typeof body.notes === 'string') user.notes = body.notes.trim().slice(0, 300);
       if (typeof body.newPassword === 'string' && body.newPassword.trim().length >= 4) {
         user.password = await hashPassword(body.newPassword.trim());
       }
-      recordAuditLog(db, admin, 'USER_ADJUSTED', user.username, 'Updated user settings/balance');
+      recordAuditLog(db, admin, 'USER_ADJUSTED', user.username, 'Updated user settings/balance/turnover');
       await saveDb(env, db);
       return ok({ user: sanitizeUser(user) });
     }
@@ -2184,18 +2384,27 @@ export async function onRequest(context: CfContext): Promise<Response> {
 
     // Support Reply
     if (method === 'POST' && rawPath === '/admin/support/reply') {
-      const body = await readJson<{ userId?: string; text?: string }>(req);
+      const body = await readJson<{ userId?: string; text?: string; imageUrl?: string; isProof?: boolean }>(req);
       const targetUser = db.users.find((u) => u.id === body.userId);
-      if (!targetUser || !body.text?.trim()) return ok({ error: 'Invalid reply payload' }, 400);
+      const safeImage = validateProofImageUrl(body.imageUrl);
+      const cleanText = String(body.text || '').trim().slice(0, 1200);
+      if (!targetUser || (!cleanText && !safeImage)) return ok({ error: 'Invalid reply payload' }, 400);
       const msg: SupportMessage = {
-        id: `msg-adm-${Date.now()}`,
+        id: `msg-adm-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
         userId: targetUser.id,
         username: targetUser.username,
         sender: 'admin',
-        text: body.text.trim().slice(0, 600),
+        senderRole: admin.role,
+        senderName: admin.username,
+        text: cleanText || (safeImage ? 'স্ক্রিনশট/প্রুফ পাঠানো হয়েছে' : ''),
+        ...(safeImage ? { imageUrl: safeImage, isProof: true } : { isProof: Boolean(body.isProof) }),
+        read: true,
         createdAt: new Date().toISOString(),
       };
       db.supportMessages.push(msg);
+      if (db.supportMessages.length > 1000) {
+        db.supportMessages = db.supportMessages.slice(-1000);
+      }
       await saveDb(env, db);
       return ok({ message: msg });
     }

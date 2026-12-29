@@ -1,0 +1,231 @@
+{
+  "entities": {
+    "Admin": {
+      "title": "Admin",
+      "description": "Bootstrapped administrator marker document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "description": "Verified administrator email." },
+        "role": { "type": "string", "enum": ["super_admin", "admin"], "description": "Administrator tier." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp." }
+      },
+      "required": ["email", "role", "createdAt"]
+    },
+    "StaffRole": {
+      "title": "StaffRole",
+      "description": "Multi-role RBAC staff assignment and granular permission matrix.",
+      "type": "object",
+      "properties": {
+        "staffId": { "type": "string", "description": "Backend user ID or Firebase UID." },
+        "username": { "type": "string", "description": "Staff username." },
+        "email": { "type": "string", "description": "Optional Firebase Auth email." },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "sub_agent", "moderator"], "description": "Assigned role." },
+        "active": { "type": "boolean", "description": "Whether staff access is active." },
+        "canManageChat": { "type": "boolean", "description": "Access to moderator live chat." },
+        "canViewProofs": { "type": "boolean", "description": "Access to screenshot proofs." },
+        "canManageDeposits": { "type": "boolean", "description": "Access to deposit approvals." },
+        "canManageWithdraws": { "type": "boolean", "description": "Access to withdrawal approvals." },
+        "canManageUsers": { "type": "boolean", "description": "Access to user balance/turnover controls." },
+        "canManageGateways": { "type": "boolean", "description": "Access to payment gateways." },
+        "canBroadcast": { "type": "boolean", "description": "Access to broadcast push notifications." },
+        "canManageGames": { "type": "boolean", "description": "Access to game catalog and GameCloud." },
+        "canManageRoles": { "type": "boolean", "description": "Access to RBAC role assignments." },
+        "canSyncFirebase": { "type": "boolean", "description": "Access to Cloudflare-to-Firebase sync." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp." }
+      },
+      "required": ["staffId", "username", "role", "active", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Non-PII player summary and financial stats mirrored from Cloudflare KV.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Application user ID." },
+        "username": { "type": "string", "description": "Display username." },
+        "role": { "type": "string", "enum": ["user", "moderator", "sub_agent", "admin", "super_admin"] },
+        "status": { "type": "string", "enum": ["active", "banned"] },
+        "vipLevel": { "type": "number" },
+        "balance": { "type": "number" },
+        "bonusBalance": { "type": "number" },
+        "turnover": { "type": "number" },
+        "requiredTurnover": { "type": "number" },
+        "totalDeposit": { "type": "number" },
+        "totalWithdraw": { "type": "number" },
+        "totalBet": { "type": "number" },
+        "totalWin": { "type": "number" },
+        "netProfitLoss": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "username", "role", "status", "balance", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "PII-isolated private contact and security metadata for a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "phone": { "type": "string" },
+        "boundWallet": { "type": "string" },
+        "registeredIp": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "notes": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "phone", "updatedAt"]
+    },
+    "TransactionRecord": {
+      "title": "TransactionRecord",
+      "description": "Deposit and withdrawal ledger record synced from Cloudflare KV.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "username": { "type": "string" },
+        "type": { "type": "string", "enum": ["deposit", "withdraw"] },
+        "method": { "type": "string" },
+        "amount": { "type": "number" },
+        "bonusAmount": { "type": "number" },
+        "fee": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "completed", "rejected"] },
+        "trxId": { "type": "string" },
+        "accountNumber": { "type": "string" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "username", "type", "method", "amount", "status", "createdAt"]
+    },
+    "GatewayConfig": {
+      "title": "GatewayConfig",
+      "description": "Manual and Auto payment gateway configuration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "mode": { "type": "string", "enum": ["api", "manual"] },
+        "autoEnabled": { "type": "boolean" },
+        "autoApprove": { "type": "boolean" },
+        "minDeposit": { "type": "number" },
+        "maxDeposit": { "type": "number" },
+        "minWithdraw": { "type": "number" },
+        "maxWithdraw": { "type": "number" },
+        "bonusPercent": { "type": "number" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "active", "updatedAt"]
+    },
+    "BroadcastNotification": {
+      "title": "BroadcastNotification",
+      "description": "Admin push notification broadcast visible to active players.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "titleBn": { "type": "string" },
+        "message": { "type": "string" },
+        "messageBn": { "type": "string" },
+        "type": { "type": "string", "enum": ["info", "promo", "warning", "winner"] },
+        "targetAudience": { "type": "string", "enum": ["all", "vip", "depositors"] },
+        "createdBy": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "message", "type", "targetAudience", "active", "createdAt"]
+    },
+    "SupportThread": {
+      "title": "SupportThread",
+      "description": "Summary metadata for a user live chat support thread.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "username": { "type": "string" },
+        "lastMessage": { "type": "string" },
+        "lastSender": { "type": "string" },
+        "hasProof": { "type": "boolean" },
+        "unreadCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "username", "updatedAt"]
+    },
+    "SupportMessageDoc": {
+      "title": "SupportMessageDoc",
+      "description": "Live chat message with optional screenshot proof URL.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "username": { "type": "string" },
+        "sender": { "type": "string", "enum": ["user", "admin"] },
+        "senderRole": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "isProof": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "username", "sender", "text", "createdAt"]
+    },
+    "SyncSnapshot": {
+      "title": "SyncSnapshot",
+      "description": "Audit record of Cloudflare KV to Firebase Firestore sync runs.",
+      "type": "object",
+      "properties": {
+        "snapshotId": { "type": "string" },
+        "source": { "type": "string" },
+        "userCount": { "type": "number" },
+        "txCount": { "type": "number" },
+        "messageCount": { "type": "number" },
+        "notificationCount": { "type": "number" },
+        "syncedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["snapshotId", "source", "userCount", "txCount", "syncedBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Verified administrator role marker docs."
+    },
+    "/staffRoles/{staffId}": {
+      "schema": { "$ref": "#/entities/StaffRole" },
+      "description": "RBAC role and granular permissions per staff account."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Mirrored non-PII user summaries and financial P/L metrics."
+    },
+    "/users/{userId}/private/info": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Isolated PII document (phone, bound wallet, IP, device)."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/TransactionRecord" },
+      "description": "Deposit and withdrawal transaction ledger."
+    },
+    "/gateways/{gatewayId}": {
+      "schema": { "$ref": "#/entities/GatewayConfig" },
+      "description": "Manual and Auto payment gateway configurations."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/BroadcastNotification" },
+      "description": "Broadcast push notifications shown to players."
+    },
+    "/supportThreads/{userId}": {
+      "schema": { "$ref": "#/entities/SupportThread" },
+      "description": "Live chat thread summaries for moderator inbox."
+    },
+    "/supportThreads/{userId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/SupportMessageDoc" },
+      "description": "Live chat messages and screenshot proofs."
+    },
+    "/syncSnapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/SyncSnapshot" },
+      "description": "Cloudflare-to-Firebase synchronization audit snapshots."
+    },
+    "/test/connection": {
+      "schema": { "type": "object", "properties": { "ping": { "type": "boolean" } } },
+      "description": "Startup Firestore connectivity probe."
+    }
+  }
+}

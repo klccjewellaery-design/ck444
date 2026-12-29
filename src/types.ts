@@ -15,6 +15,34 @@ export type CategoryId =
 
 export type ProviderId = string;
 
+export type UserRole = 'user' | 'moderator' | 'sub_agent' | 'admin' | 'super_admin';
+
+export interface StaffPermissions {
+  canManageChat?: boolean;
+  canViewProofs?: boolean;
+  canManageDeposits?: boolean;
+  canManageWithdraws?: boolean;
+  canManageUsers?: boolean;
+  canManageGateways?: boolean;
+  canBroadcast?: boolean;
+  canManageGames?: boolean;
+  canManageRoles?: boolean;
+  canSyncFirebase?: boolean;
+}
+
+export interface BroadcastNotification {
+  id: string;
+  title: string;
+  titleBn: string;
+  message: string;
+  messageBn: string;
+  type: 'info' | 'promo' | 'warning' | 'winner';
+  targetAudience: 'all' | 'vip' | 'depositors';
+  createdBy: string;
+  createdAt: string;
+  active: boolean;
+}
+
 export interface GameItem {
   id: string;
   title: string;
@@ -42,7 +70,8 @@ export interface UserAccount {
   username: string;
   phone: string;
   password?: string;
-  role: 'user' | 'admin';
+  role: UserRole;
+  permissions?: StaffPermissions;
   balance: number;
   bonusBalance: number;
   turnover: number;
@@ -66,8 +95,16 @@ export interface UserAccount {
   lastDailyLoginClaimDate?: string;
   status: 'active' | 'banned';
   createdAt: string;
+  lastLoginAt?: string;
   lastSpinAt?: string;
   lastVipClaimAt?: string;
+  notes?: string;
+  // Computed financial metrics returned by Admin overview
+  totalDeposit?: number;
+  totalWithdraw?: number;
+  totalBet?: number;
+  totalWin?: number;
+  netProfitLoss?: number;
 }
 
 export interface PaymentGateway {
@@ -80,6 +117,13 @@ export interface PaymentGateway {
   customNumber?: string;
   mode?: 'api' | 'manual';
   hideApiNumber?: boolean;
+  autoEnabled?: boolean;
+  apiProvider?: string;
+  merchantId?: string;
+  webhookPath?: string;
+  dailyDepositLimit?: number;
+  dailyWithdrawLimit?: number;
+  feePercent?: number;
   channelType: string;
   minDeposit: number;
   maxDeposit: number;
@@ -179,7 +223,12 @@ export interface SupportMessage {
   userId: string;
   username: string;
   sender: 'user' | 'admin';
+  senderRole?: string;
+  senderName?: string;
   text: string;
+  imageUrl?: string;
+  isProof?: boolean;
+  read?: boolean;
   createdAt: string;
 }
 
@@ -331,4 +380,3 @@ export interface AdminAuditLog {
   details: string;
   createdAt: string;
 }
-

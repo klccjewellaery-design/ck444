@@ -1,8 +1,9 @@
 import { authFetch } from '../utils/authSession';
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Send, MessageCircle } from 'lucide-react';
+import { X, Send, MessageCircle, ImagePlus } from 'lucide-react';
 import { SiteSettings, SupportMessage, UserAccount } from '../types';
 import { sound } from '../utils/soundEffects';
+import { compressImageToDataUrl } from '../utils/imageCompress';
 
 interface ChatProps {
   user: UserAccount | null;
@@ -15,6 +16,10 @@ export const LiveChatModal: React.FC<ChatProps> = ({ user, settings, onClose, is
   const [messages, setMessages] = useState<SupportMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const [sending, setSending] = useState(false);
+  const [pendingImage, setPendingImage] = useState('');
+  const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState('');
+  const fileRef = useRef<HTMLInputElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const loadMessages = async () => {
@@ -74,11 +79,27 @@ export const LiveChatModal: React.FC<ChatProps> = ({ user, settings, onClose, is
     ? ['ডিপোজিট সমস্যা', 'উত্তোলন কতক্ষণ লাগে?', '১০০% ওয়েলকাম বোনাস চাই', 'VIP আপগ্রেড']
     : ['Deposit Issue', 'Withdrawal Time', 'Claim 100% Bonus', 'VIP Upgrade'];
 
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadError('');
+    try {
+      const dataUrl = await compressImageToDataUrl(file);
+      setPendingImage(dataUrl);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Unable to attach image');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
   const handleSend = async (textToSend?: string) => {
     const text = (textToSend ?? inputText).trim();
-    if (!text || sending) return;
+    const img = textToSend ? '' : pendingImage;
+    if ((!text && !img) || sending) return;
 
     setInputText('');
+    if (!textToSend) setPendingImage('');
     sound.playClick();
 
     if (!user) {
@@ -87,7 +108,8 @@ export const LiveChatModal: React.FC<ChatProps> = ({ user, settings, onClose, is
         userId: 'guest',
         username: 'Guest',
         sender: 'user',
-        text,
+        text: text || (img ? 'স্ক্রিনশট প্রুফ পাঠানো হয়েছে' : ''),
+        ...(img ? { imageUrl: img, isProof: true } : {}),
         createdAt: new Date().toISOString(),
       };
       const autoReply: SupportMessage = {
@@ -96,8 +118,8 @@ export const LiveChatModal: React.FC<ChatProps> = ({ user, settings, onClose, is
         username: 'Guest',
         sender: 'admin',
         text: isBangla
-          ? 'বিকাশ ও নগদে অটো ডিপোজিট ১-২ মিনিটে সম্পন্ন হয়। সরাসরি অ্যাডমিনের সাথে চ্যাট করতে উপরে "লগইন" বা "ডেমো" অ্যাকাউন্ট ব্যবহার করুন।'
-          : 'Auto deposits via bKash/Nagad credit in 1-2 minutes. Please log in to chat directly with our Admin Support Inbox.',
+          ? 'বিকাশ ও নগদে অটো ডিপোজিট ১-২ মিনিটে সম্পন্ন হয়। সরাসরি মডারেটরের সাথে চ্যাট ও প্রুফ পাঠাতে লগইন করুন।'
+          : 'Auto deposits via bKash/Nagad credit in 1-2 minutes. Please log in to chat directly with our Moderator Support Inbox.',
         createdAt: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, guestMsg, autoReply]);
@@ -109,7 +131,11 @@ export const LiveChatModal: React.FC<ChatProps> = ({ user, settings, onClose, is
       const res = await authFetch('/api/support/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: user.id, text }),
+        body: JSON.stringify({
+          userId: user.id,
+          text,
+          ...(img ? { imageUrl: img, isProof: true } : {}),
+        }),
       });
       if (res.ok) {
         await loadMessages();
@@ -184,16 +210,29 @@ export const LiveChatModal: React.FC<ChatProps> = ({ user, settings, onClose, is
               className={`flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}
             >
               <div
-                className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-xs leading-relaxed ${
+                className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-xs leading-relaxed space-y-2 ${
                   msg.sender === 'user'
                     ? 'bg-[#ffe600] text-[#002632] font-bold rounded-br-none shadow-md'
                     : 'bg-[#013941] text-[#e0fff7] rounded-bl-none border border-[#0b5d66] shadow-md'
                 }`}
               >
-                {msg.text}
+                {msg.imageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setLightboxImage(msg.imageUrl || null)}
+                    className="block rounded-xl overflow-hidden border border-black/20"
+                  >
+                    <img
+                      src={msg.imageUrl}
+                      alt="Screenshot proof"
+                      className="max-h-44 w-auto object-contain bg-black/30"
+                    />
+                  </button>
+                )}
+                {msg.text && <span>{msg.text}</span>}
               </div>
               <span className="text-[10px] text-slate-400 mt-1 px-1">
-                {msg.sender === 'admin' ? 'Support' : msg.username} ·{' '}
+                {msg.sender === 'admin' ? msg.senderName || 'Support' : msg.username} ·{' '}
                 {new Date(msg.createdAt).toLocaleTimeString()}
               </span>
             </div>
@@ -214,7 +253,46 @@ export const LiveChatModal: React.FC<ChatProps> = ({ user, settings, onClose, is
           ))}
         </div>
 
+        {uploadError && (
+          <div className="px-4 py-1 bg-rose-500/20 text-rose-300 text-[11px]">{uploadError}</div>
+        )}
+
+        {pendingImage && (
+          <div className="px-3 py-2 bg-[#012d35] border-t border-[#075a51] flex items-center gap-2.5">
+            <img
+              src={pendingImage}
+              alt="Proof preview"
+              className="w-12 h-12 rounded-lg object-cover border border-[#23ffc8]"
+            />
+            <span className="text-[11px] text-[#23ffc8] flex-1">
+              {isBangla ? 'স্ক্রিনশট প্রুফ সংযুক্ত' : 'Screenshot proof attached'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPendingImage('')}
+              className="p-1 text-rose-300"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
         <div className="p-3 bg-[#00352f] border-t border-[#075a51] flex items-center gap-2">
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            onChange={handleFileChange}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            className="p-2.5 rounded-xl bg-[#001c25] border border-[#075a51] text-[#23ffc8] hover:border-[#23ffc8]"
+            title={isBangla ? 'স্ক্রিনশট প্রুফ পাঠান' : 'Attach screenshot proof'}
+          >
+            <ImagePlus className="w-4 h-4" />
+          </button>
           <input
             type="text"
             placeholder={isBangla ? 'আপনার প্রশ্ন লিখুন...' : 'Type your message...'}
@@ -232,6 +310,26 @@ export const LiveChatModal: React.FC<ChatProps> = ({ user, settings, onClose, is
           </button>
         </div>
       </div>
+
+      {lightboxImage && (
+        <div
+          onClick={() => setLightboxImage(null)}
+          className="fixed inset-0 z-[80] bg-black/90 flex items-center justify-center p-4"
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxImage(null)}
+            className="absolute top-4 right-4 p-2 rounded-full bg-white/10 text-white"
+          >
+            <X className="w-6 h-6" />
+          </button>
+          <img
+            src={lightboxImage}
+            alt="Proof full view"
+            className="max-h-[90vh] max-w-[92vw] object-contain rounded-xl border border-white/20"
+          />
+        </div>
+      )}
     </div>
   );
 };

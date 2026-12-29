@@ -46,6 +46,7 @@ import {
   AnnouncementItem,
   BannerSlide,
   BetRecord,
+  BroadcastNotification,
   CategoryId,
   GameItem,
   MissionItem,
@@ -58,6 +59,7 @@ import {
   UserAccount,
 } from './types';
 import { clearSessionToken, authFetch } from './utils/authSession';
+import { isStaffRole } from './utils/rbac';
 
 const isAdminRoutePath = () =>
   typeof window !== 'undefined' && /^\/admin(\/|$)/i.test(window.location.pathname);
@@ -75,6 +77,7 @@ export default function App() {
   const [promotions, setPromotions] = useState<Promotion[]>(DEFAULT_PROMOTIONS);
   const [missions, setMissions] = useState<MissionItem[]>(DEFAULT_MISSIONS);
   const [sportsMatches, setSportsMatches] = useState<SportsMatch[]>(SPORTS_FIXTURES);
+  const [notifications, setNotifications] = useState<BroadcastNotification[]>([]);
 
   // Authenticated user & personal records
   const [user, setUser] = useState<UserAccount | null>(null);
@@ -166,6 +169,7 @@ export default function App() {
       if (Array.isArray(json.promotions)) setPromotions(json.promotions);
       if (Array.isArray(json.missions)) setMissions(json.missions);
       if (Array.isArray(json.sportsMatches)) setSportsMatches(json.sportsMatches);
+      if (Array.isArray(json.notifications)) setNotifications(json.notifications);
       if (json.gameCloudStatus) setGameCloudStatus(json.gameCloudStatus);
 
       // Show multi-tab announcement popup automatically on first site visit (Admin controlled)
@@ -604,7 +608,7 @@ export default function App() {
         </div>
 
         {(showAdmin || isAdminRoute) &&
-          (user?.role === 'admin' ? (
+          (isStaffRole(user?.role) ? (
             <AdminPanelModal
               onClose={closeAdminRoute}
               onSyncFrontend={handleSyncFrontend}
@@ -655,6 +659,7 @@ export default function App() {
       <Header
         user={user}
         settings={settings}
+        notifications={notifications}
         onToggleSidebar={() => {
           if (window.innerWidth >= 1024) {
             setIsDesktopSidebarOpen((prev) => !prev);
@@ -1089,7 +1094,7 @@ export default function App() {
 
       {/* Master Admin Control Center (accessible only via /admin or signed-in admin role) */}
       {(showAdmin || isAdminRoute) &&
-        (user?.role === 'admin' ? (
+        (isStaffRole(user?.role) ? (
           <AdminPanelModal
             onClose={closeAdminRoute}
             onSyncFrontend={handleSyncFrontend}

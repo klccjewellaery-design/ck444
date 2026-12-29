@@ -23,4 +23,10 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   });
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+import { FirebaseErrorBoundary } from './components/FirebaseErrorBoundary.tsx';
+
+createRoot(document.getElementById('root')!).render(
+  <FirebaseErrorBoundary>
+    <App />
+  </FirebaseErrorBoundary>
+);
