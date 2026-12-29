@@ -96,6 +96,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
     updated: number;
     totalGames: number;
     message?: string;
+    sampleRowKeys?: string[];
   } | null>(null);
   const stopSyncRef = React.useRef(false);
 
@@ -258,6 +259,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
           updated: totalUpdated,
           totalGames: totalCatalogGames,
           message: `Synced page ${page}${lastPage ? `/${lastPage}` : ''} · +${totalAdded} added`,
+          sampleRowKeys: Array.isArray(json.sampleRowKeys) ? json.sampleRowKeys : undefined,
         });
 
         if (!json.hasMore || !json.nextPage) break;
@@ -914,6 +916,11 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
                       }}
                     />
                   </div>
+                )}
+                {syncProgress.sampleRowKeys && syncProgress.sampleRowKeys.length > 0 && (
+                  <p className="text-[10px] text-slate-400 font-mono break-all">
+                    API fields: {syncProgress.sampleRowKeys.join(', ')}
+                  </p>
                 )}
               </div>
             )}

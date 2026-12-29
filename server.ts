@@ -53,8 +53,11 @@ import {
 } from './src/utils/rbac';
 import { buildCatalogAuditSummary, mergeCatalogGames } from './src/utils/catalogMerge';
 import {
+  buildBootstrapGamesPayload,
   type GameCloudCatalogRow,
   mergeGameCloudCatalogChunk,
+  normalizeCatalogProviders,
+  queryPaginatedGames,
 } from './src/utils/gameCloudCatalogMapper';
 import {
   DEFAULT_GAMECLOUD_CONFIG,
@@ -458,8 +461,9 @@ function loadDb(): DatabaseSchema {
       parsed.gameCloudBetIndex = {};
     }
     const mergedNormal = mergeCatalogGames(parsed.games, DEFAULT_GAMES);
-    if (mergedNormal.changed) {
-      parsed.games = mergedNormal.games;
+    const normNormal = normalizeCatalogProviders(mergedNormal.games);
+    if (mergedNormal.changed || normNormal.changed) {
+      parsed.games = normNormal.games;
       saveDb(parsed as DatabaseSchema);
     }
     return parsed as DatabaseSchema;
@@ -905,7 +909,9 @@ async function startServer() {
   app.use('/api/payments', requireAuth);
 
   // Public bootstrap data controlled A-to-Z by Admin
-  app.get('/api/bootstrap', (_req, res) => {
+  app.get('/api/bootstrap', (req, res) => {
+    const wantFull = String(req.query.full || '') === '1';
+    const { games, catalogSummary } = buildBootstrapGamesPayload(db.games, wantFull);
     res.json({
       settings: db.settings,
       banners: db.banners.filter((b) => b.active),
@@ -913,7 +919,8 @@ async function startServer() {
         .filter((a) => a.active)
         .sort((a, b) => (a.order ?? 99) - (b.order ?? 99)),
       gateways: db.gateways.filter((g) => g.active),
-      games: db.games.filter((g) => g.active),
+      games,
+      catalogSummary,
       promotions: db.promotions.filter((p) => p.active),
       missions: db.missions.filter((m) => m.active),
       sportsMatches: db.sportsMatches,
@@ -932,6 +939,22 @@ async function startServer() {
         lastError: db.gameCloudConfig?.lastError || '',
       },
     });
+  });
+
+  app.get('/api/games', (req, res) => {
+    const favs = String(req.query.favorites || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const result = queryPaginatedGames(db.games, {
+      page: Number(req.query.page || 1),
+      limit: Number(req.query.limit || 40),
+      category: String(req.query.category || 'hot'),
+      provider: String(req.query.provider || 'ALL'),
+      search: String(req.query.search || ''),
+      favorites: favs,
+    });
+    res.json(result);
   });
 
   app.get('/api/notifications', (_req, res) => {
@@ -3421,6 +3444,7 @@ async function startServer() {
       hasMore: pageRes.hasMore,
       nextPage: pageRes.hasMore ? page + 1 : null,
       totalCatalogGames: db.games.length,
+      sampleRowKeys: pageRes.rows[0] ? Object.keys(pageRes.rows[0]) : [],
     });
   });
 

@@ -13,9 +13,21 @@ export interface GameCloudCatalogRow {
   game_type?: string;
   image?: string;
   img?: string;
+  imgUrl?: string;
+  img_url?: string;
+  image_url?: string;
   thumbnail?: string;
+  thumb?: string;
+  icon?: string;
+  logo?: string;
   game_img?: string;
+  game_image?: string;
+  cover?: string;
+  cover_url?: string;
   banner?: string;
+  pic?: string;
+  picture?: string;
+  poster?: string;
   status?: number | boolean | string;
 }
 
@@ -38,16 +50,17 @@ export interface CatalogSyncChunkResult {
 
 const PROVIDER_MAP: Array<{ match: RegExp; provider: string; code: string; short: string }> = [
   { match: /^jili/i, provider: 'JILI', code: 'JILI', short: 'JL' },
-  { match: /^(pg\s*soft|pgsoft|pocket\s*games|\bpg\b)/i, provider: 'PG Soft', code: 'PGSOFT', short: 'PG' },
+  { match: /^(pgs|pg\s*soft|pgsoft|pocket\s*games|\bpg\b)$/i, provider: 'PG Soft', code: 'PGSOFT', short: 'PG' },
+  { match: /^(pg\s*soft|pgsoft|pocket\s*games)/i, provider: 'PG Soft', code: 'PGSOFT', short: 'PG' },
   { match: /pragmatic.*live|pp\s*live|pplive/i, provider: 'Pragmatic Play Live', code: 'PP_LIVE_PRO', short: 'PL' },
-  { match: /pragmatic/i, provider: 'Pragmatic Play', code: 'PRAGMATIC', short: 'PP' },
+  { match: /^(pp|pragmatic)(\s|$)/i, provider: 'Pragmatic Play', code: 'PRAGMATIC', short: 'PP' },
   { match: /^spribe/i, provider: 'Spribe', code: 'SPRIBE', short: 'SP' },
   { match: /^evolution|evolive/i, provider: 'Evolution', code: 'EVOLUTION', short: 'EV' },
   { match: /in\s*out/i, provider: 'InOut', code: 'INOUT', short: 'IO' },
   { match: /fa\s*chai|fachai/i, provider: 'FaChai', code: 'FACHAI', short: 'FC' },
   { match: /hacksaw/i, provider: 'Hacksaw Gaming', code: 'HACKSAW', short: 'HS' },
   { match: /reel\s*kingdom/i, provider: 'Reel Kingdom', code: 'REELKINGDOM', short: 'RK' },
-  { match: /spade/i, provider: 'Spadegaming', code: 'SPADEGAMING', short: 'SG' },
+  { match: /^(sg|spade)/i, provider: 'Spadegaming', code: 'SPADEGAMING', short: 'SG' },
   { match: /^cq9/i, provider: 'CQ9', code: 'CQ9', short: 'C9' },
   { match: /habanero/i, provider: 'Habanero', code: 'HABANERO', short: 'HB' },
   { match: /joker/i, provider: 'Joker Gaming', code: 'JOKERGAMING', short: 'JK' },
@@ -64,7 +77,10 @@ const PROVIDER_MAP: Array<{ match: RegExp; provider: string; code: string; short
   { match: /^bng|booongo/i, provider: 'BNG', code: 'BNG', short: 'BN' },
   { match: /^tada/i, provider: 'TaDa Gaming', code: 'TADA', short: 'TD' },
   { match: /ae\s*sexy|sexy\s*baccarat|awcm/i, provider: 'AE Sexy', code: 'AESEXY', short: 'AE' },
-  { match: /bgaming/i, provider: 'BGaming', code: 'BGAMING', short: 'BG' },
+  { match: /^(bg|bgaming)$/i, provider: 'BGaming', code: 'BGAMING', short: 'BG' },
+  { match: /^(mg|microgaming)$/i, provider: 'Microgaming', code: 'MG', short: 'MG' },
+  { match: /^(ka|ka\s*gaming|kagaming)$/i, provider: 'KA Gaming', code: 'KA', short: 'KA' },
+  { match: /^(qt|qtech)$/i, provider: 'QTech', code: 'QT', short: 'QT' },
   { match: /turbo/i, provider: 'Turbo Games', code: 'TURBO', short: 'TB' },
   { match: /smartsoft/i, provider: 'SmartSoft', code: 'SMARTSOFT', short: 'SS' },
   { match: /ezugi/i, provider: 'Ezugi', code: 'EZUGI', short: 'EZ' },
@@ -148,9 +164,29 @@ function isRowActive(status: GameCloudCatalogRow['status']): boolean {
 }
 
 function pickHttpsImage(row: GameCloudCatalogRow): string {
-  const candidates = [row.image, row.img, row.thumbnail, row.game_img, row.banner];
+  const candidates = [
+    row.image,
+    row.img,
+    row.imgUrl,
+    row.img_url,
+    row.image_url,
+    row.thumbnail,
+    row.thumb,
+    row.game_img,
+    row.game_image,
+    row.cover,
+    row.cover_url,
+    row.banner,
+    row.pic,
+    row.picture,
+    row.poster,
+    row.icon,
+    row.logo,
+  ];
   for (const raw of candidates) {
-    const u = String(raw || '').trim();
+    let u = String(raw || '').trim();
+    if (!u) continue;
+    if (u.startsWith('//')) u = `https:${u}`;
     if (/^https:\/\//i.test(u)) return u;
   }
   return '';
@@ -294,5 +330,201 @@ export function mergeGameCloudCatalogChunk(
     updatedCount,
     skippedCount,
     providersAdded: Array.from(providersAddedSet),
+  };
+}
+
+// Known exact short-code provider aliases returned by GameCloud /api/v1/game/games
+const EXACT_ALIAS_MAP: Record<string, { provider: string; code: string; short: string }> = {
+  PP: { provider: 'Pragmatic Play', code: 'PRAGMATIC', short: 'PP' },
+  PGS: { provider: 'PG Soft', code: 'PGSOFT', short: 'PG' },
+  PG: { provider: 'PG Soft', code: 'PGSOFT', short: 'PG' },
+  SG: { provider: 'Spadegaming', code: 'SPADEGAMING', short: 'SG' },
+  BG: { provider: 'BGaming', code: 'BGAMING', short: 'BG' },
+  KA: { provider: 'KA Gaming', code: 'KA', short: 'KA' },
+  MG: { provider: 'Microgaming', code: 'MG', short: 'MG' },
+  QT: { provider: 'QTech', code: 'QT', short: 'QT' },
+};
+
+/**
+ * Unifies split GameCloud short-code provider labels (e.g. PP -> Pragmatic Play,
+ * PGS -> PG Soft, SG -> Spadegaming) without renaming custom/local providers.
+ */
+export function normalizeCatalogProviders(
+  games: GameItem[] | undefined
+): { games: GameItem[]; changed: boolean; normalizedCount: number } {
+  if (!Array.isArray(games) || games.length === 0) {
+    return { games: [], changed: false, normalizedCount: 0 };
+  }
+  let changed = false;
+  let normalizedCount = 0;
+  const out = games.map((g) => {
+    const key = String(g.provider || '').trim().toUpperCase();
+    const mapped = EXACT_ALIAS_MAP[key];
+    if (!mapped) return g;
+    if (g.provider === mapped.provider && g.providerCode === mapped.code) return g;
+    changed = true;
+    normalizedCount += 1;
+    return {
+      ...g,
+      provider: mapped.provider,
+      providerCode: mapped.code,
+      providerShort: mapped.short,
+    };
+  });
+  return { games: out, changed, normalizedCount };
+}
+
+export interface CompactProviderCount {
+  code: string;
+  name: string;
+  count: number;
+}
+
+export interface PublicCatalogSummary {
+  totalGames: number;
+  totalProviders: number;
+  providers: CompactProviderCount[];
+  paginated: boolean;
+}
+
+export function buildProviderCounts(activeGames: GameItem[]): CompactProviderCount[] {
+  const map = new Map<string, { name: string; count: number }>();
+  for (const g of activeGames) {
+    const code = String(g.providerCode || g.provider || '')
+      .trim()
+      .toUpperCase();
+    if (!code) continue;
+    const cur = map.get(code);
+    if (cur) {
+      cur.count += 1;
+    } else {
+      map.set(code, { name: String(g.provider || code).trim(), count: 1 });
+    }
+  }
+  return Array.from(map.entries())
+    .map(([code, info]) => ({ code, name: info.name, count: info.count }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+}
+
+/**
+ * Returns a fast curated initial slice (~240 games max) plus full provider counts
+ * so /api/bootstrap stays ~120KB instead of ~6MB when 15,000+ games are synced.
+ */
+export function buildBootstrapGamesPayload(
+  allGames: GameItem[] | undefined,
+  full = false
+): { games: GameItem[]; catalogSummary: PublicCatalogSummary } {
+  const active = (Array.isArray(allGames) ? allGames : []).filter((g) => g.active !== false);
+  const providers = buildProviderCounts(active);
+
+  if (full || active.length <= 400) {
+    return {
+      games: active,
+      catalogSummary: {
+        totalGames: active.length,
+        totalProviders: providers.length,
+        providers,
+        paginated: false,
+      },
+    };
+  }
+
+  // Prioritize flagship games (with image or isHot), then fill up to 240
+  const prioritized: GameItem[] = [];
+  const seen = new Set<string>();
+  const add = (g: GameItem) => {
+    if (prioritized.length >= 240 || seen.has(g.id)) return;
+    seen.add(g.id);
+    prioritized.push(g);
+  };
+  for (const g of active) {
+    if (g.image) add(g);
+  }
+  for (const g of active) {
+    if (g.isHot) add(g);
+  }
+  for (const g of active) {
+    add(g);
+    if (prioritized.length >= 240) break;
+  }
+
+  return {
+    games: prioritized,
+    catalogSummary: {
+      totalGames: active.length,
+      totalProviders: providers.length,
+      providers,
+      paginated: true,
+    },
+  };
+}
+
+export interface GamesQueryParams {
+  page?: number;
+  limit?: number;
+  category?: string;
+  provider?: string;
+  search?: string;
+  favorites?: string[];
+}
+
+export function queryPaginatedGames(allGames: GameItem[] | undefined, params: GamesQueryParams) {
+  const active = (Array.isArray(allGames) ? allGames : []).filter((g) => g.active !== false);
+  const providers = buildProviderCounts(active);
+  const page = Math.max(1, Math.floor(Number(params.page) || 1));
+  const limit = Math.max(1, Math.min(100, Math.floor(Number(params.limit) || 40)));
+  const providerCode = String(params.provider || 'ALL').trim().toUpperCase();
+  const category = String(params.category || 'hot').trim().toLowerCase();
+  const search = String(params.search || '').trim().toLowerCase();
+  const favSet = new Set(params.favorites || []);
+
+  const filtered = active.filter((game) => {
+    if (providerCode && providerCode !== 'ALL') {
+      const gCode = String(game.providerCode || game.provider || '').trim().toUpperCase();
+      if (gCode !== providerCode) return false;
+    }
+    if (search) {
+      return (
+        game.title.toLowerCase().includes(search) ||
+        game.titleBn.toLowerCase().includes(search) ||
+        game.provider.toLowerCase().includes(search) ||
+        (game.providerCode || '').toLowerCase().includes(search) ||
+        (game.gameCode || '').toLowerCase().includes(search)
+      );
+    }
+    if (providerCode && providerCode !== 'ALL') {
+      if (category === 'favorites') return favSet.has(game.id);
+      return true;
+    }
+    if (!category || category === 'all' || category === 'hot' || category === 'daily_wheel') {
+      return true;
+    }
+    if (category === 'favorites') return favSet.has(game.id);
+    if (category === 'slots') return game.category === 'slots' || game.category === 'crash';
+    if (category === 'cricket') {
+      return game.category === 'cricket' || game.category === 'sports' || game.category === 'esports';
+    }
+    return game.category === category;
+  });
+
+  // Sort games with real images & isHot first so pages always look vibrant
+  const sorted = filtered.slice().sort((a, b) => {
+    const aScore = (a.image ? 2 : 0) + (a.isHot ? 1 : 0);
+    const bScore = (b.image ? 2 : 0) + (b.isHot ? 1 : 0);
+    return bScore - aScore;
+  });
+
+  const total = sorted.length;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const safePage = Math.min(page, totalPages);
+  const start = (safePage - 1) * limit;
+
+  return {
+    games: sorted.slice(start, start + limit),
+    total,
+    page: safePage,
+    limit,
+    totalPages,
+    providers,
   };
 }

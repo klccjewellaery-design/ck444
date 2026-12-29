@@ -61,8 +61,11 @@ import {
 } from '../../src/utils/rbac';
 import { buildCatalogAuditSummary, mergeCatalogGames } from '../../src/utils/catalogMerge';
 import {
+  buildBootstrapGamesPayload,
   type GameCloudCatalogRow,
   mergeGameCloudCatalogChunk,
+  normalizeCatalogProviders,
+  queryPaginatedGames,
 } from '../../src/utils/gameCloudCatalogMapper';
 
 // Lightweight Cloudflare Pages types (avoids requiring @cloudflare/workers-types)
@@ -373,8 +376,9 @@ async function loadDb(env: CfEnv): Promise<EdgeDb> {
           rootKv.permissions = getDefaultPermissionsForRole('super_admin');
         }
         const mergedKv = mergeCatalogGames(memoryDb.games, DEFAULT_GAMES);
-        if (mergedKv.changed) {
-          memoryDb.games = mergedKv.games;
+        const normKv = normalizeCatalogProviders(mergedKv.games);
+        if (mergedKv.changed || normKv.changed) {
+          memoryDb.games = normKv.games;
         }
         return memoryDb;
       }
@@ -394,8 +398,9 @@ async function loadDb(env: CfEnv): Promise<EdgeDb> {
     rootMem.permissions = getDefaultPermissionsForRole('super_admin');
   }
   const mergedMem = mergeCatalogGames(memoryDb.games, DEFAULT_GAMES);
-  if (mergedMem.changed) {
-    memoryDb.games = mergedMem.games;
+  const normMem = normalizeCatalogProviders(mergedMem.games);
+  if (mergedMem.changed || normMem.changed) {
+    memoryDb.games = normMem.games;
   }
   return memoryDb;
 }
@@ -857,6 +862,8 @@ export async function onRequest(context: CfContext): Promise<Response> {
   // ==================== PUBLIC BOOTSTRAP & DAILY WHEEL ====================
   if (method === 'GET' && rawPath === '/bootstrap') {
     const gc = resolveEffectiveGameCloud(db.gameCloudConfig, env);
+    const wantFull = url.searchParams.get('full') === '1';
+    const { games, catalogSummary } = buildBootstrapGamesPayload(db.games, wantFull);
     return ok({
       settings: db.settings,
       banners: db.banners.filter((b) => b.active),
@@ -864,7 +871,8 @@ export async function onRequest(context: CfContext): Promise<Response> {
         .filter((a) => a.active)
         .sort((a, b) => (a.order ?? 99) - (b.order ?? 99)),
       gateways: db.gateways.filter((g) => g.active),
-      games: db.games.filter((g) => g.active),
+      games,
+      catalogSummary,
       promotions: db.promotions.filter((p) => p.active),
       missions: db.missions.filter((m) => m.active),
       sportsMatches: db.sportsMatches,
@@ -879,6 +887,22 @@ export async function onRequest(context: CfContext): Promise<Response> {
       edgeRuntime: 'cloudflare-pages',
       persistentKv: Boolean(env.NAGODJET_KV),
     });
+  }
+
+  if (method === 'GET' && rawPath === '/games') {
+    const favs = (url.searchParams.get('favorites') || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const result = queryPaginatedGames(db.games, {
+      page: Number(url.searchParams.get('page') || 1),
+      limit: Number(url.searchParams.get('limit') || 40),
+      category: url.searchParams.get('category') || 'hot',
+      provider: url.searchParams.get('provider') || 'ALL',
+      search: url.searchParams.get('search') || '',
+      favorites: favs,
+    });
+    return ok(result);
   }
 
   if (method === 'GET' && rawPath === '/notifications') {
@@ -2657,6 +2681,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
           hasMore,
           nextPage: hasMore ? page + 1 : null,
           totalCatalogGames: db.games.length,
+          sampleRowKeys: rows[0] ? Object.keys(rows[0]) : [],
         });
       } catch (err) {
         return ok(

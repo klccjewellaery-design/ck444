@@ -9,11 +9,13 @@ import {
   X,
 } from 'lucide-react';
 import { CategoryId, GameItem } from '../types';
+import type { PublicCatalogSummary } from '../utils/gameCloudCatalogMapper';
 import { PROVIDERS } from '../data/mockData';
 import { sound } from '../utils/soundEffects';
 
 interface CatalogProps {
   games: GameItem[];
+  catalogSummary?: PublicCatalogSummary | null;
   activeCategory: CategoryId;
   favorites: string[];
   onSelectCategory: (cat: CategoryId) => void;
@@ -543,6 +545,7 @@ const GameRowSection: React.FC<{
 
 export const GameCatalog: React.FC<CatalogProps> = ({
   games,
+  catalogSummary,
   activeCategory,
   favorites,
   onSelectCategory,
@@ -557,6 +560,10 @@ export const GameCatalog: React.FC<CatalogProps> = ({
   const [browseAllMode, setBrowseAllMode] = useState(false);
   const [slotSubTab, setSlotSubTab] = useState<'all' | 'favorites'>('all');
   const [currentPage, setCurrentPage] = useState(1);
+  const [remoteGames, setRemoteGames] = useState<GameItem[] | null>(null);
+  const [remoteTotal, setRemoteTotal] = useState<number>(0);
+  const [remoteLoading, setRemoteLoading] = useState<boolean>(false);
+  const isServerPaginated = Boolean(catalogSummary?.paginated);
 
   useEffect(() => {
     if (externalProviderCode) {
@@ -588,6 +595,20 @@ export const GameCatalog: React.FC<CatalogProps> = ({
   const fullCatalog = games;
 
   const providerButtons = useMemo(() => {
+    if (catalogSummary?.providers && catalogSummary.providers.length > 0) {
+      return [
+        {
+          code: 'ALL',
+          label: isBangla
+            ? `সব প্রভাইডার (${catalogSummary.totalGames.toLocaleString()})`
+            : `All Providers (${catalogSummary.totalGames.toLocaleString()})`,
+        },
+        ...catalogSummary.providers.map((info) => ({
+          code: info.code,
+          label: `${info.name} (${info.count.toLocaleString()})`,
+        })),
+      ];
+    }
     const counts = new Map<string, { label: string; count: number }>();
     for (const g of fullCatalog) {
       const code = (g.providerCode || g.provider || '').toUpperCase();
@@ -619,7 +640,7 @@ export const GameCatalog: React.FC<CatalogProps> = ({
       code: p.code,
       label: p.code === 'ALL' && isBangla ? 'সব প্রভাইডার' : p.name,
     }));
-  }, [fullCatalog, isBangla]);
+  }, [catalogSummary, fullCatalog, isBangla]);
 
   // Game source filtered by selected provider
   const activePool = useMemo(() => {
@@ -668,12 +689,73 @@ export const GameCatalog: React.FC<CatalogProps> = ({
     !browseAllMode &&
     !searchQuery.trim();
 
-  const totalPages = Math.max(1, Math.ceil(filteredGames.length / PAGE_SIZE));
+  // Fetch exact live page from /api/games when server catalog is large (>400 games)
+  useEffect(() => {
+    if (!isServerPaginated || showSectionedView) {
+      setRemoteGames(null);
+      return;
+    }
+    let cancelled = false;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setRemoteLoading(true);
+      try {
+        const effCategory =
+          slotSubTab === 'favorites' && activeCategory === 'slots'
+            ? 'favorites'
+            : browseAllMode && selectedProviderCode === 'ALL'
+            ? 'all'
+            : activeCategory;
+        const qs = new URLSearchParams({
+          page: String(currentPage),
+          limit: String(PAGE_SIZE),
+          category: effCategory,
+          provider: selectedProviderCode,
+          search: searchQuery.trim(),
+        });
+        if (effCategory === 'favorites' && favorites.length > 0) {
+          qs.set('favorites', favorites.join(','));
+        }
+        const res = await fetch(`/api/games?${qs.toString()}`, { signal: controller.signal });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (!cancelled && Array.isArray(json.games)) {
+          setRemoteGames(json.games);
+          setRemoteTotal(Number(json.total || 0));
+        }
+      } catch {
+        // Keep local fallback quietly on abort or transient failure
+      } finally {
+        if (!cancelled) setRemoteLoading(false);
+      }
+    }, searchQuery.trim() ? 220 : 0);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    isServerPaginated,
+    showSectionedView,
+    activeCategory,
+    slotSubTab,
+    browseAllMode,
+    selectedProviderCode,
+    searchQuery,
+    currentPage,
+    favorites,
+    PAGE_SIZE,
+  ]);
+
+  const usingRemote = isServerPaginated && !showSectionedView && remoteGames !== null;
+  const totalCount = usingRemote ? remoteTotal : filteredGames.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
-  const displayedGridGames = filteredGames.slice(
-    (safePage - 1) * PAGE_SIZE,
-    safePage * PAGE_SIZE
-  );
+  const displayedGridGames = usingRemote
+    ? remoteGames || []
+    : filteredGames.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  void remoteLoading;
 
   const paginationNumbers = useMemo(() => {
     const pages: Array<number | 'ellipsis'> = [];
@@ -829,7 +911,7 @@ export const GameCatalog: React.FC<CatalogProps> = ({
                   ? SECTION_CONFIG.find((s) => s.id === activeCategory)?.titleBn || 'গেম তালিকা'
                   : SECTION_CONFIG.find((s) => s.id === activeCategory)?.titleEn || 'Games'}
               </span>
-              <span className="text-xs font-mono text-slate-400">({filteredGames.length.toLocaleString()})</span>
+              <span className="text-xs font-mono text-slate-400">({totalCount.toLocaleString()})</span>
             </h3>
 
             <div className="flex items-center gap-2">
@@ -878,7 +960,7 @@ export const GameCatalog: React.FC<CatalogProps> = ({
             </div>
           </div>
 
-          {filteredGames.length === 0 ? (
+          {totalCount === 0 && !remoteLoading ? (
             <div className="p-10 rounded-2xl bg-[#01333b]/70 border border-[#0b5d66] text-center space-y-2">
               <p className="text-sm text-[#e0fff7]">
                 {activeCategory === 'favorites' || slotSubTab === 'favorites'

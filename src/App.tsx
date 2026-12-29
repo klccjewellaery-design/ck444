@@ -42,6 +42,7 @@ import {
   DEFAULT_SITE_SETTINGS,
   SPORTS_FIXTURES,
 } from './data/mockData';
+import type { PublicCatalogSummary } from './utils/gameCloudCatalogMapper';
 import {
   AnnouncementItem,
   BannerSlide,
@@ -93,6 +94,7 @@ export default function App() {
     currencyCode: string;
     lastError?: string;
   }>({ enabled: false, strictLiveMode: false, configured: false, mode: 'seamless', currencyCode: 'BDT' });
+  const [catalogSummary, setCatalogSummary] = useState<PublicCatalogSummary | null>(null);
 
   // Navigation & Layout states
   const [activeCategory, setActiveCategory] = useState<CategoryId>('hot');
@@ -166,6 +168,7 @@ export default function App() {
       if (Array.isArray(json.announcements)) setAnnouncements(json.announcements);
       if (Array.isArray(json.gateways)) setGateways(json.gateways);
       if (Array.isArray(json.games)) setGames(json.games);
+      if (json.catalogSummary) setCatalogSummary(json.catalogSummary);
       if (Array.isArray(json.promotions)) setPromotions(json.promotions);
       if (Array.isArray(json.missions)) setMissions(json.missions);
       if (Array.isArray(json.sportsMatches)) setSportsMatches(json.sportsMatches);
@@ -811,6 +814,7 @@ export default function App() {
 
             <GameCatalog
               games={games}
+              catalogSummary={catalogSummary}
               activeCategory={activeCategory}
               favorites={user?.favorites ?? []}
               externalProviderCode={externalProviderCode}
