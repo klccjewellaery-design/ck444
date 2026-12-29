@@ -907,6 +907,8 @@ export default function App() {
               game={launchedGame}
               launchUrl={liveLaunchUrl}
               userBalance={user.balance}
+              onRefreshBalance={() => fetchUserState(user.id)}
+              onOpenDeposit={() => setShowDeposit(true)}
               onClose={() => {
                 setLiveLaunchUrl(null);
                 setLaunchedGame(null);

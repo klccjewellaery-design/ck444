@@ -355,6 +355,9 @@ export interface GameCloudConfigPublic {
   lastLaunchAt?: string;
   lastError?: string;
   lastErrorAt?: string;
+  lastSyncRowKeys?: string[];
+  lastSyncImagesFound?: number;
+  lastSyncSampleImage?: string;
 }
 
 export interface GameCloudLedgerEntry {

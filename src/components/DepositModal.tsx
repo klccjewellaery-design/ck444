@@ -190,7 +190,7 @@ export const DepositModal: React.FC<DepositProps> = ({
   const turnoverMult = settings?.defaultTurnoverMultiplier ?? 1.1;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/85 backdrop-blur-md overflow-y-auto">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 bg-black/85 backdrop-blur-md overflow-y-auto">
       <div className="relative w-full max-w-lg bg-[#002632] border-2 border-[#0b5d66] rounded-3xl overflow-hidden shadow-2xl my-auto">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 bg-[#00352f] border-b border-[#0b5d66]">

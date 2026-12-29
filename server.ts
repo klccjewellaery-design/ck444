@@ -3353,6 +3353,11 @@ async function startServer() {
     const local = buildCatalogAuditSummary(db.games || []);
     const wantLive = String(req.query.live || '') === '1';
     const live = wantLive ? await fetchGameCloudProviderSummary(db.gameCloudConfig) : null;
+    if (live?.ok && live.sampleRowKeys) {
+      db.gameCloudConfig.lastSyncRowKeys = live.sampleRowKeys;
+      db.gameCloudConfig.lastSyncImagesFound = live.imagesSampled ?? 0;
+      saveDb(db);
+    }
     res.json({
       local,
       live,
@@ -3361,14 +3366,14 @@ async function startServer() {
 
   app.post('/api/admin/gamecloud/activate-all', (req, res) => {
     const actor = getReqUser(req);
-    const repaired = repairCatalogHealth(db.games || []);
+    const repaired = repairCatalogHealth(db.games || [], DEFAULT_GAMES);
     if (repaired.changed) {
       db.games = repaired.games;
       recordAuditLog(
         actor,
         'GAMES_REPAIR_ACTIVATE_ALL',
         `activated:${repaired.activatedCount}`,
-        `activated=${repaired.activatedCount}, dupesRemoved=${repaired.duplicatesRemoved}, providersFixed=${repaired.providersNormalized}, categoriesFixed=${repaired.categoriesRepaired}`
+        `activated=${repaired.activatedCount}, dupesRemoved=${repaired.duplicatesRemoved}, providersFixed=${repaired.providersNormalized}, categoriesFixed=${repaired.categoriesRepaired}, imagesInherited=${repaired.imagesInherited}`
       );
       saveDb(db);
     }
@@ -3378,6 +3383,7 @@ async function startServer() {
       duplicatesRemoved: repaired.duplicatesRemoved,
       providersNormalized: repaired.providersNormalized,
       categoriesRepaired: repaired.categoriesRepaired,
+      imagesInherited: repaired.imagesInherited,
       local: buildCatalogAuditSummary(db.games || []),
     });
   });
@@ -3431,8 +3437,22 @@ async function startServer() {
       }
     );
 
+    const rowKeys = pageRes.rows[0] ? Object.keys(pageRes.rows[0]) : [];
+    if (rowKeys.length > 0) {
+      db.gameCloudConfig.lastSyncRowKeys = rowKeys;
+      db.gameCloudConfig.lastSyncImagesFound =
+        page === 1
+          ? merged.imagesFoundCount
+          : (db.gameCloudConfig.lastSyncImagesFound || 0) + merged.imagesFoundCount;
+      if (merged.sampleImageUrl) {
+        db.gameCloudConfig.lastSyncSampleImage = merged.sampleImageUrl;
+      }
+    }
+
     if (merged.changed) {
       db.games = merged.games;
+      saveDb(db);
+    } else if (rowKeys.length > 0 && page === 1) {
       saveDb(db);
     }
     if (page === 1 || merged.addedCount > 0 || merged.updatedCount > 0) {
@@ -3459,7 +3479,7 @@ async function startServer() {
       hasMore: pageRes.hasMore,
       nextPage: pageRes.hasMore ? page + 1 : null,
       totalCatalogGames: db.games.length,
-      sampleRowKeys: pageRes.rows[0] ? Object.keys(pageRes.rows[0]) : [],
+      sampleRowKeys: rowKeys,
     });
   });
 

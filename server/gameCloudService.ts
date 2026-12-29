@@ -16,6 +16,9 @@ export interface GameCloudServerConfig {
   lastLaunchAt?: string;
   lastError?: string;
   lastErrorAt?: string;
+  lastSyncRowKeys?: string[];
+  lastSyncImagesFound?: number;
+  lastSyncSampleImage?: string;
 }
 
 export const DEFAULT_GAMECLOUD_CONFIG: GameCloudServerConfig = {
@@ -170,6 +173,9 @@ export function toPublicGameCloudConfig(stored: GameCloudServerConfig): GameClou
     lastLaunchAt: stored.lastLaunchAt,
     lastError: stored.lastError,
     lastErrorAt: stored.lastErrorAt,
+    lastSyncRowKeys: stored.lastSyncRowKeys,
+    lastSyncImagesFound: stored.lastSyncImagesFound,
+    lastSyncSampleImage: stored.lastSyncSampleImage,
   };
 }
 
@@ -378,6 +384,8 @@ export interface LiveGameCloudProviderSummary {
   sampledGames: number;
   reportedTotalGames?: number;
   providers: Array<{ name: string; count: number; activeCount: number }>;
+  sampleRowKeys?: string[];
+  imagesSampled?: number;
   checkedAt: string;
 }
 
@@ -416,6 +424,8 @@ export async function fetchGameCloudProviderSummary(
     const counts = new Map<string, { count: number; activeCount: number }>();
     let sampledGames = 0;
     let reportedTotalGames: number | undefined;
+    let sampleRowKeys: string[] | undefined;
+    let imagesSampled = 0;
     const maxPages = 5;
 
     for (let page = 1; page <= maxPages; page += 1) {
@@ -439,7 +449,7 @@ export async function fetchGameCloudProviderSummary(
           break;
         }
         const json = (await res.json()) as {
-          data?: Array<{ provider_name?: string; status?: number }>;
+          data?: Array<Record<string, unknown> & { provider_name?: string; status?: number }>;
           meta?: { total?: number; last_page?: number };
           pagination?: { total?: number; total_pages?: number; last_page?: number };
           total?: number;
@@ -447,6 +457,9 @@ export async function fetchGameCloudProviderSummary(
         const rows = Array.isArray(json.data) ? json.data : [];
         if (rows.length === 0) break;
 
+        if (!sampleRowKeys && rows[0]) {
+          sampleRowKeys = Object.keys(rows[0]);
+        }
         if (typeof json.total === 'number') reportedTotalGames = json.total;
         else if (typeof json.meta?.total === 'number') reportedTotalGames = json.meta.total;
         else if (typeof json.pagination?.total === 'number') reportedTotalGames = json.pagination.total;
@@ -458,6 +471,12 @@ export async function fetchGameCloudProviderSummary(
           if (row.status === undefined || row.status === 1) cur.activeCount += 1;
           counts.set(name, cur);
           sampledGames += 1;
+          for (const [k, v] of Object.entries(row)) {
+            if (typeof v === 'string' && /^(https?:)?\/\//i.test(v.trim()) && /(img|image|thumb|logo|cover|banner|poster|icon|art|pic)/i.test(k)) {
+              imagesSampled += 1;
+              break;
+            }
+          }
         }
 
         const lastPage =
@@ -479,6 +498,8 @@ export async function fetchGameCloudProviderSummary(
       sampledGames,
       reportedTotalGames,
       providers,
+      sampleRowKeys,
+      imagesSampled,
       checkedAt,
     };
   } catch (err) {

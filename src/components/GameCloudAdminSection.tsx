@@ -81,6 +81,8 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
     sampledGames: number;
     reportedTotalGames?: number;
     providers: Array<{ name: string; count: number; activeCount: number }>;
+    sampleRowKeys?: string[];
+    imagesSampled?: number;
     checkedAt: string;
   } | null>(null);
   const [syncProviderFilter, setSyncProviderFilter] = useState('');
@@ -179,6 +181,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
         if (json.duplicatesRemoved > 0) parts.push(`${json.duplicatesRemoved} duplicates removed`);
         if (json.providersNormalized > 0) parts.push(`${json.providersNormalized} providers unified`);
         if (json.categoriesRepaired > 0) parts.push(`${json.categoriesRepaired} categories fixed`);
+        if (json.imagesInherited > 0) parts.push(`${json.imagesInherited} logos inherited`);
         showStatus(
           true,
           parts.length > 0
@@ -810,6 +813,14 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
                   <span className="text-rose-300 font-bold"> · {catalogAudit.duplicateMd5Count} duplicate MD5!</span>
                 )}
               </p>
+              {config?.lastSyncRowKeys && config.lastSyncRowKeys.length > 0 && (
+                <p className="text-[10px] text-slate-400 font-mono mt-1 break-all">
+                  Last API row fields: {config.lastSyncRowKeys.join(', ')} · Logos in API payload:{' '}
+                  <span className={(config.lastSyncImagesFound ?? 0) > 0 ? 'text-emerald-300' : 'text-amber-300'}>
+                    {config.lastSyncImagesFound ?? 0}
+                  </span>
+                </p>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -995,6 +1006,14 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
                       </span>
                     ))}
                   </div>
+                  {liveProviderAudit.sampleRowKeys && liveProviderAudit.sampleRowKeys.length > 0 && (
+                    <p className="text-[10px] text-slate-400 font-mono pt-1 border-t border-[#075a51]/50 break-all">
+                      API fields returned: {liveProviderAudit.sampleRowKeys.join(', ')} · Logo URLs in sample:{' '}
+                      <span className={(liveProviderAudit.imagesSampled ?? 0) > 0 ? 'text-emerald-300' : 'text-amber-300'}>
+                        {liveProviderAudit.imagesSampled ?? 0}
+                      </span>
+                    </p>
+                  )}
                 </>
               ) : (
                 <span className="text-rose-300">{liveProviderAudit.error}</span>

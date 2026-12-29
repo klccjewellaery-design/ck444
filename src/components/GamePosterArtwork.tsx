@@ -146,25 +146,25 @@ function getGameMonogram(title: string): string {
 
 function detectTheme(game: GameItem, hash: number): PosterTheme {
   const t = `${game.title} ${game.id}`.toLowerCase();
-  if (/sea|league|submarine|ocean|aqua|coral|mermaid|kraken|pearl|anchor|wave|shark|whale|octopus|reef|deep|atlantis|poseidon/.test(t)) return 'ocean';
-  if (/dragon|phoenix|jade|dynasty|emperor|lotus|koi|panda|bamboo|china|mahjong|orient|ming|yin|yang|samurai/.test(t)) return 'dragon';
+  if (/sea|league|submarine|ocean|aqua|coral|mermaid|kraken|pearl|anchor|wave|shark|whale|octopus|reef|deep|atlantis|poseidon|piranha/.test(t)) return 'ocean';
+  if (/dragon|phoenix|jade|dynasty|emperor|lotus|koi|panda|bamboo|china|mahjong|orient|ming|yin|yang|samurai|lantern/.test(t)) return 'dragon';
   if (/monkey|ape|gorilla|kong|jungle|banana|safari|tiki|tribal|aztec|maya|inca|temple|totem|shaman|amazon/.test(t)) return 'monkey';
   if (/blood|vampire|dracula|gothic|witch|horror|haunt|ghost|demon|devil|skull|dark|shadow|curse|undead|zombie|phantom|nightmare|werewolf|fang|grave/.test(t)) return 'gothic';
-  if (/elvis|retro|disco|rock|jazz|guitar|vinyl|music|1960|1950|1970|1980|80s|party|funky|dance|dj|pop|cabaret|jazz/.test(t)) return 'retro';
+  if (/elvis|retro|disco|rock|jazz|guitar|vinyl|music|1960|1950|1970|1980|80s|party|funky|dance|dj|pop|cabaret|hollywood|glamour|fame|oscar|cinema|showtime|vegas/.test(t)) return 'retro';
   if (/book of|pharaoh|egypt|cleopatra|anubis|\bra\b|sphinx|pyramid|scarab|mummy|tomb|desert|nile|nefertiti/.test(t)) return 'egypt';
   if (/zeus|olympus|thunder|lightning|thor|storm|titan|athena|medusa|hercules|sparta|greek|valkyrie|odin|hades|apollo/.test(t)) return 'thunder';
   if (/candy|sweet|sugar|fruit|berry|cherry|guava|mango|melon|lemon|honey|cake|donut|jam|bonanza|gummy|peach|apple|orange|grape|strawberry/.test(t)) return 'sweet';
   if (/wolf|tiger|lion|bear|buffalo|bull|eagle|falcon|rhino|leopard|panther|cobra|snake|horse|mustang|dragonfly|fox|owl|dog|cat|kitty|hound|stallion|jaguar/.test(t)) return 'beast';
   if (/viking|knight|sword|blade|warrior|ninja|combat|fight|battle|mafia|gangster|bandit|outlaw|cowboy|sheriff|bounty|pirate|gun|revolver|sniper|heist/.test(t)) return 'warrior';
-  if (/space|astro|galaxy|cosmic|planet|alien|orbit|rocket|jet|aviator|crash|fly|pilot|comet|meteor|starlight|nova|lunar|solar|mars/.test(t)) return 'space';
+  if (/space|astro|galaxy|cosmic|planet|alien|orbit|rocket|jet|aviator|crash|fly|pilot|comet|meteor|starlight|nova|lunar|solar|mars|nebula|eclipse/.test(t)) return 'space';
   if (/poker|blackjack|baccarat|teen\s*patti|andar|bahar|rummy|hold'?em|spade|heart|bridge|solitaire/.test(t)) return 'cards';
   if (/roulette|wheel|crazy\s*time|monopoly|mega\s*ball|dream\s*catcher|spin/.test(t)) return 'wheel';
   if (/dice|sic\s*bo|craps|ludo|7up|7\s*up|domino/.test(t)) return 'dice';
   if (/cricket|football|soccer|goal|cup|match|tennis|basketball|golf|race|derby|boxer|sport|penalty|wicket|baseball|hockey/.test(t)) return 'sports';
   if (/lottery|lotto|keno|bingo|scratch|draw|wingo/.test(t)) return 'lottery';
   if (/fire|flame|blaze|volcano|inferno|magma|chili|pepper|spicy|lava|burn|hot\s*spin|sun/.test(t)) return 'fire';
-  if (/magic|wizard|fairy|elf|spell|genie|lamp|aladdin|wonderland|mystic|tarot|unicorn|crystal\s*ball|enchant|sorcer/.test(t)) return 'magic';
-  if (/777|lucky\s*7|triple|classic|bell|bar|diamond|gem|ruby|emerald/.test(t)) return 'classic777';
+  if (/magic|wizard|fairy|elf|spell|genie|lamp|aladdin|wonderland|mystic|tarot|unicorn|crystal\s*ball|enchant|sorcer|star/.test(t)) return 'magic';
+  if (/777|lucky\s*7|\b7\s+[a-z]|triple|classic|bell|bar|diamond|gem|ruby|emerald/.test(t)) return 'classic777';
   if (/gold|cash|coin|bank|vault|money|rich|million|jackpot|treasure|wealth|fortune|royal|king|queen|prince|crown|jewel|piggy/.test(t)) return 'wealth';
 
   if (game.category === 'fishing') return 'ocean';
@@ -175,7 +175,7 @@ function detectTheme(game: GameItem, hash: number): PosterTheme {
   if (game.category === 'lottery') return 'lottery';
 
   const fallbackPool: PosterTheme[] = [
-    'wealth', 'dragon', 'thunder', 'magic', 'fire', 'classic777', 'egypt', 'beast', 'sweet', 'space',
+    'wealth', 'dragon', 'thunder', 'magic', 'fire', 'classic777', 'egypt', 'beast', 'sweet', 'space', 'retro', 'warrior',
   ];
   return fallbackPool[hash % fallbackPool.length];
 }
@@ -282,8 +282,21 @@ const renderThemeCenterEmblem = (
   hash: number
 ) => {
   const { accent, accent2, ink } = palette;
+  const variant = (hash >>> 7) % 3;
   switch (theme) {
     case 'ocean':
+      if (variant === 1) {
+        return (
+          <g transform="translate(150 156)">
+            <circle r="64" fill="#041e30" stroke={accent} strokeWidth="3.5" />
+            <path d="M0 -48 V40 M-26 -28 V-4 C-26 8 -14 14 0 14 C14 14 26 8 26 -4 V-28" fill="none" stroke={accent2} strokeWidth="5.5" strokeLinecap="round" strokeLinejoin="round" />
+            <polygon points="0,-58 -8,-40 8,-40" fill={accent} />
+            <polygon points="-26,-42 -33,-24 -19,-24" fill={accent2} />
+            <polygon points="26,-42 19,-24 33,-24" fill={accent2} />
+            <circle cx="0" cy="40" r="7" fill={accent} />
+          </g>
+        );
+      }
       return (
         <g transform="translate(150 156)">
           <circle r="66" fill="#06283d" stroke={accent} strokeWidth="5" />
@@ -296,6 +309,25 @@ const renderThemeCenterEmblem = (
         </g>
       );
     case 'dragon':
+      if (variant === 1) {
+        return (
+          <g transform="translate(150 156)">
+            <circle r="64" fill="#1b0709" stroke={accent} strokeWidth="4" />
+            <path d="M-48 -24 H48 M-38 -24 L-48 -40 H48 L38 -24 M-28 -24 V42 M28 -24 V42 M-42 6 H42" fill="none" stroke={accent} strokeWidth="5.5" strokeLinecap="round" strokeLinejoin="round" />
+            <circle cx="0" cy="-4" r="14" fill={accent2} stroke="#fffbeb" strokeWidth="2" />
+            <text y="34" textAnchor="middle" fill={accent} fontSize="18" fontWeight="900" fontFamily="Outfit, sans-serif">{monogram}</text>
+          </g>
+        );
+      }
+      if (variant === 2) {
+        return (
+          <g transform="translate(150 156)">
+            <rect x="-56" y="-56" width="112" height="112" rx="26" transform="rotate(45)" fill="#1c0b0e" stroke={accent} strokeWidth="3.5" />
+            <path d="M0 -46 C18 -20 44 -6 36 22 C28 40 8 44 0 28 C-8 44 -28 40 -36 22 C-44 -6 -18 -20 0 -46 Z" fill={accent2} opacity="0.92" stroke="#fffbeb" strokeWidth="2.5" />
+            <circle cx="0" cy="4" r="11" fill={accent} />
+          </g>
+        );
+      }
       return (
         <g transform="translate(150 156)">
           <polygon points="0,-72 62,-36 62,36 0,72 -62,36 -62,-36" fill="#1c0d0d" stroke={accent} strokeWidth="4" />
@@ -389,6 +421,17 @@ const renderThemeCenterEmblem = (
         </g>
       );
     case 'space':
+      if (variant === 1) {
+        return (
+          <g transform="translate(150 156)">
+            <circle r="38" fill={accent2} stroke="#fffbeb" strokeWidth="3" />
+            <ellipse cx="0" cy="0" rx="76" ry="20" fill="none" stroke={accent} strokeWidth="5" transform="rotate(-18)" />
+            <circle cx="-38" cy="-38" r="5" fill="#fffbeb" />
+            <circle cx="46" cy="-24" r="3.5" fill={accent} />
+            <text y="10" textAnchor="middle" fill={ink} fontSize="22" fontWeight="900" fontFamily="Outfit, sans-serif">{monogram}</text>
+          </g>
+        );
+      }
       return (
         <g transform="translate(150 156)">
           <circle r="50" fill="none" stroke={accent} strokeWidth="2" strokeDasharray="8 6" opacity="0.65" />
@@ -476,6 +519,15 @@ const renderThemeCenterEmblem = (
         </g>
       );
     case 'magic':
+      if (variant === 1) {
+        return (
+          <g transform="translate(150 156)">
+            <polygon points="0,-64 48,-24 30,52 -30,52 -48,-24" fill="#1e1b4b" stroke={accent} strokeWidth="3.5" />
+            <circle cx="0" cy="-6" r="24" fill={accent2} stroke="#fffbeb" strokeWidth="2.5" />
+            <text y="2" textAnchor="middle" fill={ink} fontSize="20" fontWeight="900" fontFamily="Outfit, sans-serif">{monogram}</text>
+          </g>
+        );
+      }
       return (
         <g transform="translate(150 156)">
           <circle r="56" fill="#1e1b4b" stroke={accent} strokeWidth="3.5" />
@@ -484,6 +536,14 @@ const renderThemeCenterEmblem = (
         </g>
       );
     case 'classic777':
+      if (variant === 1) {
+        return (
+          <g transform="translate(150 156)">
+            <polygon points="0,-68 18,-20 68,-20 28,12 44,62 0,32 -44,62 -28,12 -68,-20 -18,-20" fill={accent} stroke="#fffbeb" strokeWidth="3.5" strokeLinejoin="round" />
+            <text y="16" textAnchor="middle" fill={ink} fontSize="42" fontWeight="900" fontFamily="Outfit, sans-serif">7</text>
+          </g>
+        );
+      }
       return (
         <g transform="translate(150 158)">
           <rect x="-66" y="-44" width="132" height="88" rx="16" fill="#111827" stroke={accent} strokeWidth="4" />
@@ -496,6 +556,24 @@ const renderThemeCenterEmblem = (
       );
     case 'wealth':
     default:
+      if (variant === 1) {
+        return (
+          <g transform="translate(150 156)">
+            <path d="M-56 26 L-44 -34 L-16 -4 L0 -46 L16 -4 L44 -34 L56 26 Z" fill={accent} stroke="#fffbeb" strokeWidth="3.5" strokeLinejoin="round" />
+            <rect x="-56" y="28" width="112" height="20" rx="8" fill={accent2} stroke="#fffbeb" strokeWidth="2.5" />
+            <text y="14" textAnchor="middle" fill={ink} fontSize="22" fontWeight="900" fontFamily="Outfit, sans-serif">{monogram}</text>
+          </g>
+        );
+      }
+      if (variant === 2) {
+        return (
+          <g transform="translate(150 156)">
+            <circle r="58" fill="#111827" stroke={accent} strokeWidth="5" />
+            <circle r="44" fill={accent2} stroke={accent} strokeWidth="2.5" />
+            <text y="14" textAnchor="middle" fill={ink} fontSize="36" fontWeight="900" fontFamily="Outfit, sans-serif">৳</text>
+          </g>
+        );
+      }
       return (
         <g transform="translate(150 156)">
           <polygon points="0,-64 58,-18 36,52 -36,52 -58,-18" fill={accent} stroke="#fffbeb" strokeWidth="3.5" strokeLinejoin="round" />
@@ -553,34 +631,43 @@ export const GamePosterArtwork: React.FC<{ game: GameItem }> = ({ game }) => {
 
       {renderThemeCenterEmblem(theme, palette, monogram, hash)}
 
-      {/* Small decorative monogram crest pill only on non-text emblems */}
-      {theme !== 'warrior' && theme !== 'wealth' && theme !== 'lottery' && theme !== 'classic777' && (
-        <g transform="translate(150 256)">
-          <rect
-            x="-28"
-            y="-13"
-            width="56"
-            height="24"
-            rx="12"
-            fill="#020617"
-            fillOpacity="0.68"
-            stroke={palette.accent}
-            strokeWidth="1.2"
-            strokeOpacity="0.7"
-          />
-          <text
-            y="4"
-            textAnchor="middle"
-            fill={palette.accent}
-            fontSize="12"
-            fontWeight="900"
-            letterSpacing="1.6"
-            fontFamily="Outfit, sans-serif"
-          >
-            {monogram}
-          </text>
-        </g>
-      )}
+      {(() => {
+        const variant = (hash >>> 7) % 3;
+        const emblemHasText =
+          theme === 'warrior' ||
+          theme === 'wealth' ||
+          theme === 'lottery' ||
+          theme === 'classic777' ||
+          (variant === 1 && (theme === 'dragon' || theme === 'space' || theme === 'magic'));
+        if (emblemHasText) return null;
+        return (
+          <g transform="translate(150 256)">
+            <rect
+              x="-28"
+              y="-13"
+              width="56"
+              height="24"
+              rx="12"
+              fill="#020617"
+              fillOpacity="0.68"
+              stroke={palette.accent}
+              strokeWidth="1.2"
+              strokeOpacity="0.7"
+            />
+            <text
+              y="4"
+              textAnchor="middle"
+              fill={palette.accent}
+              fontSize="12"
+              fontWeight="900"
+              letterSpacing="1.6"
+              fontFamily="Outfit, sans-serif"
+            >
+              {monogram}
+            </text>
+          </g>
+        );
+      })()}
     </svg>
   );
 };

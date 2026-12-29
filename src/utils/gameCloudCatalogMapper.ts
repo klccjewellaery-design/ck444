@@ -489,6 +489,14 @@ export interface CatalogHealthRepairResult {
   duplicatesRemoved: number;
   providersNormalized: number;
   categoriesRepaired: number;
+  imagesInherited: number;
+}
+
+function normalizeTitleKey(raw: string): string {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/\(.*?\)/g, ' ')
+    .replace(/[^a-z0-9]/g, '');
 }
 
 /**
@@ -497,8 +505,12 @@ export interface CatalogHealthRepairResult {
  * - Removes duplicate MD5 gameCode entries (keeping the richest record)
  * - Unifies split provider short-codes (PP, PGS, PG, SG, BG, KA, MG, QT)
  * - Re-classifies generic synced games whose title clearly indicates fishing/live/crash/sports/lottery/poker
+ * - Copies verified CDN logos from bundled flagship games if an identically named game lacks an image
  */
-export function repairCatalogHealth(games: GameItem[] | undefined): CatalogHealthRepairResult {
+export function repairCatalogHealth(
+  games: GameItem[] | undefined,
+  verifiedSourceGames?: GameItem[]
+): CatalogHealthRepairResult {
   if (!Array.isArray(games) || games.length === 0) {
     return {
       games: [],
@@ -507,6 +519,7 @@ export function repairCatalogHealth(games: GameItem[] | undefined): CatalogHealt
       duplicatesRemoved: 0,
       providersNormalized: 0,
       categoriesRepaired: 0,
+      imagesInherited: 0,
     };
   }
 
@@ -514,6 +527,27 @@ export function repairCatalogHealth(games: GameItem[] | undefined): CatalogHealt
   let duplicatesRemoved = 0;
   let providersNormalized = 0;
   let categoriesRepaired = 0;
+  let imagesInherited = 0;
+
+  const verifiedByProvTitle = new Map<string, string>();
+  const verifiedByTitle = new Map<string, string>();
+  const registerVerified = (item: GameItem) => {
+    const img = typeof item.image === 'string' ? item.image.trim() : '';
+    if (!/^https:\/\//i.test(img)) return;
+    const tKey = normalizeTitleKey(item.title);
+    if (!tKey) return;
+    const pKey = String(item.providerCode || item.provider || '').trim().toUpperCase();
+    if (pKey && !verifiedByProvTitle.has(`${pKey}::${tKey}`)) {
+      verifiedByProvTitle.set(`${pKey}::${tKey}`, img);
+    }
+    if (!verifiedByTitle.has(tKey)) {
+      verifiedByTitle.set(tKey, img);
+    }
+  };
+  for (const g of games) registerVerified(g);
+  if (Array.isArray(verifiedSourceGames)) {
+    for (const vg of verifiedSourceGames) registerVerified(vg);
+  }
 
   const deduped: GameItem[] = [];
   const md5Index = new Map<string, number>();
@@ -543,6 +577,19 @@ export function repairCatalogHealth(games: GameItem[] | undefined): CatalogHealt
       }
     }
 
+    // Inherit verified CDN image if this game has none but shares normalized provider+title or exact title
+    if (!g.image || !/^https:\/\//i.test(g.image.trim())) {
+      const tKey = normalizeTitleKey(g.title);
+      const gProv = String(g.providerCode || g.provider || '').trim().toUpperCase();
+      const matchedImg =
+        (gProv ? verifiedByProvTitle.get(`${gProv}::${tKey}`) : undefined) ||
+        (tKey.length >= 6 ? verifiedByTitle.get(tKey) : undefined);
+      if (matchedImg) {
+        g.image = matchedImg;
+        imagesInherited += 1;
+      }
+    }
+
     const code = String(g.gameCode || '').trim().toLowerCase();
     if (MD5_UID_RE.test(code)) {
       const existingIdx = md5Index.get(code);
@@ -568,11 +615,13 @@ export function repairCatalogHealth(games: GameItem[] | undefined): CatalogHealt
       activatedCount > 0 ||
       duplicatesRemoved > 0 ||
       providersNormalized > 0 ||
-      categoriesRepaired > 0,
+      categoriesRepaired > 0 ||
+      imagesInherited > 0,
     activatedCount,
     duplicatesRemoved,
     providersNormalized,
     categoriesRepaired,
+    imagesInherited,
   };
 }
 
