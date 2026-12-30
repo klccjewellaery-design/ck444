@@ -23,6 +23,54 @@ export function isUsableGameImageUrl(raw: unknown): boolean {
   return /^https:\/\//i.test(u) || u.startsWith('/assets/') || u.startsWith('/src/assets/');
 }
 
+export function normalizeTitleKey(raw: string): string {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/\(.*?\)/g, ' ')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function getGameRichnessScore(g: GameItem): number {
+  return (
+    (isUsableGameImageUrl(g.image) ? 16 : 0) +
+    (g.isHot ? 8 : 0) +
+    (g.hasPlayableSim ? 4 : 0) +
+    (!g.id.startsWith('nxs-sync-') ? 2 : 0) +
+    (g.tag ? 1 : 0)
+  );
+}
+
+/**
+ * Collapses duplicate entries sharing the same provider + normalized game title
+ * (e.g. multi-currency/region GameCloud clones like 3x "2 Wild 2 Die"),
+ * always retaining the richest record with a real image / flagship metadata.
+ */
+export function dedupeProviderTitles(games: GameItem[]): GameItem[] {
+  if (!Array.isArray(games) || games.length <= 1) return games || [];
+  const out: GameItem[] = [];
+  const idxByKey = new Map<string, number>();
+
+  for (const g of games) {
+    const provKey = String(g.providerCode || g.provider || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_');
+    const titleKey = normalizeTitleKey(g.title);
+    const composite = titleKey ? `${provKey}::${titleKey}` : `id::${g.id}`;
+
+    const existingIdx = idxByKey.get(composite);
+    if (existingIdx !== undefined) {
+      if (getGameRichnessScore(g) > getGameRichnessScore(out[existingIdx])) {
+        out[existingIdx] = g;
+      }
+      continue;
+    }
+    idxByKey.set(composite, out.length);
+    out.push(g);
+  }
+  return out;
+}
+
 export interface ProviderSummaryItem {
   name: string;
   code: string;

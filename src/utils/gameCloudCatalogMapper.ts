@@ -1,8 +1,11 @@
 import type { CategoryId, GameItem } from '../types';
+import { resolveVerifiedCdnLogo } from '../data/verifiedCdnLogos';
 import {
+  dedupeProviderTitles,
   isPlaceholderImageUrl,
   isUsableGameImageUrl,
   MD5_UID_RE,
+  normalizeTitleKey,
 } from './catalogMerge';
 
 export { isPlaceholderImageUrl, isUsableGameImageUrl };
@@ -354,7 +357,11 @@ export function mergeGameCloudCatalogChunk(
     }
 
     const existingGame = byMd5.get(uid);
-    const img = pickHttpsImage(row, baseOrigin);
+    const title = String(row.game_name || row.name || `${provInfo.provider} Game`).trim();
+    const img =
+      pickHttpsImage(row, baseOrigin) ||
+      resolveVerifiedCdnLogo(provInfo.code, title) ||
+      '';
     if (img) {
       imagesFoundCount += 1;
       if (!sampleImageUrl) sampleImageUrl = img;
@@ -400,7 +407,6 @@ export function mergeGameCloudCatalogChunk(
       continue;
     }
 
-    const title = String(row.game_name || row.name || `${provInfo.provider} Game`).trim();
     const category = detectGameCloudCategory(title, provInfo.provider, row.category || row.game_type);
     const visual = GRADIENT_BY_CATEGORY[category] || GRADIENT_BY_CATEGORY.slots;
     const id = `nxs-sync-${uid.slice(0, 12)}`;
@@ -506,11 +512,63 @@ export interface CatalogHealthRepairResult {
   placeholdersStripped: number;
 }
 
-function normalizeTitleKey(raw: string): string {
-  return String(raw || '')
-    .toLowerCase()
-    .replace(/\(.*?\)/g, ' ')
-    .replace(/[^a-z0-9]/g, '');
+export function enrichGamesWithVerifiedLogos(
+  games: GameItem[] | undefined,
+  verifiedSourceGames?: GameItem[]
+): { games: GameItem[]; enrichedCount: number; placeholdersStripped: number } {
+  if (!Array.isArray(games) || games.length === 0) {
+    return { games: [], enrichedCount: 0, placeholdersStripped: 0 };
+  }
+
+  const verifiedByProvTitle = new Map<string, string>();
+  const verifiedByTitle = new Map<string, string>();
+  const registerVerified = (item: GameItem) => {
+    const img = typeof item.image === 'string' ? item.image.trim() : '';
+    if (!isUsableGameImageUrl(img)) return;
+    const tKey = normalizeTitleKey(item.title);
+    if (!tKey) return;
+    const pKey = String(item.providerCode || item.provider || '').trim().toUpperCase();
+    if (pKey && !verifiedByProvTitle.has(`${pKey}::${tKey}`)) {
+      verifiedByProvTitle.set(`${pKey}::${tKey}`, img);
+    }
+    if (tKey.length >= 6 && !verifiedByTitle.has(tKey)) {
+      verifiedByTitle.set(tKey, img);
+    }
+  };
+  for (const g of games) registerVerified(g);
+  if (Array.isArray(verifiedSourceGames)) {
+    for (const vg of verifiedSourceGames) registerVerified(vg);
+  }
+
+  let enrichedCount = 0;
+  let placeholdersStripped = 0;
+
+  const out = games.map((raw) => {
+    let g = raw;
+    let cloned = false;
+    if (isPlaceholderImageUrl(g.image)) {
+      g = { ...g };
+      delete g.image;
+      cloned = true;
+      placeholdersStripped += 1;
+    }
+    if (!isUsableGameImageUrl(g.image)) {
+      const tKey = normalizeTitleKey(g.title);
+      const gProv = String(g.providerCode || g.provider || '').trim().toUpperCase();
+      const matchedImg =
+        (gProv ? verifiedByProvTitle.get(`${gProv}::${tKey}`) : undefined) ||
+        (tKey.length >= 6 ? verifiedByTitle.get(tKey) : undefined) ||
+        resolveVerifiedCdnLogo(gProv || g.provider, g.title);
+      if (matchedImg) {
+        if (!cloned) g = { ...g };
+        g.image = matchedImg;
+        enrichedCount += 1;
+      }
+    }
+    return g;
+  });
+
+  return { games: out, enrichedCount, placeholdersStripped };
 }
 
 /**
@@ -520,7 +578,7 @@ function normalizeTitleKey(raw: string): string {
  * - Removes duplicate MD5 gameCode entries (keeping the richest record)
  * - Unifies split provider short-codes (PP, PGS, PG, SG, BG, KA, MG, QT)
  * - Re-classifies generic synced games whose title clearly indicates fishing/live/crash/sports/lottery/poker
- * - Copies verified CDN logos from bundled flagship games if an identically named game lacks a usable image
+ * - Attaches verified CDN logos from bundled flagship games and verified studio CDNs
  */
 export function repairCatalogHealth(
   games: GameItem[] | undefined,
@@ -599,13 +657,14 @@ export function repairCatalogHealth(
       }
     }
 
-    // Inherit verified CDN image if this game lacks a usable image but shares normalized provider+title or exact title
+    // Inherit verified CDN image if this game lacks a usable image
     if (!isUsableGameImageUrl(g.image)) {
       const tKey = normalizeTitleKey(g.title);
       const gProv = String(g.providerCode || g.provider || '').trim().toUpperCase();
       const matchedImg =
         (gProv ? verifiedByProvTitle.get(`${gProv}::${tKey}`) : undefined) ||
-        (tKey.length >= 6 ? verifiedByTitle.get(tKey) : undefined);
+        (tKey.length >= 6 ? verifiedByTitle.get(tKey) : undefined) ||
+        resolveVerifiedCdnLogo(gProv || g.provider, g.title);
       if (matchedImg) {
         g.image = matchedImg;
         imagesInherited += 1;
@@ -695,7 +754,8 @@ export function buildBootstrapGamesPayload(
   allGames: GameItem[] | undefined,
   full = false
 ): { games: GameItem[]; catalogSummary: PublicCatalogSummary } {
-  const active = (Array.isArray(allGames) ? allGames : []).filter((g) => g.active !== false);
+  const rawActive = (Array.isArray(allGames) ? allGames : []).filter((g) => g.active !== false);
+  const active = dedupeProviderTitles(rawActive);
   const providers = buildProviderCounts(active);
 
   if (full || active.length <= 400) {
@@ -750,13 +810,15 @@ export interface GamesQueryParams {
 }
 
 export function queryPaginatedGames(allGames: GameItem[] | undefined, params: GamesQueryParams) {
-  const active = (Array.isArray(allGames) ? allGames : []).filter((g) => g.active !== false);
-  const providers = buildProviderCounts(active);
+  const rawActive = (Array.isArray(allGames) ? allGames : []).filter((g) => g.active !== false);
+  const search = String(params.search || '').trim().toLowerCase();
+  const isUidSearch = MD5_UID_RE.test(search);
+  const active = isUidSearch ? rawActive : dedupeProviderTitles(rawActive);
+  const providers = buildProviderCounts(dedupeProviderTitles(rawActive));
   const page = Math.max(1, Math.floor(Number(params.page) || 1));
   const limit = Math.max(1, Math.min(100, Math.floor(Number(params.limit) || 40)));
   const providerCode = String(params.provider || 'ALL').trim().toUpperCase();
   const category = String(params.category || 'hot').trim().toLowerCase();
-  const search = String(params.search || '').trim().toLowerCase();
   const favSet = new Set(params.favorites || []);
 
   const filtered = active.filter((game) => {

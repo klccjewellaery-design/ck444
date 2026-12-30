@@ -635,6 +635,30 @@ const renderThemeCenterEmblem = (
   }
 };
 
+function wrapTitleLines(raw: string): string[] {
+  const words = String(raw || 'CASINO GAME')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase()
+    .split(' ')
+    .filter(Boolean);
+  if (words.length === 0) return ['NAGODJET'];
+  const lines: string[] = [];
+  let current = '';
+  for (const w of words) {
+    const next = current ? `${current} ${w}` : w;
+    if (next.length <= 13) {
+      current = next;
+    } else {
+      if (current) lines.push(current);
+      current = w.length > 14 ? `${w.slice(0, 13)}…` : w;
+      if (lines.length >= 2) break;
+    }
+  }
+  if (current && lines.length < 3) lines.push(current);
+  return lines.slice(0, 3);
+}
+
 export const GamePosterArtwork: React.FC<{ game: GameItem }> = ({ game }) => {
   const seed = `${game.gameCode || game.id}-${game.title}`;
   const hash = hashString(seed);
@@ -644,10 +668,18 @@ export const GamePosterArtwork: React.FC<{ game: GameItem }> = ({ game }) => {
   const palette = palettes[hash % palettes.length];
   const patternIdx = (hash >>> 4) % 8;
   const monogram = getGameMonogram(game.title);
+  const titleLines = wrapTitleLines(game.title);
+  const providerLabel = String(game.provider || game.providerCode || 'STUDIO')
+    .trim()
+    .toUpperCase()
+    .slice(0, 18);
 
-  // Subtle deterministic shift in glow focal point so neighbor cards vary even within same theme
   const cx = 36 + ((hash >>> 8) % 28);
-  const cy = 28 + ((hash >>> 12) % 22);
+  const cy = 24 + ((hash >>> 12) % 20);
+  const longestLen = Math.max(...titleLines.map((l) => l.length), 6);
+  const fontSize = longestLen >= 12 ? 23 : longestLen >= 9 ? 26 : 30;
+  const lineGap = fontSize + 5;
+  const blockStartY = titleLines.length === 1 ? 286 : titleLines.length === 2 ? 270 : 254;
 
   return (
     <svg
@@ -659,14 +691,18 @@ export const GamePosterArtwork: React.FC<{ game: GameItem }> = ({ game }) => {
       <defs>
         <linearGradient id={`${safeId}-bg`} x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stopColor={palette.top} />
-          <stop offset="52%" stopColor={palette.mid} />
+          <stop offset="48%" stopColor={palette.mid} />
           <stop offset="100%" stopColor={palette.bottom} />
         </linearGradient>
-        <radialGradient id={`${safeId}-glow`} cx={`${cx}%`} cy={`${cy}%`} r="68%">
-          <stop offset="0%" stopColor={palette.glow} stopOpacity="0.48" />
-          <stop offset="55%" stopColor={palette.glow} stopOpacity="0.1" />
+        <radialGradient id={`${safeId}-glow`} cx={`${cx}%`} cy={`${cy}%`} r="66%">
+          <stop offset="0%" stopColor={palette.glow} stopOpacity="0.52" />
+          <stop offset="55%" stopColor={palette.glow} stopOpacity="0.12" />
           <stop offset="100%" stopColor="#000000" stopOpacity="0" />
         </radialGradient>
+        <linearGradient id={`${safeId}-plaque`} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#040b14" stopOpacity="0.82" />
+          <stop offset="100%" stopColor="#02060d" stopOpacity="0.96" />
+        </linearGradient>
       </defs>
 
       <rect width="300" height="400" fill={`url(#${safeId}-bg)`} />
@@ -674,49 +710,72 @@ export const GamePosterArtwork: React.FC<{ game: GameItem }> = ({ game }) => {
 
       {renderBackdropPattern(patternIdx, palette.accent, safeId)}
 
-      {/* Soft halo plate behind center emblem */}
-      <circle cx="150" cy="156" r="84" fill={palette.glow} opacity="0.14" />
-      <circle cx="150" cy="156" r="76" fill="none" stroke={palette.accent} strokeWidth="1.2" opacity="0.28" />
+      {/* Subtle metallic poster border */}
+      <rect
+        x="10"
+        y="10"
+        width="280"
+        height="380"
+        rx="14"
+        fill="none"
+        stroke={palette.accent}
+        strokeWidth="1.2"
+        strokeOpacity="0.32"
+      />
 
-      {renderThemeCenterEmblem(theme, palette, monogram, hash)}
+      {/* Atmospheric upper studio emblem crest */}
+      <g transform="translate(150 128) scale(0.9) translate(-150 -156)">
+        <circle cx="150" cy="156" r="80" fill={palette.glow} opacity="0.18" />
+        <circle cx="150" cy="156" r="70" fill="none" stroke={palette.accent} strokeWidth="1.3" opacity="0.35" />
+        <g opacity="0.88">
+          {renderThemeCenterEmblem(theme, palette, monogram, hash)}
+        </g>
+      </g>
 
-      {(() => {
-        const variant = (hash >>> 7) % 3;
-        const emblemHasText =
-          theme === 'warrior' ||
-          theme === 'wealth' ||
-          theme === 'lottery' ||
-          theme === 'classic777' ||
-          (variant === 1 && (theme === 'dragon' || theme === 'space' || theme === 'magic'));
-        if (emblemHasText) return null;
-        return (
-          <g transform="translate(150 256)">
-            <rect
-              x="-28"
-              y="-13"
-              width="56"
-              height="24"
-              rx="12"
-              fill="#020617"
-              fillOpacity="0.68"
-              stroke={palette.accent}
-              strokeWidth="1.2"
-              strokeOpacity="0.7"
-            />
-            <text
-              y="4"
-              textAnchor="middle"
-              fill={palette.accent}
-              fontSize="12"
-              fontWeight="900"
-              letterSpacing="1.6"
-              fontFamily="Outfit, sans-serif"
-            >
-              {monogram}
-            </text>
-          </g>
-        );
-      })()}
+      {/* Lower casino marquee title plaque */}
+      <path
+        d="M16 218 L284 218 L284 374 Q284 384 274 384 L26 384 Q16 384 16 374 Z"
+        fill={`url(#${safeId}-plaque)`}
+      />
+      <line x1="28" y1="224" x2="272" y2="224" stroke={palette.accent} strokeWidth="1.5" strokeOpacity="0.65" />
+      <circle cx="150" cy="224" r="4" fill={palette.accent} />
+
+      {/* Studio name pill */}
+      <text
+        x="150"
+        y="246"
+        textAnchor="middle"
+        fill={palette.accent2}
+        fontSize="11"
+        fontWeight="800"
+        letterSpacing="2.2"
+        fontFamily="Outfit, sans-serif"
+      >
+        {providerLabel}
+      </text>
+
+      {/* Bold multi-line game marquee title */}
+      {titleLines.map((line, i) => (
+        <text
+          key={i}
+          x="150"
+          y={blockStartY + i * lineGap}
+          textAnchor="middle"
+          fill="#fffbeb"
+          stroke="#020617"
+          strokeWidth="3.2"
+          paintOrder="stroke"
+          fontSize={fontSize}
+          fontWeight="900"
+          letterSpacing="0.4"
+          fontFamily="Outfit, sans-serif"
+        >
+          {line}
+        </text>
+      ))}
+
+      <line x1="68" y1="364" x2="232" y2="364" stroke={palette.accent} strokeWidth="1" strokeOpacity="0.45" />
     </svg>
   );
 };
+

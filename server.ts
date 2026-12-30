@@ -54,8 +54,8 @@ import {
 import { buildCatalogAuditSummary, mergeCatalogGames } from './src/utils/catalogMerge';
 import {
   buildBootstrapGamesPayload,
+  enrichGamesWithVerifiedLogos,
   type GameCloudCatalogRow,
-  isPlaceholderImageUrl,
   mergeGameCloudCatalogChunk,
   normalizeCatalogProviders,
   queryPaginatedGames,
@@ -464,15 +464,14 @@ function loadDb(): DatabaseSchema {
     }
     const mergedNormal = mergeCatalogGames(parsed.games, DEFAULT_GAMES);
     const normNormal = normalizeCatalogProviders(mergedNormal.games);
-    let strippedAnyPlaceholder = false;
-    const cleanedGames = normNormal.games.map((g) => {
-      if (!isPlaceholderImageUrl(g.image)) return g;
-      strippedAnyPlaceholder = true;
-      const { image: _dropped, ...rest } = g;
-      return rest;
-    });
-    if (mergedNormal.changed || normNormal.changed || strippedAnyPlaceholder) {
-      parsed.games = cleanedGames;
+    const enriched = enrichGamesWithVerifiedLogos(normNormal.games, DEFAULT_GAMES);
+    if (
+      mergedNormal.changed ||
+      normNormal.changed ||
+      enriched.placeholdersStripped > 0 ||
+      enriched.enrichedCount > 0
+    ) {
+      parsed.games = enriched.games;
       saveDb(parsed as DatabaseSchema);
     }
     return parsed as DatabaseSchema;

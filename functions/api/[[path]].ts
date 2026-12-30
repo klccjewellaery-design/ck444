@@ -62,6 +62,7 @@ import {
 import { buildCatalogAuditSummary, mergeCatalogGames } from '../../src/utils/catalogMerge';
 import {
   buildBootstrapGamesPayload,
+  enrichGamesWithVerifiedLogos,
   type GameCloudCatalogRow,
   isPlaceholderImageUrl,
   mergeGameCloudCatalogChunk,
@@ -366,11 +367,7 @@ function createInitialDb(): EdgeDb {
 function mergeAndNormalizeGamesOnce(rawGames: GameItem[] | undefined): GameItem[] {
   const merged = mergeCatalogGames(rawGames, DEFAULT_GAMES);
   const norm = normalizeCatalogProviders(merged.games);
-  return norm.games.map((g) => {
-    if (!isPlaceholderImageUrl(g.image)) return g;
-    const { image: _dropped, ...rest } = g;
-    return rest;
-  });
+  return enrichGamesWithVerifiedLogos(norm.games, DEFAULT_GAMES).games;
 }
 
 async function loadDb(env: CfEnv): Promise<EdgeDb> {

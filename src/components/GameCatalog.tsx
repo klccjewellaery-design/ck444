@@ -9,7 +9,8 @@ import {
   X,
 } from 'lucide-react';
 import { CategoryId, GameItem } from '../types';
-import { isUsableGameImageUrl, type PublicCatalogSummary } from '../utils/gameCloudCatalogMapper';
+import type { PublicCatalogSummary } from '../utils/gameCloudCatalogMapper';
+import { dedupeProviderTitles, isUsableGameImageUrl } from '../utils/catalogMerge';
 import { PROVIDERS } from '../data/mockData';
 import { sound } from '../utils/soundEffects';
 import { GamePosterArtwork } from './GamePosterArtwork';
@@ -104,15 +105,17 @@ const PortraitGameCard: React.FC<{
         />
       </button>
 
-      {/* Clean Bottom Stylized Game Title (no static clutter badges) */}
-      <div className="absolute inset-x-0 bottom-0 p-2 z-10 flex flex-col justify-end">
-        <h4
-          className="text-center text-xs sm:text-[13px] font-black uppercase tracking-tight leading-tight drop-shadow-[0_2px_4px_rgba(0,0,0,1)] font-display line-clamp-2"
-          style={{ color: '#fff8d6' }}
-        >
-          {game.title}
-        </h4>
-      </div>
+      {/* Clean Bottom Stylized Game Title for external poster artwork */}
+      {hasUsableImage && (
+        <div className="absolute inset-x-0 bottom-0 p-2 z-10 flex flex-col justify-end">
+          <h4
+            className="text-center text-xs sm:text-[13px] font-black uppercase tracking-tight leading-tight drop-shadow-[0_2px_4px_rgba(0,0,0,1)] font-display line-clamp-2"
+            style={{ color: '#fff8d6' }}
+          >
+            {game.title}
+          </h4>
+        </div>
+      )}
 
       {/* Hover Play Action Overlay (shows RTP, Max Multiplier & Play CTA on hover) */}
       <div className="absolute inset-0 z-10 bg-[#002229]/85 backdrop-blur-[1.5px] opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex flex-col items-center justify-center p-3 gap-2">
@@ -280,7 +283,7 @@ export const GameCatalog: React.FC<CatalogProps> = ({
     }
   }, [activeCategory, searchQuery]);
 
-  const fullCatalog = games;
+  const fullCatalog = useMemo(() => dedupeProviderTitles(games), [games]);
 
   const providerButtons = useMemo(() => {
     if (catalogSummary?.providers && catalogSummary.providers.length > 0) {
