@@ -157,9 +157,9 @@ export const JackpotShowcase: React.FC<JackpotShowcaseProps> = ({
             </div>
           </div>
 
-          {/* RIGHT COMPACT STAGE: Smooth Infinite Motion-Sliding Jackpot Games */}
+          {/* RIGHT COMPACT STAGE: Manual Swipe/Buttons on Mobile, Infinite Marquee on Desktop */}
           <div className="lg:col-span-7 relative min-w-0">
-            <div className="hidden sm:flex items-center justify-between gap-2 px-0.5 mb-1.5">
+            <div className="flex items-center justify-between gap-2 px-0.5 mb-1.5">
               <div className="flex items-center gap-1.5 min-w-0">
                 <Flame className="w-3.5 h-3.5 text-[#ff9100] shrink-0 animate-pulse" />
                 <span className="text-[11px] font-black text-white truncate">
@@ -188,11 +188,12 @@ export const JackpotShowcase: React.FC<JackpotShowcaseProps> = ({
 
             <div
               ref={scrollerRef}
-              className="relative w-full overflow-x-auto no-scrollbar rounded-xl py-0.5"
+              className="relative w-full overflow-x-auto no-scrollbar rounded-xl py-0.5 touch-pan-x"
             >
               <div className="animate-ck-jackpot-marquee gap-2 sm:gap-2.5 pr-2">
                 {marqueeList.map((game, idx) => {
                   const isFav = favorites.includes(game.id);
+                  const isDupCopy = idx >= jackpotGames.length;
                   const badgeText =
                     game.maxMultiplier && game.maxMultiplier !== '5,000x'
                       ? game.maxMultiplier.toUpperCase()
@@ -201,7 +202,7 @@ export const JackpotShowcase: React.FC<JackpotShowcaseProps> = ({
                   return (
                     <div
                       key={`${game.id}-${idx}`}
-                      className="group relative w-[92px] sm:w-[116px] shrink-0 rounded-xl p-[1.5px] bg-gradient-to-b from-[#ffe600]/45 via-[#0e7480]/55 to-[#032a33] hover:from-[#ffe600] hover:via-[#23ffc8] hover:to-[#ff8c00] transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_8px_18px_rgba(0,0,0,0.55),0_0_12px_rgba(255,230,0,0.3)] cursor-pointer"
+                      className={`${isDupCopy ? 'hidden md:block ' : ''}group relative w-[92px] sm:w-[116px] shrink-0 rounded-xl p-[1.5px] bg-gradient-to-b from-[#ffe600]/45 via-[#0e7480]/55 to-[#032a33] hover:from-[#ffe600] hover:via-[#23ffc8] hover:to-[#ff8c00] transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_8px_18px_rgba(0,0,0,0.55),0_0_12px_rgba(255,230,0,0.3)] cursor-pointer`}
                       onClick={() => {
                         sound.playClick();
                         onLaunchGame(game);

@@ -476,6 +476,12 @@
 .animate-ck-jackpot-marquee:active {
   animation-play-state: paused;
 }
+@media (max-width: 767px) {
+  .animate-ck-jackpot-marquee {
+    animation: none;
+    will-change: auto;
+  }
+}
 
 /* 3D Aviator plane soar animation */
 @keyframes ckPlaneSoar {

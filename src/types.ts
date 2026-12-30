@@ -43,6 +43,25 @@ export interface BroadcastNotification {
   active: boolean;
 }
 
+export interface UserNotification {
+  id: string;
+  userId: string;
+  title: string;
+  titleBn: string;
+  message: string;
+  messageBn: string;
+  type: 'deposit' | 'withdraw' | 'bonus' | 'system';
+  read?: boolean;
+  createdAt: string;
+}
+
+export interface CategoryMenuItem {
+  id: CategoryId;
+  labelBn: string;
+  labelEn: string;
+  enabled: boolean;
+}
+
 export interface GameItem {
   id: string;
   title: string;
@@ -62,6 +81,7 @@ export interface GameItem {
   hasPlayableSim?: boolean;
   providerCode?: string;
   gameCode?: string;
+  hotOrder?: number;
   active: boolean;
 }
 
@@ -317,6 +337,8 @@ export interface SiteSettings {
   strictConsecutiveLoginDays?: boolean;
   requireGameCloudSecret?: boolean;
   maxLocalGamePayoutMultiplier?: number;
+  globalGameRtp?: number;
+  categoryMenu?: CategoryMenuItem[];
 }
 
 export interface SportsMatch {

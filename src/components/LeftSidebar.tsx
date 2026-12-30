@@ -1,6 +1,7 @@
 import React from 'react';
 import { ShieldCheck, X } from 'lucide-react';
-import { CategoryId } from '../types';
+import { CategoryId, SiteSettings } from '../types';
+import { DEFAULT_CATEGORY_MENU } from '../data/mockData';
 import { sound } from '../utils/soundEffects';
 import {
   HotGamesIcon,
@@ -9,6 +10,7 @@ import {
   LiveCasinoIcon,
   CricketRealIcon,
   FishingRealIcon,
+  LotteryRealIcon,
   MyGamesRealIcon,
   DailyWheelRealIcon,
   InviteFriendsRealIcon,
@@ -26,6 +28,7 @@ interface LeftSidebarProps {
   isOpenMobile: boolean;
   onCloseMobile: () => void;
   activeCategory: CategoryId;
+  settings?: SiteSettings;
   onSelectCategory: (cat: CategoryId) => void;
   onOpenInvite: () => void;
   onOpenPromos: () => void;
@@ -44,6 +47,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   isOpenMobile,
   onCloseMobile,
   activeCategory,
+  settings,
   onSelectCategory,
   onOpenInvite,
   onOpenPromos,
@@ -68,187 +72,160 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
     onCloseMobile();
   };
 
-  const rows: Array<{
-    left: {
-      id: CategoryId;
-      labelBn: string;
-      labelEn: string;
-      icon: React.ReactNode;
-      badge?: number;
-      spinIcon?: boolean;
-    };
-    right: {
-      key: string;
-      labelBn: string;
-      labelEn: string;
-      icon: React.ReactNode;
-      onClick: () => void;
-      badge?: string;
-    };
+  const sidebarIconMap: Record<string, React.ReactNode> = {
+    hot: <HotGamesIcon className="w-7 h-7" />,
+    slots: <Slots777Icon className="w-7 h-7" />,
+    live: <LiveCasinoIcon className="w-7 h-7" />,
+    cricket: <CricketRealIcon className="w-7 h-7" />,
+    fishing: <FishingRealIcon className="w-7 h-7" />,
+    lottery: <LotteryRealIcon className="w-7 h-7" />,
+    my_games: <MyGamesRealIcon className="w-7 h-7" />,
+    daily_wheel: <DailyWheelRealIcon className="w-7 h-7 animate-ck-slow-spin" />,
+  };
+
+  const activeMenu =
+    Array.isArray(settings?.categoryMenu) && settings.categoryMenu.length > 0
+      ? settings.categoryMenu.filter((c) => c.enabled !== false)
+      : DEFAULT_CATEGORY_MENU;
+
+  const leftTiles: Array<{
+    id: CategoryId;
+    labelBn: string;
+    labelEn: string;
+    icon: React.ReactNode;
+    badge?: number;
   }> = [
+    ...activeMenu.slice(0, 2).map((m) => ({
+      id: m.id,
+      labelBn: m.labelBn,
+      labelEn: m.labelEn,
+      icon: sidebarIconMap[m.id] || <HotGamesIcon className="w-7 h-7" />,
+    })),
     {
-      left: {
-        id: 'hot',
-        labelBn: 'হট গেমস',
-        labelEn: 'Hot Games',
-        icon: <HotGamesIcon className="w-7 h-7" />,
-      },
-      right: {
-        key: 'invite',
-        labelBn: 'বন্ধুদের আমন্ত্রণ',
-        labelEn: 'Invite Friends',
-        icon: <InviteFriendsRealIcon className="w-7 h-7" />,
-        onClick: onOpenInvite,
-      },
+      id: 'favorites',
+      labelBn: 'প্রিয় স্লট',
+      labelEn: 'Fav Slots',
+      icon: <FavSlotsIcon className="w-7 h-7" />,
+      badge: favoritesCount > 0 ? favoritesCount : undefined,
+    },
+    ...activeMenu.slice(2).map((m) => ({
+      id: m.id,
+      labelBn: m.labelBn,
+      labelEn: m.labelEn,
+      icon: sidebarIconMap[m.id] || <HotGamesIcon className="w-7 h-7" />,
+    })),
+  ];
+
+  const rightTiles = [
+    {
+      key: 'invite',
+      labelBn: 'বন্ধুদের আমন্ত্রণ',
+      labelEn: 'Invite Friends',
+      icon: <InviteFriendsRealIcon className="w-7 h-7" />,
+      onClick: onOpenInvite,
     },
     {
-      left: {
-        id: 'slots',
-        labelBn: 'স্লট',
-        labelEn: 'Slots',
-        icon: <Slots777Icon className="w-7 h-7" />,
-      },
-      right: {
-        key: 'offers',
-        labelBn: 'অফার',
-        labelEn: 'Offers',
-        icon: <OffersGiftRealIcon className="w-7 h-7" />,
-        onClick: onOpenPromos,
-      },
+      key: 'offers',
+      labelBn: 'অফার',
+      labelEn: 'Offers',
+      icon: <OffersGiftRealIcon className="w-7 h-7" />,
+      onClick: onOpenPromos,
     },
     {
-      left: {
-        id: 'favorites',
-        labelBn: 'প্রিয় স্লট',
-        labelEn: 'Fav Slots',
-        icon: <FavSlotsIcon className="w-7 h-7" />,
-        badge: favoritesCount > 0 ? favoritesCount : undefined,
-      },
-      right: {
-        key: 'rewards',
-        labelBn: 'আমার পুরস্কার',
-        labelEn: 'My Rewards',
-        icon: <RewardsRealIcon className="w-7 h-7" />,
-        onClick: () => onOpenRewards('rewards'),
-      },
+      key: 'rewards',
+      labelBn: 'আমার পুরস্কার',
+      labelEn: 'My Rewards',
+      icon: <RewardsRealIcon className="w-7 h-7" />,
+      onClick: () => onOpenRewards('rewards'),
     },
     {
-      left: {
-        id: 'live',
-        labelBn: 'লাইভ ক্যাসিনো',
-        labelEn: 'Live Casino',
-        icon: <LiveCasinoIcon className="w-7 h-7" />,
-      },
-      right: {
-        key: 'rebate',
-        labelBn: 'বেট রিবেট',
-        labelEn: 'Bet Rebate',
-        icon: <RebateCoinsRealIcon className="w-7 h-7" />,
-        onClick: () => onOpenRewards('rebate'),
-        badge: rebateClaimable >= 1 ? `৳${Math.floor(rebateClaimable)}` : undefined,
-      },
+      key: 'rebate',
+      labelBn: 'বেট রিবেট',
+      labelEn: 'Bet Rebate',
+      icon: <RebateCoinsRealIcon className="w-7 h-7" />,
+      onClick: () => onOpenRewards('rebate'),
+      badge: rebateClaimable >= 1 ? `৳${Math.floor(rebateClaimable)}` : undefined,
     },
     {
-      left: {
-        id: 'cricket',
-        labelBn: 'ক্রিকেট গেম',
-        labelEn: 'Cricket Games',
-        icon: <CricketRealIcon className="w-7 h-7" />,
-      },
-      right: {
-        key: 'vip',
-        labelBn: 'ভিআইপি',
-        labelEn: 'VIP',
-        icon: <VipDiamondRealIcon className="w-7 h-7" />,
-        onClick: onOpenVip,
-      },
+      key: 'vip',
+      labelBn: 'ভিআইপি',
+      labelEn: 'VIP',
+      icon: <VipDiamondRealIcon className="w-7 h-7" />,
+      onClick: onOpenVip,
     },
     {
-      left: {
-        id: 'fishing',
-        labelBn: 'ফিশিং',
-        labelEn: 'Fishing',
-        icon: <FishingRealIcon className="w-7 h-7" />,
-      },
-      right: {
-        key: 'mission',
-        labelBn: 'মিশন',
-        labelEn: 'Missions',
-        icon: <MissionsRealIcon className="w-7 h-7" />,
-        onClick: () => onOpenRewards('missions'),
-      },
+      key: 'mission',
+      labelBn: 'মিশন',
+      labelEn: 'Missions',
+      icon: <MissionsRealIcon className="w-7 h-7" />,
+      onClick: () => onOpenRewards('missions'),
     },
     {
-      left: {
-        id: 'my_games',
-        labelBn: 'মাই গেমস',
-        labelEn: 'My Games',
-        icon: <MyGamesRealIcon className="w-7 h-7" />,
-      },
-      right: {
-        key: 'lang',
-        labelBn: 'বাংলা',
-        labelEn: 'English',
-        icon: <BDFlagRealIcon className="w-7 h-7" />,
-        onClick: onToggleLanguage,
-      },
+      key: 'lang',
+      labelBn: 'বাংলা',
+      labelEn: 'English',
+      icon: <BDFlagRealIcon className="w-7 h-7" />,
+      onClick: onToggleLanguage,
     },
     {
-      left: {
-        id: 'daily_wheel',
-        labelBn: 'ডেইলি হুইল',
-        labelEn: 'Daily Wheel',
-        icon: <DailyWheelRealIcon className="w-7 h-7 animate-ck-slow-spin" />,
-        spinIcon: true,
-      },
-      right: {
-        key: 'download',
-        labelBn: 'অ্যাপ ডাউনলোড',
-        labelEn: 'App Download',
-        icon: <AppDownloadRealIcon className="w-7 h-7" />,
-        onClick: onOpenAppDownload,
-      },
+      key: 'download',
+      labelBn: 'অ্যাপ ডাউনলোড',
+      labelEn: 'App Download',
+      icon: <AppDownloadRealIcon className="w-7 h-7" />,
+      onClick: onOpenAppDownload,
     },
   ];
+
+  const rowCount = Math.max(leftTiles.length, rightTiles.length);
+  const rows = Array.from({ length: rowCount }, (_, i) => ({
+    left: leftTiles[i],
+    right: rightTiles[i],
+  }));
 
   const renderGridContent = () => (
     <div className="p-2.5 space-y-2.5">
       <div className="grid grid-cols-2 gap-2">
-        {rows.map((row) => (
-          <React.Fragment key={row.left.id}>
-            {/* Left Category Tile with glossy 3D RealIcon */}
-            <button
-              onClick={() => handleCatClick(row.left.id)}
-              className={`ck-tile-btn relative h-[78px] px-1.5 py-2 flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer ${
-                activeCategory === row.left.id ? 'active' : ''
-              }`}
-            >
-              {row.left.badge !== undefined && (
-                <span className="absolute top-1 right-1 z-10 px-1.5 rounded-full bg-rose-500 text-white text-[9px] font-mono font-black shadow">
-                  {row.left.badge}
+        {rows.map((row, idx) => (
+          <React.Fragment key={row.left?.id || row.right?.key || idx}>
+            {row.left ? (
+              <button
+                onClick={() => handleCatClick(row.left.id)}
+                className={`ck-tile-btn relative h-[78px] px-1.5 py-2 flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer ${
+                  activeCategory === row.left.id ? 'active' : ''
+                }`}
+              >
+                {row.left.badge !== undefined && (
+                  <span className="absolute top-1 right-1 z-10 px-1.5 rounded-full bg-rose-500 text-white text-[9px] font-mono font-black shadow">
+                    {row.left.badge}
+                  </span>
+                )}
+                <div className="ck-tile-icon">{row.left.icon}</div>
+                <span className="text-[11px] font-bold leading-tight line-clamp-2 drop-shadow-sm">
+                  {isBangla ? row.left.labelBn : row.left.labelEn}
                 </span>
-              )}
-              <div className="ck-tile-icon">{row.left.icon}</div>
-              <span className="text-[11px] font-bold leading-tight line-clamp-2 drop-shadow-sm">
-                {isBangla ? row.left.labelBn : row.left.labelEn}
-              </span>
-            </button>
+              </button>
+            ) : (
+              <div />
+            )}
 
-            {/* Right Feature/Member Tile with glossy 3D RealIcon */}
-            <button
-              onClick={() => handleAction(row.right.onClick)}
-              className="ck-tile-btn relative h-[78px] px-1.5 py-2 flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer"
-            >
-              {row.right.badge && (
-                <span className="absolute top-1 right-1 z-10 px-1.5 rounded bg-[#ffe600] text-[#002632] text-[9px] font-mono font-black shadow">
-                  {row.right.badge}
+            {row.right ? (
+              <button
+                onClick={() => handleAction(row.right.onClick)}
+                className="ck-tile-btn relative h-[78px] px-1.5 py-2 flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer"
+              >
+                {row.right.badge && (
+                  <span className="absolute top-1 right-1 z-10 px-1.5 rounded bg-[#ffe600] text-[#002632] text-[9px] font-mono font-black shadow">
+                    {row.right.badge}
+                  </span>
+                )}
+                <div className="ck-tile-icon">{row.right.icon}</div>
+                <span className="text-[11px] font-bold leading-tight line-clamp-2 drop-shadow-sm">
+                  {isBangla ? row.right.labelBn : row.right.labelEn}
                 </span>
-              )}
-              <div className="ck-tile-icon">{row.right.icon}</div>
-              <span className="text-[11px] font-bold leading-tight line-clamp-2 drop-shadow-sm">
-                {isBangla ? row.right.labelBn : row.right.labelEn}
-              </span>
-            </button>
+              </button>
+            ) : (
+              <div />
+            )}
           </React.Fragment>
         ))}
       </div>

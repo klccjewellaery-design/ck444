@@ -37,6 +37,12 @@ import {
   History,
   Download,
   KeyRound,
+  ArrowDownLeft,
+  ArrowUpRight,
+  ArrowUp,
+  ArrowDown,
+  SlidersHorizontal,
+  RotateCcw,
 } from 'lucide-react';
 import {
   AdminAuditLog,
@@ -45,6 +51,7 @@ import {
   BetRecord,
   BroadcastNotification,
   CategoryId,
+  CategoryMenuItem,
   DailyWheelState,
   GameItem,
   MissionItem,
@@ -60,6 +67,7 @@ import {
   UserAccount,
   UserRole,
 } from '../types';
+import { DEFAULT_CATEGORY_MENU } from '../data/mockData';
 import { sound } from '../utils/soundEffects';
 import { isAdminTier } from '../utils/rbac';
 import { PaymentLogo } from './PaymentLogo';
@@ -117,6 +125,8 @@ interface AdminOverview {
 type AdminTab =
   | 'overview'
   | 'dw_desk'
+  | 'deposits_desk'
+  | 'withdrawals_desk'
   | 'auto_gateways'
   | 'payments'
   | 'users_control'
@@ -201,8 +211,11 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
   const [newGameCategory, setNewGameCategory] = useState<CategoryId>('slots');
   const [newGameProvider, setNewGameProvider] = useState<ProviderId>('JILI');
   const [newGameImage, setNewGameImage] = useState(GAME_PRESET_IMAGES[0].url);
-  const [newGameRtp, setNewGameRtp] = useState(97.2);
+  const [newGameRtpStr, setNewGameRtpStr] = useState('94');
   const [newGameCode, setNewGameCode] = useState('');
+  const [globalRtpStr, setGlobalRtpStr] = useState('94');
+  const [rtpBulkBusy, setRtpBulkBusy] = useState(false);
+  const [menuSaving, setMenuSaving] = useState(false);
 
   // New sports match form
   const [newMatchTournament, setNewMatchTournament] = useState('Bangladesh Premier League');
@@ -246,12 +259,17 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
         setData(overview);
         if (syncDraft || !settingsDraft) {
           setSettingsDraft(overview.settings);
+          setGlobalRtpStr(String(overview.settings?.globalGameRtp ?? 94));
         }
         // Auto-land non-admin staff (e.g. chat-only Moderator) straight on their permitted tab
         if (syncDraft && overview.currentStaff && !isAdminTier(overview.currentStaff.role)) {
           const p = overview.currentStaff.permissions || {};
           if (p.canManageChat && !p.canManageDeposits && !p.canManageWithdraws) {
             setTab('support');
+          } else if (p.canManageDeposits && !p.canManageWithdraws) {
+            setTab('deposits_desk');
+          } else if (!p.canManageDeposits && p.canManageWithdraws) {
+            setTab('withdrawals_desk');
           } else if (p.canManageDeposits || p.canManageWithdraws) {
             setTab('dw_desk');
           }
@@ -522,7 +540,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
           providerShort: newGameProvider.slice(0, 2).toUpperCase(),
           gameCode: newGameCode.trim() || undefined,
           image: newGameImage,
-          rtp: newGameRtp,
+          rtp: Math.max(50, Math.min(99, parseFloat(newGameRtpStr) || 94)),
         }),
       });
       if (!res.ok) {
@@ -741,6 +759,96 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
     await fetchOverview(false);
   };
 
+  const handleSaveGlobalRtp = async (applyToAllGames: boolean) => {
+    if (!settingsDraft || rtpBulkBusy) return;
+    const parsed = parseFloat(globalRtpStr);
+    const clampedRtp = Number.isFinite(parsed)
+      ? Math.max(50, Math.min(99, Math.round(parsed * 10) / 10))
+      : 94;
+    setGlobalRtpStr(String(clampedRtp));
+    setRtpBulkBusy(true);
+    sound.playClick();
+    try {
+      const settingsRes = await authFetch('/api/admin/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ globalGameRtp: clampedRtp }),
+      });
+      if (!settingsRes.ok) {
+        const err = await settingsRes.json().catch(() => ({}));
+        notify(err.error || 'Failed to save global RTP%');
+        return;
+      }
+      setSettingsDraft((prev) => (prev ? { ...prev, globalGameRtp: clampedRtp } : prev));
+      if (applyToAllGames) {
+        const bulkRes = await authFetch('/api/admin/games/bulk-rtp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rtp: clampedRtp, applyToAllGames: true }),
+        });
+        const bulkJson = await bulkRes.json().catch(() => ({}));
+        if (!bulkRes.ok) {
+          notify(bulkJson.error || 'Failed to apply RTP to games');
+          return;
+        }
+        notify(`All games RTP updated to ${clampedRtp}%!`);
+      } else {
+        notify(`Global Game RTP saved at ${clampedRtp}%!`);
+      }
+      await fetchOverview(true);
+      onSyncFrontend();
+    } catch {
+      notify('Network error updating RTP%');
+    } finally {
+      setRtpBulkBusy(false);
+    }
+  };
+
+  const currentCategoryMenu: CategoryMenuItem[] =
+    settingsDraft?.categoryMenu && settingsDraft.categoryMenu.length > 0
+      ? settingsDraft.categoryMenu
+      : DEFAULT_CATEGORY_MENU;
+
+  const updateDraftCategoryMenu = (nextMenu: CategoryMenuItem[]) => {
+    setSettingsDraft((prev) => (prev ? { ...prev, categoryMenu: nextMenu } : prev));
+  };
+
+  const moveCategoryMenuItem = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= currentCategoryMenu.length) return;
+    const next = [...currentCategoryMenu];
+    const [moved] = next.splice(index, 1);
+    next.splice(target, 0, moved);
+    updateDraftCategoryMenu(next);
+  };
+
+  const handleSaveCategoryMenu = async (overrideMenu?: CategoryMenuItem[]) => {
+    if (!settingsDraft || menuSaving) return;
+    const menuToSave = overrideMenu || currentCategoryMenu;
+    setMenuSaving(true);
+    sound.playClick();
+    try {
+      const res = await authFetch('/api/admin/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ categoryMenu: menuToSave }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        notify(err.error || 'Failed to save category menu');
+        return;
+      }
+      setSettingsDraft((prev) => (prev ? { ...prev, categoryMenu: menuToSave } : prev));
+      notify(isBangla ? 'ক্যাটাগরি মেনু সেভ হয়েছে!' : 'Game Category Menu saved!');
+      await fetchOverview(true);
+      onSyncFrontend();
+    } catch {
+      notify('Network error saving category menu');
+    } finally {
+      setMenuSaving(false);
+    }
+  };
+
   const staffRole = data?.currentStaff?.role || 'super_admin';
   const staffPerms = data?.currentStaff?.permissions || {};
   const isFullAdmin = isAdminTier(staffRole);
@@ -752,6 +860,15 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
   const canSeeChat = isFullAdmin || Boolean(staffPerms.canManageChat);
   const canSeeRoles = staffRole === 'super_admin' || Boolean(staffPerms.canManageRoles);
   const canSeeFirebase = isFullAdmin || Boolean(staffPerms.canSyncFirebase);
+
+  const canSeeDeposits = isFullAdmin || Boolean(staffPerms.canManageDeposits);
+  const canSeeWithdraws = isFullAdmin || Boolean(staffPerms.canManageWithdraws);
+  const depPendingCount = (data?.transactions || []).filter(
+    (t) => t.type === 'deposit' && t.status === 'pending'
+  ).length;
+  const wdPendingCount = (data?.transactions || []).filter(
+    (t) => t.type === 'withdraw' && t.status === 'pending'
+  ).length;
 
   const navGroupsRaw: Array<{
     group: string;
@@ -779,11 +896,27 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
       group: isBangla ? 'ডিপোজিট ও ফাইন্যান্স' : 'Finance & Gateways',
       items: [
         {
+          id: 'deposits_desk',
+          label: isBangla ? 'ডিপোজিট সেকশন' : 'Deposit Section',
+          icon: <ArrowDownLeft className="w-4 h-4 shrink-0 text-emerald-400" />,
+          badge: depPendingCount || undefined,
+          badgeTone: 'bg-emerald-500 text-slate-950',
+          visible: canSeeDeposits,
+        },
+        {
+          id: 'withdrawals_desk',
+          label: isBangla ? 'উইথড্র সেকশন' : 'Withdrawal Section',
+          icon: <ArrowUpRight className="w-4 h-4 shrink-0 text-rose-400" />,
+          badge: wdPendingCount || undefined,
+          badgeTone: 'bg-rose-600 text-white',
+          visible: canSeeWithdraws,
+        },
+        {
           id: 'dw_desk',
-          label: isBangla ? 'ডিপোজিট ও উইথড্র' : 'Deposits & Withdrawals',
+          label: isBangla ? 'সকল লেনদেন (A-Z)' : 'All Finance Ledger',
           icon: <TrendingUp className="w-4 h-4 shrink-0" />,
           badge: data?.stats.pendingCount || undefined,
-          badgeTone: 'bg-rose-600 text-white',
+          badgeTone: 'bg-amber-500 text-slate-950',
           visible: canSeeFinance,
         },
         {
@@ -2244,13 +2377,204 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
               {/* 4. GAMES, HOT GAMES PICKER, RTP & LIVE SPORTSBOOK CONTROL */}
               {tab === 'games' && (
                 <div className="space-y-6">
-                  {/* Admin-Selectable Hot Games Manager (Local + Full 4,175+ API Catalog) */}
+                  {/* Admin-Selectable & Orderable Hot Games Manager */}
                   <AdminHotGamesPicker
                     dbGames={data.games}
                     onRefresh={() => fetchOverview(false)}
                     onSyncFrontend={onSyncFrontend}
                     notify={notify}
                   />
+
+                  {/* Global Game RTP % Controller & Bulk Apply */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-[#002a33] border border-[#23ffc8]/40 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-[#23ffc8] flex items-center gap-2">
+                          <SlidersHorizontal className="w-4 h-4 text-[#ffe600]" />
+                          <span>
+                            {isBangla
+                              ? 'গেম RTP% (উইনিং রেট / কম-বেশি কন্ট্রোল)'
+                              : 'Global Game RTP% Controller (House Edge & Win Rate)'}
+                          </span>
+                        </h3>
+                        <p className="text-[11px] text-slate-300">
+                          {isBangla
+                            ? '৫০% থেকে ৯৯% এর মধ্যে সেট করলে গেম সিমুলেটরগুলোতে রিয়েল উইনিং চান্স কমবে বা বাড়বে।'
+                            : 'Lower RTP% (e.g. 75%–88%) reduces player payout rate & increases house margin; apply globally or per game.'}
+                        </p>
+                      </div>
+                      <span className="px-3 py-1 rounded-full bg-[#001f26] border border-[#ffe600]/50 text-xs font-mono font-black text-[#ffe600] self-start sm:self-center">
+                        Active RTP: {globalRtpStr || 94}%
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col md:flex-row md:items-center gap-3">
+                      <input
+                        type="range"
+                        min={50}
+                        max={99}
+                        step={0.5}
+                        value={Math.max(50, Math.min(99, parseFloat(globalRtpStr) || 94))}
+                        onChange={(e) => setGlobalRtpStr(e.target.value)}
+                        className="flex-1 accent-[#ffe600] cursor-pointer"
+                      />
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <div className="flex items-center bg-[#001f26] border border-[#0b5d66] rounded-lg px-2.5 py-1.5 w-24">
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={globalRtpStr}
+                            onChange={(e) => {
+                              const cleaned = e.target.value.replace(/[^0-9.]/g, '');
+                              setGlobalRtpStr(cleaned);
+                            }}
+                            placeholder="94"
+                            className="w-full bg-transparent text-xs font-mono font-bold text-[#ffe600] focus:outline-none"
+                          />
+                          <span className="text-xs font-bold text-slate-400">%</span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={rtpBulkBusy}
+                          onClick={() => void handleSaveGlobalRtp(false)}
+                          className="px-3 py-2 rounded-lg bg-[#013941] hover:bg-[#05444d] border border-[#23ffc8]/40 text-xs font-bold text-[#23ffc8] disabled:opacity-50"
+                        >
+                          {isBangla ? 'গ্লোবাল RTP সেভ' : 'Save Global RTP'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={rtpBulkBusy}
+                          onClick={() => void handleSaveGlobalRtp(true)}
+                          className="ck-gold-btn px-3.5 py-2 text-xs disabled:opacity-50"
+                        >
+                          {isBangla ? 'সব গেমে সেট করুন' : 'Apply to All Games'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Category Menu Bar Order & Visibility Manager */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-[#002a33] border border-[#0b5d66] space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                          <Menu className="w-4 h-4 text-[#23ffc8]" />
+                          <span>
+                            {isBangla
+                              ? 'গেম ক্যাটাগরি মেনু ও সিরিয়াল ম্যানেজার'
+                              : 'Game Category Menu Order & Labels'}
+                          </span>
+                        </h3>
+                        <p className="text-[11px] text-slate-300">
+                          {isBangla
+                            ? 'হট গেমস, স্লট, লাইভ ক্যাসিনো, ক্রিকেট, ফিশিং, লটারি, মাই গেমস, ডেইলি হুইল — কোনটার পর কোনটা থাকবে বা হাইড/শো তা কন্ট্রোল করুন।'
+                            : 'Reorder, rename, or show/hide category tabs across the top menu bar, sidebar, and homepage grid.'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={menuSaving}
+                          onClick={() => {
+                            updateDraftCategoryMenu(DEFAULT_CATEGORY_MENU);
+                            void handleSaveCategoryMenu(DEFAULT_CATEGORY_MENU);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-[#001f26] hover:bg-[#013941] border border-[#0b5d66] text-xs font-bold text-slate-300 flex items-center gap-1"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Reset</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={menuSaving}
+                          onClick={() => void handleSaveCategoryMenu()}
+                          className="ck-gold-btn px-3.5 py-1.5 text-xs flex items-center gap-1.5 disabled:opacity-50"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          <span>{isBangla ? 'মেনু সেভ করুন' : 'Save Menu'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                      {currentCategoryMenu.map((item, idx) => (
+                        <div
+                          key={item.id}
+                          className={`p-2.5 rounded-xl border flex flex-wrap items-center gap-2 ${
+                            item.enabled
+                              ? 'bg-[#013941] border-[#0b5d66]'
+                              : 'bg-[#001c25] border-slate-700/60 opacity-75'
+                          }`}
+                        >
+                          <span className="text-[11px] font-mono font-black text-[#ffe600] w-5">
+                            #{idx + 1}
+                          </span>
+                          <div className="flex flex-col gap-1 flex-1 min-w-[160px]">
+                            <input
+                              type="text"
+                              value={item.labelBn}
+                              onChange={(e) => {
+                                const next = currentCategoryMenu.map((m, i) =>
+                                  i === idx ? { ...m, labelBn: e.target.value } : m
+                                );
+                                updateDraftCategoryMenu(next);
+                              }}
+                              placeholder="Bangla Label"
+                              className="w-full px-2 py-1 rounded bg-[#001f26] border border-[#0b5d66] text-xs font-bold text-white"
+                            />
+                            <input
+                              type="text"
+                              value={item.labelEn}
+                              onChange={(e) => {
+                                const next = currentCategoryMenu.map((m, i) =>
+                                  i === idx ? { ...m, labelEn: e.target.value } : m
+                                );
+                                updateDraftCategoryMenu(next);
+                              }}
+                              placeholder="English Label"
+                              className="w-full px-2 py-1 rounded bg-[#001f26] border border-[#0b5d66] text-[11px] text-[#23ffc8]"
+                            />
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => moveCategoryMenuItem(idx, -1)}
+                              className="p-1.5 rounded bg-[#001f26] border border-[#0b5d66] text-[#23ffc8] hover:border-[#23ffc8] disabled:opacity-30"
+                              title="Move Up"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === currentCategoryMenu.length - 1}
+                              onClick={() => moveCategoryMenuItem(idx, 1)}
+                              className="p-1.5 rounded bg-[#001f26] border border-[#0b5d66] text-[#23ffc8] hover:border-[#23ffc8] disabled:opacity-30"
+                              title="Move Down"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = currentCategoryMenu.map((m, i) =>
+                                  i === idx ? { ...m, enabled: !m.enabled } : m
+                                );
+                                updateDraftCategoryMenu(next);
+                              }}
+                              className={`px-2 py-1.5 rounded text-[10px] font-black ${
+                                item.enabled
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-slate-700 text-slate-300'
+                              }`}
+                            >
+                              {item.enabled ? 'ON' : 'OFF'}
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
 
                   {/* Add Game Form */}
                   <form
@@ -2328,10 +2652,10 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
                       <div className="w-24">
                         <label className="text-[11px] text-slate-300 block mb-1">RTP%</label>
                         <input
-                          type="number"
-                          step="0.1"
-                          value={newGameRtp}
-                          onChange={(e) => setNewGameRtp(parseFloat(e.target.value) || 97)}
+                          type="text"
+                          inputMode="decimal"
+                          value={newGameRtpStr}
+                          onChange={(e) => setNewGameRtpStr(e.target.value.replace(/[^0-9.]/g, ''))}
                           className="w-full px-2 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs font-mono text-[#ffe600]"
                         />
                       </div>
@@ -2370,14 +2694,20 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
 
                           <div className="flex items-center gap-1.5 shrink-0">
                             <input
-                              type="number"
-                              step="0.5"
-                              defaultValue={g.rtp}
-                              onBlur={(e) =>
-                                void handleUpdateGame(g.id, { rtp: parseFloat(e.target.value) || 97 })
-                              }
+                              type="text"
+                              inputMode="decimal"
+                              defaultValue={String(g.rtp)}
+                              onBlur={(e) => {
+                                const parsed = parseFloat(e.target.value);
+                                const nextRtp = Number.isFinite(parsed)
+                                  ? Math.max(50, Math.min(99, parsed))
+                                  : g.rtp;
+                                if (nextRtp !== g.rtp) {
+                                  void handleUpdateGame(g.id, { rtp: nextRtp });
+                                }
+                              }}
                               className="w-14 px-1.5 py-1 rounded bg-[#001f26] border border-[#0b5d66] text-[11px] font-mono text-[#ffe600] text-center"
-                              title="RTP %"
+                              title="RTP % (50-99)"
                             />
                             <button
                               onClick={() => void handleUpdateGame(g.id, { isHot: !g.isHot })}
@@ -2951,15 +3281,46 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
                     notify(isBangla ? 'রিপ্লাই পাঠানো হয়েছে!' : 'Reply sent!');
                     await fetchOverview(false);
                   }}
+                  onDeleteMessage={async (msgId) => {
+                    const res = await authFetch(`/api/admin/support/message/${encodeURIComponent(msgId)}`, {
+                      method: 'DELETE',
+                    });
+                    if (!res.ok) {
+                      const err = await res.json().catch(() => ({}));
+                      notify(err.error || 'Failed to delete message');
+                      return;
+                    }
+                    notify(isBangla ? 'চ্যাট মেসেজ ডিলিট হয়েছে!' : 'Message deleted!');
+                    await fetchOverview(false);
+                  }}
+                  onDeleteThread={async (userId) => {
+                    const res = await authFetch(`/api/admin/support/thread/${encodeURIComponent(userId)}`, {
+                      method: 'DELETE',
+                    });
+                    if (!res.ok) {
+                      const err = await res.json().catch(() => ({}));
+                      notify(err.error || 'Failed to clear chat history');
+                      return;
+                    }
+                    notify(isBangla ? 'সম্পূর্ণ চ্যাট হিস্ট্রি ডিলিট হয়েছে!' : 'Chat history cleared!');
+                    await fetchOverview(false);
+                  }}
                 />
               )}
 
-              {/* SEPARATE DEPOSITS & WITHDRAWALS + RECENT A-TO-Z */}
-              {tab === 'dw_desk' && (
+              {/* SEPARATE DEPOSITS, WITHDRAWALS & ALL FINANCE LEDGER */}
+              {(tab === 'dw_desk' || tab === 'deposits_desk' || tab === 'withdrawals_desk') && (
                 <AdminDepositsWithdrawalsSection
                   transactions={data.transactions}
                   users={data.users}
                   busyId={txBusyId}
+                  lockedView={
+                    tab === 'deposits_desk'
+                      ? 'deposits'
+                      : tab === 'withdrawals_desk'
+                        ? 'withdrawals'
+                        : undefined
+                  }
                   isBangla={isBangla}
                   onAction={async (txId, action, note) => {
                     setTxBusyId(txId);

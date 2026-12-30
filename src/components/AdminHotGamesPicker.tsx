@@ -1,6 +1,6 @@
 import { authFetch } from '../utils/authSession';
 import React, { useState, useMemo } from 'react';
-import { Flame, Search, Plus, X, RefreshCw } from 'lucide-react';
+import { Flame, Search, Plus, X, RefreshCw, ArrowUp, ArrowDown } from 'lucide-react';
 import { GameItem } from '../types';
 import { sound } from '../utils/soundEffects';
 
@@ -20,9 +20,13 @@ export const AdminHotGamesPicker: React.FC<AdminHotGamesPickerProps> = ({
   const [search, setSearch] = useState('');
   const [providerFilter, setProviderFilter] = useState('ALL');
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [reordering, setReordering] = useState(false);
 
   const hotGames = useMemo(
-    () => dbGames.filter((g) => g.isHot && g.active),
+    () =>
+      dbGames
+        .filter((g) => g.isHot && g.active)
+        .sort((a, b) => (a.hotOrder ?? 9999) - (b.hotOrder ?? 9999)),
     [dbGames]
   );
 
@@ -109,16 +113,47 @@ export const AdminHotGamesPicker: React.FC<AdminHotGamesPickerProps> = ({
     }
   };
 
+  const handleMoveHot = async (index: number, direction: -1 | 1) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= hotGames.length || reordering) return;
+    const nextOrder = [...hotGames];
+    const [moved] = nextOrder.splice(index, 1);
+    nextOrder.splice(targetIndex, 0, moved);
+    const orderedIds = nextOrder.map((g) => g.id);
+
+    setReordering(true);
+    sound.playClick();
+    try {
+      const res = await authFetch('/api/admin/games/reorder-hot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderedIds }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        notify(json.error || 'Failed to reorder Hot Games');
+        return;
+      }
+      notify(`"${moved.title}" moved to #${targetIndex + 1}`);
+      await onRefresh();
+      onSyncFrontend();
+    } catch {
+      notify('Network error reordering Hot Games');
+    } finally {
+      setReordering(false);
+    }
+  };
+
   return (
     <div className="p-4 sm:p-5 rounded-2xl bg-[#002a33] border border-[#ffe600]/40 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-bold text-[#ffe600] flex items-center gap-2">
             <Flame className="w-4 h-4 text-orange-400" />
-            <span>Homepage Hot Games Selector ({hotGames.length} Selected)</span>
+            <span>Homepage Hot / Popular Games Manager ({hotGames.length} Selected)</span>
           </h3>
           <p className="text-[11px] text-slate-300">
-            Search any game from your GameCloud catalog and add/remove it from Homepage &ldquo;হট গেমস&rdquo;.
+            Search any game from your GameCloud catalog, add/remove it from &ldquo;হট গেমস&rdquo;, and reorder with ▲/▼ arrows.
           </p>
         </div>
         <button
@@ -131,24 +166,45 @@ export const AdminHotGamesPicker: React.FC<AdminHotGamesPickerProps> = ({
         </button>
       </div>
 
-      {/* Currently Selected Hot Games Chips */}
+      {/* Currently Selected Hot Games Chips with Reorder Arrows */}
       <div className="space-y-1.5">
         <span className="text-[10px] font-bold uppercase tracking-wider text-[#23ffc8]">
-          Currently Active on Homepage Hot Games:
+          Active Display Order on Homepage Hot Games (#1 shows first):
         </span>
         {hotGames.length === 0 ? (
           <div className="text-xs text-slate-400 p-3 rounded-xl bg-[#001f26] border border-[#075a51]">
             No Hot Games selected yet. Pick games below to feature them on the homepage.
           </div>
         ) : (
-          <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto p-2 rounded-xl bg-[#001f26] border border-[#075a51]">
-            {hotGames.map((g) => (
+          <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto p-2.5 rounded-xl bg-[#001f26] border border-[#075a51]">
+            {hotGames.map((g, idx) => (
               <div
                 key={g.id}
-                className="inline-flex items-center gap-1.5 pl-2 pr-1 py-1 rounded-lg bg-gradient-to-r from-[#2c1900] to-[#013941] border border-[#ffe600]/50 text-[11px]"
+                className="inline-flex items-center gap-1 pl-2 pr-1 py-1 rounded-lg bg-gradient-to-r from-[#2c1900] to-[#013941] border border-[#ffe600]/50 text-[11px]"
               >
-                <span className="font-bold text-white max-w-[140px] truncate">{g.title}</span>
+                <span className="text-[9px] font-mono font-black text-[#ffe600] mr-0.5">
+                  #{idx + 1}
+                </span>
+                <span className="font-bold text-white max-w-[130px] truncate">{g.title}</span>
                 <span className="text-[9px] text-[#23ffc8]">{g.providerShort}</span>
+                <button
+                  type="button"
+                  disabled={idx === 0 || reordering}
+                  onClick={() => void handleMoveHot(idx, -1)}
+                  className="w-4 h-4 rounded bg-[#013941] hover:bg-[#05444d] text-[#23ffc8] flex items-center justify-center disabled:opacity-30"
+                  title="Move Earlier"
+                >
+                  <ArrowUp className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  disabled={idx === hotGames.length - 1 || reordering}
+                  onClick={() => void handleMoveHot(idx, 1)}
+                  className="w-4 h-4 rounded bg-[#013941] hover:bg-[#05444d] text-[#23ffc8] flex items-center justify-center disabled:opacity-30"
+                  title="Move Later"
+                >
+                  <ArrowDown className="w-3 h-3" />
+                </button>
                 <button
                   type="button"
                   onClick={() => void handleToggleHot(g, false)}

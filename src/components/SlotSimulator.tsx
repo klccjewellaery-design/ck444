@@ -6,6 +6,7 @@ import { sound } from '../utils/soundEffects';
 
 interface SlotProps {
   game: GameItem;
+  rtp?: number;
   onClose: () => void;
   userBalance: number;
   onRecordBet: (
@@ -184,11 +185,13 @@ const SymbolGraphic: React.FC<{ sym: SlotSymbol; isWinner?: boolean }> = ({ sym,
 
 export const SlotSimulator: React.FC<SlotProps> = ({
   game,
+  rtp,
   onClose,
   userBalance,
   onRecordBet,
   isBangla,
 }) => {
+  const effectiveRtp = Math.max(50, Math.min(99, rtp ?? game.rtp));
   const themeKey = useMemo(() => resolveTheme(game.id), [game.id]);
   const symbolPool = THEME_SYMBOLS[themeKey];
 
@@ -200,7 +203,9 @@ export const SlotSimulator: React.FC<SlotProps> = ({
   const [grid, setGrid] = useState<GridState>(makeRandomGrid);
   const [spinningCols, setSpinningCols] = useState<boolean[]>([false, false, false, false, false]);
   const [winningCells, setWinningCells] = useState<Set<string>>(new Set());
-  const [bet, setBet] = useState(Math.max(10, game.minBet || 20));
+  const [betStr, setBetStr] = useState<string>(String(Math.max(10, game.minBet || 20)));
+  const bet = parseInt(betStr, 10) || 0;
+  const setBetValue = (val: number) => setBetStr(String(val));
   const [lastWin, setLastWin] = useState<number | null>(null);
   const [cascadeMult, setCascadeMult] = useState<number>(1);
   const [soundMuted, setSoundMuted] = useState(false);
@@ -263,7 +268,7 @@ export const SlotSimulator: React.FC<SlotProps> = ({
   };
 
   const buildOutcomeGrid = (): GridState => {
-    const rtpRatio = Math.max(0.75, Math.min(1.2, game.rtp / 97));
+    const rtpRatio = Math.max(0.4, Math.min(1.2, effectiveRtp / 97));
     const roll = Math.random();
     const g = makeRandomGrid();
 
@@ -275,7 +280,7 @@ export const SlotSimulator: React.FC<SlotProps> = ({
       for (let c = 0; c < len; c++) {
         g[c][line[c]] = c === 2 && Math.random() < 0.4 ? symbolPool[0] : sym;
       }
-    } else if (roll < 0.40 * rtpRatio) {
+    } else if (roll < 0.4 * rtpRatio) {
       // Standard 3-symbol win
       const sym = symbolPool[1 + Math.floor(Math.random() * (symbolPool.length - 1))];
       const line = PAYLINES[Math.floor(Math.random() * PAYLINES.length)];
@@ -287,6 +292,11 @@ export const SlotSimulator: React.FC<SlotProps> = ({
   };
 
   const spin = () => {
+    if (bet < 10) {
+      setAutoSpinsLeft(0);
+      setWinMessage(isBangla ? 'সর্বনিম্ন বেট ৳১০' : 'Minimum bet is ৳10');
+      return;
+    }
     if (userBalance < bet) {
       setAutoSpinsLeft(0);
       setWinMessage(
@@ -405,7 +415,7 @@ export const SlotSimulator: React.FC<SlotProps> = ({
                 {game.title} <span className="text-[#23ffc8] font-normal">· {game.provider}</span>
               </h3>
               <p className="text-[11px] text-[#ffe600] font-mono">
-                5x3 Video Slot · RTP {game.rtp}% · Max {game.maxMultiplier}
+                5x3 Video Slot · RTP {effectiveRtp}% · Max {game.maxMultiplier}
               </p>
             </div>
           </div>
@@ -506,16 +516,28 @@ export const SlotSimulator: React.FC<SlotProps> = ({
 
           {/* Bet & Spin Controls */}
           <div className="w-full max-w-lg mt-1 space-y-2.5">
-            <div className="grid grid-cols-6 gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center bg-[#001c25] border border-[#075a51] rounded-lg px-2.5 py-1.5 w-24 shrink-0">
+                <span className="text-[#ffe600] font-bold text-xs mr-1">৳</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  disabled={isSpinning}
+                  value={betStr}
+                  onChange={(e) => setBetStr(e.target.value.replace(/[^0-9]/g, ''))}
+                  placeholder="20"
+                  className="w-full bg-transparent font-mono text-xs font-bold text-white focus:outline-none"
+                />
+              </div>
               {presetBets.map((amt) => (
                 <button
                   key={amt}
                   disabled={isSpinning}
                   onClick={() => {
                     sound.playClick();
-                    setBet(amt);
+                    setBetValue(amt);
                   }}
-                  className={`py-1.5 rounded-lg text-xs font-mono font-bold transition-all ${
+                  className={`flex-1 min-w-[44px] py-1.5 rounded-lg text-xs font-mono font-bold transition-all ${
                     bet === amt
                       ? 'bg-[#ffe600] text-[#002632] shadow-md'
                       : 'bg-[#013941] border border-[#075a51] text-[#e0fff7] hover:bg-[#004e56]'

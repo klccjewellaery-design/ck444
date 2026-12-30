@@ -70,6 +70,7 @@ export function subscribeActiveNotifications(
       onUpdate(items);
     },
     (err) => {
+      console.error('Firestore notifications listener error:', err);
       if (onError) onError(err);
     }
   );
@@ -96,6 +97,7 @@ export function subscribeSupportMessages(
       onUpdate(items);
     },
     (err) => {
+      console.error(`Firestore supportMessages (${safeId}) listener error:`, err);
       if (onError) onError(err);
     }
   );
@@ -350,20 +352,24 @@ export async function fetchFirestoreSyncStats(): Promise<{
   snapshots: number;
   lastSyncedAt?: string;
 }> {
-  const [usersSnap, txSnap, notifSnap, threadsSnap, snapsSnap] = await Promise.all([
-    getDocs(query(collection(db, 'users'), limit(200))),
-    getDocs(query(collection(db, 'transactions'), limit(200))),
-    getDocs(query(collection(db, 'notifications'), limit(50))),
-    getDocs(query(collection(db, 'supportThreads'), limit(100))),
-    getDocs(query(collection(db, 'syncSnapshots'), orderBy('createdAt', 'desc'), limit(1))),
-  ]);
-  const lastSnap = snapsSnap.docs[0]?.data() as { createdAt?: string } | undefined;
-  return {
-    users: usersSnap.size,
-    transactions: txSnap.size,
-    notifications: notifSnap.size,
-    threads: threadsSnap.size,
-    snapshots: snapsSnap.size,
-    lastSyncedAt: lastSnap?.createdAt,
-  };
+  try {
+    const [usersSnap, txSnap, notifSnap, threadsSnap, snapsSnap] = await Promise.all([
+      getDocs(query(collection(db, 'users'), limit(200))),
+      getDocs(query(collection(db, 'transactions'), limit(200))),
+      getDocs(query(collection(db, 'notifications'), limit(50))),
+      getDocs(query(collection(db, 'supportThreads'), limit(100))),
+      getDocs(query(collection(db, 'syncSnapshots'), orderBy('createdAt', 'desc'), limit(20))),
+    ]);
+    const lastSnap = snapsSnap.docs[0]?.data() as { createdAt?: string } | undefined;
+    return {
+      users: usersSnap.size,
+      transactions: txSnap.size,
+      notifications: notifSnap.size,
+      threads: threadsSnap.size,
+      snapshots: snapsSnap.size,
+      lastSyncedAt: lastSnap?.createdAt,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'users');
+  }
 }

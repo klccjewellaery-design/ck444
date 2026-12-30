@@ -73,6 +73,19 @@ export const AdminFirebaseSyncSection: React.FC<Props> = ({
     return () => unsub();
   }, []);
 
+  const formatSyncError = (err: unknown, fallback: string): string => {
+    const raw = err instanceof Error ? err.message : String(err || fallback);
+    try {
+      const parsed = JSON.parse(raw) as { error?: string; path?: string };
+      if (parsed && typeof parsed.error === 'string') {
+        return parsed.path ? `${parsed.error} (${parsed.path})` : parsed.error;
+      }
+    } catch {
+      // Non-JSON error message
+    }
+    return raw || fallback;
+  };
+
   const refreshStats = async () => {
     if (!auth.currentUser) return;
     try {
@@ -80,7 +93,7 @@ export const AdminFirebaseSyncSection: React.FC<Props> = ({
       const s = await fetchFirestoreSyncStats();
       setStats(s);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to fetch Firestore stats.');
+      setError(formatSyncError(err, 'Unable to fetch Firestore stats.'));
     }
   };
 
@@ -98,7 +111,7 @@ export const AdminFirebaseSyncSection: React.FC<Props> = ({
       await signInAdminWithGoogle();
       await refreshStats();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Google sign-in failed.');
+      setError(formatSyncError(err, 'Google sign-in failed.'));
     }
   };
 
@@ -117,7 +130,7 @@ export const AdminFirebaseSyncSection: React.FC<Props> = ({
       setLastResult(res);
       await refreshStats();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Firebase sync failed.');
+      setError(formatSyncError(err, 'Firebase sync failed.'));
     } finally {
       setSyncing(false);
     }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Wrench } from 'lucide-react';
 import { Header } from './components/Header';
 import { LeftSidebar } from './components/LeftSidebar';
@@ -58,9 +58,11 @@ import {
   SportsMatch,
   Transaction,
   UserAccount,
+  UserNotification,
 } from './types';
 import { clearSessionToken, authFetch } from './utils/authSession';
 import { isStaffRole } from './utils/rbac';
+import { testFirestoreConnection } from './firebase';
 
 const isAdminRoutePath = () =>
   typeof window !== 'undefined' && /^\/admin(\/|$)/i.test(window.location.pathname);
@@ -86,6 +88,8 @@ export default function App() {
   const [userBets, setUserBets] = useState<BetRecord[]>([]);
   const [userSportsBets, setUserSportsBets] = useState<SportsBetRecord[]>([]);
   const [referredFriends, setReferredFriends] = useState<ReferredFriend[]>([]);
+  const [userNotifications, setUserNotifications] = useState<UserNotification[]>([]);
+  const alertedNotifIdsRef = useRef<Set<string>>(new Set());
   const [gameCloudStatus, setGameCloudStatus] = useState<{
     enabled: boolean;
     strictLiveMode?: boolean;
@@ -209,10 +213,27 @@ export default function App() {
       if (Array.isArray(json.bets)) setUserBets(json.bets);
       if (Array.isArray(json.sportsBets)) setUserSportsBets(json.sportsBets);
       if (Array.isArray(json.referredFriends)) setReferredFriends(json.referredFriends);
+      if (Array.isArray(json.userNotifications)) {
+        const list = json.userNotifications as UserNotification[];
+        setUserNotifications(list);
+        const firstUnread = list.find(
+          (n) => !n.read && !alertedNotifIdsRef.current.has(n.id)
+        );
+        for (const item of list) {
+          alertedNotifIdsRef.current.add(item.id);
+        }
+        if (firstUnread) {
+          showToastNotification(
+            isBangla
+              ? firstUnread.messageBn || firstUnread.message
+              : firstUnread.message
+          );
+        }
+      }
     } catch {
       // Ignore transient network errors
     }
-  }, []);
+  }, [isBangla]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -222,6 +243,11 @@ export default function App() {
     }
 
     void fetchBootstrap();
+    void testFirestoreConnection().then((status) => {
+      if (status.offline) {
+        console.warn('Firestore startup check:', status.message);
+      }
+    });
     // Restore verified session via HttpOnly cookie (/api/auth/me)
     void (async () => {
       try {
@@ -251,6 +277,25 @@ export default function App() {
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, [fetchBootstrap, fetchUserState]);
+
+  useEffect(() => {
+    const activeUserId = user?.id;
+    if (!activeUserId) return;
+    let lastRefreshAt = Date.now();
+    const syncIfStale = () => {
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastRefreshAt < 15_000) return;
+      lastRefreshAt = now;
+      void fetchUserState(activeUserId);
+    };
+    window.addEventListener('focus', syncIfStale);
+    document.addEventListener('visibilitychange', syncIfStale);
+    return () => {
+      window.removeEventListener('focus', syncIfStale);
+      document.removeEventListener('visibilitychange', syncIfStale);
+    };
+  }, [user?.id, fetchUserState]);
 
   const openAdminRoute = useCallback(() => {
     if (typeof window !== 'undefined' && !isAdminRoutePath()) {
@@ -305,7 +350,19 @@ export default function App() {
     setUserBets([]);
     setUserSportsBets([]);
     setReferredFriends([]);
+    setUserNotifications([]);
+    alertedNotifIdsRef.current.clear();
     showToastNotification(isBangla ? 'লগআউট সম্পন্ন হয়েছে' : 'Logged out');
+  };
+
+  const handleMarkUserNotificationsRead = async () => {
+    if (!user) return;
+    setUserNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    try {
+      await authFetch(`/api/user/${user.id}/notifications-read`, { method: 'POST' });
+    } catch {
+      // ignore network errors
+    }
   };
 
   const requireAuthThen = (action: () => void) => {
@@ -747,6 +804,8 @@ export default function App() {
         user={user}
         settings={settings}
         notifications={notifications}
+        userNotifications={userNotifications}
+        onMarkUserNotificationsRead={() => void handleMarkUserNotificationsRead()}
         onToggleSidebar={() => {
           if (window.innerWidth >= 1024) {
             setIsDesktopSidebarOpen((prev) => !prev);
@@ -777,6 +836,7 @@ export default function App() {
           isOpenMobile={isMobileSidebarOpen}
           onCloseMobile={() => setIsMobileSidebarOpen(false)}
           activeCategory={activeCategory}
+          settings={settings}
           onSelectCategory={(cat) => {
             if (cat === 'daily_wheel') {
               setShowDailyWheel(true);
@@ -846,6 +906,7 @@ export default function App() {
             <GameCatalog
               games={games}
               catalogSummary={catalogSummary}
+              settings={settings}
               activeCategory={activeCategory}
               favorites={user?.favorites ?? []}
               externalProviderCode={externalProviderCode}
@@ -900,62 +961,74 @@ export default function App() {
       )}
 
       {/* Interactive Game Simulators / Live GameCloud Player */}
-      {launchedGame && user && (
-        <>
-          {liveLaunchUrl ? (
-            <LiveGamePlayerModal
-              game={launchedGame}
-              launchUrl={liveLaunchUrl}
-              userBalance={user.balance}
-              onRefreshBalance={() => fetchUserState(user.id)}
-              onOpenDeposit={() => setShowDeposit(true)}
-              onClose={() => {
-                setLiveLaunchUrl(null);
-                setLaunchedGame(null);
-                void fetchUserState(user.id);
-              }}
-              isBangla={isBangla}
-            />
-          ) : launchedGame.id === 'my-7up7down' ? (
-            <SevenUpDownModal
-              onClose={() => setLaunchedGame(null)}
-              userBalance={user.balance}
-              onRecordBet={handleRecordBet}
-              isBangla={isBangla}
-            />
-          ) : launchedGame.id === 'nxs-spribe-aviator' ||
-            launchedGame.id === 'my-aviator' ||
-            launchedGame.id === 'my-flyx' ||
-            launchedGame.gameCode === 'aviator' ||
-            launchedGame.category === 'crash' ? (
-            <AviatorSimulator
-              onClose={() => setLaunchedGame(null)}
-              userBalance={user.balance}
-              rtp={launchedGame.rtp}
-              gameId={launchedGame.id}
-              gameTitle={isBangla ? launchedGame.titleBn : launchedGame.title}
-              onRecordBet={handleRecordBet}
-              isBangla={isBangla}
-            />
-          ) : launchedGame.category === 'slots' ? (
-            <SlotSimulator
-              game={launchedGame}
-              onClose={() => setLaunchedGame(null)}
-              userBalance={user.balance}
-              onRecordBet={handleRecordBet}
-              isBangla={isBangla}
-            />
-          ) : (
-            <GenericGameModal
-              game={launchedGame}
-              onClose={() => setLaunchedGame(null)}
-              userBalance={user.balance}
-              onRecordBet={handleRecordBet}
-              isBangla={isBangla}
-            />
-          )}
-        </>
-      )}
+      {launchedGame && user && (() => {
+        const effectiveRtp = Math.max(
+          50,
+          Math.min(
+            99,
+            Math.min(launchedGame.rtp || 94, settings.globalGameRtp ?? launchedGame.rtp ?? 94)
+          )
+        );
+        return (
+          <>
+            {liveLaunchUrl ? (
+              <LiveGamePlayerModal
+                game={launchedGame}
+                launchUrl={liveLaunchUrl}
+                userBalance={user.balance}
+                onRefreshBalance={() => fetchUserState(user.id)}
+                onOpenDeposit={() => setShowDeposit(true)}
+                onClose={() => {
+                  setLiveLaunchUrl(null);
+                  setLaunchedGame(null);
+                  void fetchUserState(user.id);
+                }}
+                isBangla={isBangla}
+              />
+            ) : launchedGame.id === 'my-7up7down' ? (
+              <SevenUpDownModal
+                onClose={() => setLaunchedGame(null)}
+                userBalance={user.balance}
+                rtp={effectiveRtp}
+                onRecordBet={handleRecordBet}
+                isBangla={isBangla}
+              />
+            ) : launchedGame.id === 'nxs-spribe-aviator' ||
+              launchedGame.id === 'my-aviator' ||
+              launchedGame.id === 'my-flyx' ||
+              launchedGame.gameCode === 'aviator' ||
+              launchedGame.category === 'crash' ? (
+              <AviatorSimulator
+                onClose={() => setLaunchedGame(null)}
+                userBalance={user.balance}
+                rtp={effectiveRtp}
+                gameId={launchedGame.id}
+                gameTitle={isBangla ? launchedGame.titleBn : launchedGame.title}
+                onRecordBet={handleRecordBet}
+                isBangla={isBangla}
+              />
+            ) : launchedGame.category === 'slots' ? (
+              <SlotSimulator
+                game={launchedGame}
+                rtp={effectiveRtp}
+                onClose={() => setLaunchedGame(null)}
+                userBalance={user.balance}
+                onRecordBet={handleRecordBet}
+                isBangla={isBangla}
+              />
+            ) : (
+              <GenericGameModal
+                game={launchedGame}
+                rtp={effectiveRtp}
+                onClose={() => setLaunchedGame(null)}
+                userBalance={user.balance}
+                onRecordBet={handleRecordBet}
+                isBangla={isBangla}
+              />
+            )}
+          </>
+        );
+      })()}
 
       {/* Deposit Modal */}
       {showDeposit && user && (

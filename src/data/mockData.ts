@@ -1,6 +1,7 @@
 import {
   AnnouncementItem,
   BannerSlide,
+  CategoryMenuItem,
   GameItem,
   MissionItem,
   PaymentGateway,
@@ -8,6 +9,17 @@ import {
   SiteSettings,
   SportsMatch,
 } from '../types';
+
+export const DEFAULT_CATEGORY_MENU: CategoryMenuItem[] = [
+  { id: 'hot', labelBn: 'হট গেমস', labelEn: 'Hot Games', enabled: true },
+  { id: 'slots', labelBn: 'স্লট', labelEn: 'Slots', enabled: true },
+  { id: 'live', labelBn: 'লাইভ ক্যাসিনো', labelEn: 'Live Casino', enabled: true },
+  { id: 'cricket', labelBn: 'ক্রিকেট গেম', labelEn: 'Cricket', enabled: true },
+  { id: 'fishing', labelBn: 'ফিশিং', labelEn: 'Fishing', enabled: true },
+  { id: 'lottery', labelBn: 'লটারি', labelEn: 'Lottery', enabled: true },
+  { id: 'my_games', labelBn: 'মাই গেমস', labelEn: 'My Games', enabled: true },
+  { id: 'daily_wheel', labelBn: 'ডেইলি হুইল', labelEn: 'Daily Wheel', enabled: true },
+];
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   brandLeft: 'NAGOD',
@@ -56,6 +68,8 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   strictConsecutiveLoginDays: true,
   requireGameCloudSecret: true,
   maxLocalGamePayoutMultiplier: 25,
+  globalGameRtp: 94,
+  categoryMenu: DEFAULT_CATEGORY_MENU,
 };
 
 export const DEFAULT_BANNERS: BannerSlide[] = [

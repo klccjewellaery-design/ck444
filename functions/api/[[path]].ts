@@ -46,6 +46,7 @@ import type {
   SupportMessage,
   Transaction,
   UserAccount,
+  UserNotification,
   UserRole,
 } from '../../src/types';
 import {
@@ -132,6 +133,7 @@ interface EdgeDb {
   bets: BetRecord[];
   supportMessages: SupportMessage[];
   notifications?: BroadcastNotification[];
+  userNotifications?: UserNotification[];
   recentWinners: { user: string; game: string; win: string }[];
   dailyWheel: DailyWheelState;
   gameCloudConfig: GameCloudServerConfig;
@@ -159,6 +161,22 @@ let gamesPersistedSeparately = false;
 
 function todayKey(): string {
   return new Date().toISOString().slice(0, 10);
+}
+
+function pushUserNotification(
+  targetDb: EdgeDb,
+  payload: Omit<UserNotification, 'id' | 'createdAt' | 'read'>
+) {
+  if (!Array.isArray(targetDb.userNotifications)) targetDb.userNotifications = [];
+  targetDb.userNotifications.unshift({
+    ...payload,
+    id: `unotif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    read: false,
+    createdAt: new Date().toISOString(),
+  });
+  if (targetDb.userNotifications.length > 300) {
+    targetDb.userNotifications = targetDb.userNotifications.slice(0, 300);
+  }
 }
 
 function normalizePhone(raw: string): string {
@@ -205,7 +223,8 @@ function createInitialDb(): EdgeDb {
         username: 'admin',
         phone: '01700000001',
         password: 'admin123',
-        role: 'admin',
+        role: 'super_admin',
+        permissions: getDefaultPermissionsForRole('super_admin'),
         balance: 50000,
         bonusBalance: 0,
         turnover: 120000,
@@ -544,6 +563,24 @@ function recordDepositDate(user: UserAccount): void {
   user.depositDates = list.slice(-30);
 }
 
+function hasThreeConsecutiveDays(dateKeys: string[]): boolean {
+  const uniqueSorted = Array.from(new Set(dateKeys)).sort();
+  if (uniqueSorted.length < 3) return false;
+  const dayMs = 24 * 60 * 60 * 1000;
+  let streak = 1;
+  for (let i = 1; i < uniqueSorted.length; i++) {
+    const prev = Date.parse(`${uniqueSorted[i - 1]}T00:00:00Z`);
+    const curr = Date.parse(`${uniqueSorted[i]}T00:00:00Z`);
+    if (Number.isFinite(prev) && Number.isFinite(curr) && Math.round((curr - prev) / dayMs) === 1) {
+      streak++;
+      if (streak >= 3) return true;
+    } else if (curr !== prev) {
+      streak = 1;
+    }
+  }
+  return false;
+}
+
 function getCompletedDepositTotal(db: EdgeDb, userId: string): number {
   return db.transactions
     .filter((t) => t.userId === userId && t.type === 'deposit' && t.status === 'completed')
@@ -742,8 +779,18 @@ async function getAuthenticatedUser(
 }
 
 function buildCookieHeader(token: string, maxAgeSeconds: number, isHttps: boolean): string {
-  const secure = isHttps ? '; Secure' : '';
-  return `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure}`;
+  const attrs = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    `Max-Age=${maxAgeSeconds}`,
+  ];
+  if (isHttps) {
+    attrs.push('Secure', 'SameSite=None', 'Partitioned');
+  } else {
+    attrs.push('SameSite=Lax');
+  }
+  return attrs.join('; ');
 }
 
 function sanitizePrefix(raw?: string): string {
@@ -1248,6 +1295,9 @@ export async function onRequest(context: CfContext): Promise<Response> {
           joinedAt: f.createdAt,
           totalDeposit: getCompletedDepositTotal(db, f.id),
         })),
+      userNotifications: (db.userNotifications || [])
+        .filter((n) => n.userId === target.id)
+        .slice(0, 30),
     });
   }
 
@@ -1269,8 +1319,11 @@ export async function onRequest(context: CfContext): Promise<Response> {
       if (typeof body.username === 'string' && body.username.trim().length >= 3) {
         user.username = body.username.trim().slice(0, 24);
       }
-      if (typeof body.boundWallet === 'string' && body.boundWallet.trim()) {
-        user.boundWallet = normalizePhone(body.boundWallet);
+      if (typeof body.boundWallet === 'string' && body.boundWallet.trim().length >= 8) {
+        user.boundWallet = body.boundWallet.trim().slice(0, 64);
+      }
+      if (typeof body.newPassword === 'string' && body.newPassword.length >= 4) {
+        user.password = await hashPassword(body.newPassword);
       }
       await saveDb(env, db);
       return ok({ user: sanitizeUser(user) });
@@ -1313,6 +1366,19 @@ export async function onRequest(context: CfContext): Promise<Response> {
       return ok({ user: sanitizeUser(user), claimed: amt });
     }
     if (action === 'claim-daily-login') {
+      const dates = Array.isArray(user.depositDates) ? user.depositDates : [];
+      const strictStreak = db.settings.strictConsecutiveLoginDays !== false;
+      const qualified = strictStreak ? hasThreeConsecutiveDays(dates) : dates.length >= 3;
+      if (!qualified) {
+        return ok(
+          {
+            error: strictStreak
+              ? `টানা ৩ দিন ডিপোজিট করলে দৈনিক ৳${db.settings.dailyLoginBonusAmount ?? 20} বোনাস আনলক হবে (বর্তমান মোট ডিপোজিট দিন: ${dates.length})`
+              : `কমপক্ষে ৩ দিন ডিপোজিট করলে দৈনিক ৳${db.settings.dailyLoginBonusAmount ?? 20} বোনাস আনলক হবে (${dates.length}/3 দিন সম্পন্ন)`,
+          },
+          400
+        );
+      }
       const today = todayKey();
       if (user.lastDailyLoginClaimDate === today) {
         return ok({ error: 'আজকের ডেইলি বোনাস ইতিমধ্যে নেওয়া হয়েছে' }, 400);
@@ -1320,6 +1386,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
       const amt = Number(db.settings.dailyLoginBonusAmount ?? 20);
       user.balance = Number((user.balance + amt).toFixed(2));
       user.bonusBalance = Number(((user.bonusBalance || 0) + amt).toFixed(2));
+      user.requiredTurnover = Number(((user.requiredTurnover || 0) + amt).toFixed(0));
       user.lastDailyLoginClaimDate = today;
       await saveDb(env, db);
       return ok({ user: sanitizeUser(user), claimed: amt });
@@ -1327,20 +1394,49 @@ export async function onRequest(context: CfContext): Promise<Response> {
     if (action === 'claim-promo') {
       const code = String(body.code || '').trim().toUpperCase();
       if (!code) return ok({ error: 'প্রোমো কোড লিখুন' }, 400);
-      const promoKey = `promo:${code}`;
-      if ((user.claimedMissions || []).includes(promoKey)) {
+      const claimKey = `promo-${code}`;
+      const legacyKey = `promo:${code}`;
+      const claimedList = user.claimedMissions || [];
+      if (claimedList.includes(claimKey) || claimedList.includes(legacyKey)) {
         return ok({ error: 'এই প্রোমো কোডটি ইতিমধ্যে ব্যবহৃত হয়েছে' }, 400);
       }
-      const promo = db.promotions.find((p) => p.active && p.code.toUpperCase() === code);
-      if (!promo) return ok({ error: 'প্রোমো কোডটি সঠিক নয় বা মেয়াদোত্তীর্ণ' }, 404);
-      const bonus = Number(promo.maxAmount || db.settings.promoSignupBonus || 50);
-      const promoMult = Number(db.settings.promoTurnoverMultiplier ?? 3);
-      user.balance = Number((user.balance + bonus).toFixed(2));
-      user.bonusBalance = Number(((user.bonusBalance || 0) + bonus).toFixed(2));
-      user.requiredTurnover = Number(((user.requiredTurnover || 0) + bonus * promoMult).toFixed(0));
-      user.claimedMissions = [...(user.claimedMissions || []), promoKey];
-      await saveDb(env, db);
-      return ok({ user: sanitizeUser(user), claimed: bonus, code });
+      const promo = db.promotions.find((p) => p.active && p.code && p.code.trim().toUpperCase() === code);
+      if (promo) {
+        const totalDep = getCompletedDepositTotal(db, user.id);
+        if (promo.minDeposit > 0 && totalDep < promo.minDeposit) {
+          return ok(
+            {
+              error: `এই প্রোমো কোডের জন্য কমপক্ষে ৳${promo.minDeposit} অনুমোদিত ডিপোজিট থাকতে হবে (বর্তমান: ৳${totalDep})`,
+            },
+            400
+          );
+        }
+        const bonus = Math.max(
+          1,
+          Math.min(
+            promo.maxAmount || Number(db.settings.promoSignupBonus ?? 10),
+            Number(db.settings.promoSignupBonus ?? 10)
+          )
+        );
+        const promoMult = Number(db.settings.promoTurnoverMultiplier ?? 10);
+        user.balance = Number((user.balance + bonus).toFixed(2));
+        user.bonusBalance = Number(((user.bonusBalance || 0) + bonus).toFixed(2));
+        user.requiredTurnover = Number(((user.requiredTurnover || 0) + bonus * promoMult).toFixed(0));
+        user.claimedMissions = [...claimedList, claimKey];
+        await saveDb(env, db);
+        return ok({ user: sanitizeUser(user), claimed: bonus, turnoverRequired: bonus * promoMult, code });
+      }
+      if (code === 'WELCOME10' || code === 'NAGODFREE' || code === 'BONUS10') {
+        const bonus = Number(db.settings.promoSignupBonus ?? 10);
+        const promoMult = Number(db.settings.promoTurnoverMultiplier ?? 10);
+        user.balance = Number((user.balance + bonus).toFixed(2));
+        user.bonusBalance = Number(((user.bonusBalance || 0) + bonus).toFixed(2));
+        user.requiredTurnover = Number(((user.requiredTurnover || 0) + bonus * promoMult).toFixed(0));
+        user.claimedMissions = [...claimedList, claimKey];
+        await saveDb(env, db);
+        return ok({ user: sanitizeUser(user), claimed: bonus, turnoverRequired: bonus * promoMult, code });
+      }
+      return ok({ error: 'সঠিক বা সক্রিয় প্রোমো কোড নয়!' }, 404);
     }
     if (action === 'claim-mission') {
       const missionId = String(body.missionId || '');
@@ -1349,10 +1445,23 @@ export async function onRequest(context: CfContext): Promise<Response> {
       if ((user.claimedMissions || []).includes(missionId)) {
         return ok({ error: 'ইতিমধ্যে ক্লেইম করা হয়েছে' }, 400);
       }
+      const userDeposits = getCompletedDepositTotal(db, user.id);
+      const userBetsCount = db.bets.filter((b) => b.userId === user.id).length;
+      const progress =
+        mission.targetType === 'deposit'
+          ? userDeposits
+          : mission.targetType === 'bets'
+            ? userBetsCount
+            : user.turnover || 0;
+      if (progress < mission.targetValue) {
+        return ok({ error: 'মিশনের শর্ত এখনও পূরণ হয়নি' }, 400);
+      }
       user.balance = Number((user.balance + mission.rewardAmount).toFixed(2));
+      user.bonusBalance = Number(((user.bonusBalance || 0) + mission.rewardAmount).toFixed(2));
+      user.requiredTurnover = Number(((user.requiredTurnover || 0) + mission.rewardAmount).toFixed(0));
       user.claimedMissions = [...(user.claimedMissions || []), missionId];
       await saveDb(env, db);
-      return ok({ user: sanitizeUser(user), claimed: mission.rewardAmount });
+      return ok({ user: sanitizeUser(user), reward: mission.rewardAmount, claimed: mission.rewardAmount });
     }
     if (action === 'claim-vip') {
       const tier = VIP_TIERS[user.vipLevel] || VIP_TIERS.find((t) => t.level === user.vipLevel) || VIP_TIERS[0];
@@ -1447,6 +1556,14 @@ export async function onRequest(context: CfContext): Promise<Response> {
         label: sector.label,
         user: sanitizeUser(user),
       });
+    }
+    if (action === 'notifications-read') {
+      if (!Array.isArray(db.userNotifications)) db.userNotifications = [];
+      db.userNotifications.forEach((n) => {
+        if (n.userId === user.id) n.read = true;
+      });
+      await saveDb(env, db);
+      return ok({ ok: true });
     }
   }
 
@@ -1549,6 +1666,22 @@ export async function onRequest(context: CfContext): Promise<Response> {
     }
 
     db.transactions.unshift(tx);
+    pushUserNotification(db, {
+      userId: targetUser.id,
+      title: isAuto
+        ? `Deposit Approved: +৳${numAmount.toLocaleString()}`
+        : `Deposit Submitted: ৳${numAmount.toLocaleString()}`,
+      titleBn: isAuto
+        ? `ডিপোজিট সফল: +৳${numAmount.toLocaleString()}`
+        : `ডিপোজিট অনুরোধ জমা হয়েছে: ৳${numAmount.toLocaleString()}`,
+      message: isAuto
+        ? `${gw.name} deposit (${cleanTrx}) credited to your wallet.${bonusAmount ? ` Bonus +৳${bonusAmount}` : ''}`
+        : `${gw.name} deposit (${cleanTrx}) is waiting for Admin approval.`,
+      messageBn: isAuto
+        ? `${gw.nameBn} ডিপোজিট (${cleanTrx}) আপনার ওয়ালেটে যোগ হয়েছে।${bonusAmount ? ` বোনাস +৳${bonusAmount}` : ''}`
+        : `${gw.nameBn} ডিপোজিট (${cleanTrx}) অ্যাডমিন অনুমোদনের অপেক্ষায় রয়েছে।`,
+      type: 'deposit',
+    });
     await saveDb(env, db);
     return ok({ transaction: tx, user: sanitizeUser(targetUser), autoApproved: isAuto });
   }
@@ -1625,6 +1758,22 @@ export async function onRequest(context: CfContext): Promise<Response> {
       accountNumber: cleanAcct,
     };
     db.transactions.unshift(tx);
+    pushUserNotification(db, {
+      userId: targetUser.id,
+      title: isAuto
+        ? `Withdrawal Completed: ৳${numAmount.toLocaleString()}`
+        : `Withdrawal Requested: ৳${numAmount.toLocaleString()}`,
+      titleBn: isAuto
+        ? `উইথড্র সফল হয়েছে: ৳${numAmount.toLocaleString()}`
+        : `উইথড্র অনুরোধ জমা হয়েছে: ৳${numAmount.toLocaleString()}`,
+      message: isAuto
+        ? `${gw.name} payout to ${cleanAcct} is completed.`
+        : `${gw.name} withdrawal to ${cleanAcct} is under Admin review.`,
+      messageBn: isAuto
+        ? `${gw.nameBn} নম্বরে (${cleanAcct}) উইথড্র পাঠানো হয়েছে।`
+        : `${gw.nameBn} নম্বরে (${cleanAcct}) উইথড্র অনুরোধ প্রক্রিয়াধীন আছে।`,
+      type: 'withdraw',
+    });
     await saveDb(env, db);
     return ok({ transaction: tx, user: sanitizeUser(targetUser), autoApproved: isAuto });
   }
@@ -1634,37 +1783,60 @@ export async function onRequest(context: CfContext): Promise<Response> {
     const auth = await requireUser();
     if (auth instanceof Response) return auth;
     if (db.settings.localGamesEnabled === false) {
-      return ok({ error: 'লোকাল গেম বর্তমানে বন্ধ আছে।' }, 403);
+      return ok({ error: 'লোকাল গেমস বর্তমানে অ্যাডমিন কর্তৃক সাময়িকভাবে বন্ধ আছে।' }, 403);
     }
     const body = await readJson<{
+      userId?: string;
       gameId?: string;
       gameTitle?: string;
       betAmount?: number;
       payout?: number;
       multiplier?: number;
     }>(req);
-    const betAmount = Number(body.betAmount || 0);
-    const maxMult = Number(db.settings.maxLocalGamePayoutMultiplier ?? 25);
-    const rawPayout = Math.max(0, Number(body.payout || 0));
-    const payout = Math.min(rawPayout, betAmount * maxMult);
-    if (betAmount <= 0 || auth.balance < betAmount) {
+    const targetUserId = body.userId || auth.id;
+    if (auth.id !== targetUserId && !isAdminTier(auth.role)) {
+      return ok({ error: 'অনুমতি নেই!' }, 403);
+    }
+    const targetUser = db.users.find((u) => u.id === targetUserId) || (targetUserId === auth.id ? auth : undefined);
+    if (!targetUser) return ok({ error: 'User not found' }, 404);
+
+    const rawBet = Number(body.betAmount);
+    const rawPayout = Number(body.payout ?? 0);
+    if (!Number.isFinite(rawBet) || rawBet < 1 || rawBet > 50000) {
+      return ok({ error: 'বৈধ বেটের পরিমাণ দিন (৳১ - ৳৫০,০০০)' }, 400);
+    }
+    if (!Number.isFinite(rawPayout) || rawPayout < 0) {
+      return ok({ error: 'অবৈধ পেআউট মান!' }, 400);
+    }
+    const betAmount = Number(rawBet.toFixed(2));
+    const maxMult = Math.max(2, Math.min(200, Number(db.settings.maxLocalGamePayoutMultiplier ?? 25)));
+    const payout = Math.min(Number(rawPayout.toFixed(2)), Number((betAmount * maxMult).toFixed(2)));
+    if (targetUser.balance < betAmount) {
       return ok({ error: 'পর্যাপ্ত ব্যালেন্স নেই!' }, 400);
     }
-    auth.balance = Number((auth.balance - betAmount + payout).toFixed(2));
-    auth.turnover = Number(((auth.turnover || 0) + betAmount).toFixed(2));
-    auth.requiredTurnover = Math.max(0, Number(((auth.requiredTurnover || 0) - betAmount).toFixed(2)));
+    targetUser.balance = Number((targetUser.balance - betAmount + payout).toFixed(2));
+    targetUser.turnover = Number(((targetUser.turnover || 0) + betAmount).toFixed(2));
+    targetUser.requiredTurnover = Math.max(0, Number(((targetUser.requiredTurnover || 0) - betAmount).toFixed(2)));
+    targetUser.vipPoints = (targetUser.vipPoints || 0) + Math.floor(betAmount / 5);
     const rebateRate = Number(db.settings.rebatePercent ?? 1.2) / 100;
-    auth.rebateClaimable = Number(((auth.rebateClaimable || 0) + betAmount * rebateRate).toFixed(2));
+    targetUser.rebateClaimable = Number(((targetUser.rebateClaimable || 0) + betAmount * rebateRate).toFixed(2));
     if (payout < betAmount) {
       const lossRate = Number(db.settings.lossCashbackPercent ?? 5) / 100;
-      auth.lossCashbackClaimable = Number(
-        ((auth.lossCashbackClaimable || 0) + (betAmount - payout) * lossRate).toFixed(2)
+      targetUser.lossCashbackClaimable = Number(
+        ((targetUser.lossCashbackClaimable || 0) + (betAmount - payout) * lossRate).toFixed(2)
       );
     }
+    if (targetUser.vipPoints >= 50000 && targetUser.vipLevel < 4) targetUser.vipLevel = 4;
+    else if (targetUser.vipPoints >= 20000 && targetUser.vipLevel < 3) targetUser.vipLevel = 3;
+    else if (targetUser.vipPoints >= 5000 && targetUser.vipLevel < 2) targetUser.vipLevel = 2;
+    else if (targetUser.vipPoints >= 1000 && targetUser.vipLevel < 1) targetUser.vipLevel = 1;
+
+    db.settings.jackpotPool = Number(((db.settings.jackpotPool || 0) + betAmount * 0.03).toFixed(2));
+
     const bet: BetRecord = {
       id: `bet-${Date.now()}`,
-      userId: auth.id,
-      username: auth.username,
+      userId: targetUser.id,
+      username: targetUser.username,
       gameId: String(body.gameId || 'local'),
       gameTitle: String(body.gameTitle || 'Game'),
       betAmount,
@@ -1673,51 +1845,124 @@ export async function onRequest(context: CfContext): Promise<Response> {
       createdAt: new Date().toISOString(),
     };
     db.bets.unshift(bet);
-    if (db.bets.length > 200) db.bets = db.bets.slice(0, 200);
+    if (db.bets.length > 300) db.bets = db.bets.slice(0, 300);
+
+    if (payout >= 500) {
+      db.recentWinners.unshift({
+        user: `${targetUser.username.slice(0, 5)}***`,
+        game: bet.gameTitle,
+        win: `৳${payout.toLocaleString()}`,
+      });
+      if (db.recentWinners.length > 12) db.recentWinners = db.recentWinners.slice(0, 12);
+    }
+
     await saveDb(env, db);
-    return ok({ user: sanitizeUser(auth), bet });
+    return ok({ user: sanitizeUser(targetUser), bet, jackpotPool: db.settings.jackpotPool });
   }
 
   if (method === 'POST' && rawPath === '/sports/bet') {
     const auth = await requireUser();
     if (auth instanceof Response) return auth;
     if (db.settings.sportsBettingEnabled === false) {
-      return ok({ error: 'স্পোর্টস বেটিং বর্তমানে বন্ধ আছে।' }, 403);
+      return ok({ error: 'স্পোর্টস বেটিং বর্তমানে অ্যাডমিন কর্তৃক সাময়িকভাবে বন্ধ আছে।' }, 403);
     }
     const body = await readJson<{
+      userId?: string;
       matchId?: string;
+      pick?: string;
       selection?: 'home' | 'draw' | 'away';
+      odds?: number;
       stake?: number;
     }>(req);
-    const match = db.sportsMatches.find((m) => m.id === body.matchId);
-    if (!match || match.status === 'FINISHED') {
-      return ok({ error: 'ম্যাচটি বেটিংয়ের জন্য খোলা নেই' }, 400);
+    const targetUserId = body.userId || auth.id;
+    if (auth.id !== targetUserId && !isAdminTier(auth.role)) {
+      return ok({ error: 'অনুমতি নেই!' }, 403);
     }
-    const stake = Number(body.stake || 0);
-    if (stake <= 0 || auth.balance < stake) {
+    const targetUser = db.users.find((u) => u.id === targetUserId) || (targetUserId === auth.id ? auth : undefined);
+    const match = db.sportsMatches.find((m) => m.id === body.matchId);
+    if (!targetUser || !match) {
+      return ok({ error: 'ইউজার বা ম্যাচ পাওয়া যায়নি' }, 404);
+    }
+    if (match.status === 'FINISHED') {
+      return ok({ error: 'এই ম্যাচটি ইতিমধ্যেই শেষ হয়ে গেছে! বেট নেওয়া বন্ধ।' }, 400);
+    }
+    const rawStake = Number(body.stake);
+    if (!Number.isFinite(rawStake) || rawStake < 10 || rawStake > 100000) {
+      return ok({ error: 'বেটের পরিমাণ ৳১০ থেকে ৳১,০০,০০০ এর মধ্যে হতে হবে।' }, 400);
+    }
+    const stake = Math.floor(rawStake);
+    if (targetUser.balance < stake) {
       return ok({ error: 'পর্যাপ্ত ব্যালেন্স নেই!' }, 400);
     }
-    const sel = body.selection || 'home';
-    const odds = sel === 'home' ? match.odds1 : sel === 'away' ? match.odds2 : match.oddsDraw || 2;
-    const teamLabel = sel === 'home' ? match.team1 : sel === 'away' ? match.team2 : 'Draw';
-    auth.balance = Number((auth.balance - stake).toFixed(2));
-    auth.turnover = Number(((auth.turnover || 0) + stake).toFixed(2));
+
+    const rawPick = String(body.pick || body.selection || '').trim();
+    const pickLower = rawPick.toLowerCase();
+    let verifiedOdds = Number(match.odds1);
+    let teamLabel = rawPick || match.team1;
+
+    if (pickLower === 'draw' || pickLower === 'x') {
+      if (!match.oddsDraw || match.oddsDraw <= 1) {
+        return ok({ error: 'এই ম্যাচে ড্র অপশন নেই।' }, 400);
+      }
+      verifiedOdds = Number(match.oddsDraw);
+      teamLabel = 'Draw';
+    } else if (
+      pickLower === 'away' ||
+      pickLower === '2' ||
+      rawPick === match.team2 ||
+      (match.team2 && pickLower.includes(match.team2.toLowerCase()))
+    ) {
+      verifiedOdds = Number(match.odds2);
+      teamLabel = rawPick && pickLower !== 'away' ? rawPick : match.team2;
+    } else if (
+      pickLower === 'home' ||
+      pickLower === '1' ||
+      rawPick === match.team1 ||
+      (match.team1 && pickLower.includes(match.team1.toLowerCase()))
+    ) {
+      verifiedOdds = Number(match.odds1);
+      teamLabel = rawPick && pickLower !== 'home' ? rawPick : match.team1;
+    } else {
+      return ok({ error: 'অবৈধ বেট অপশন!' }, 400);
+    }
+
+    targetUser.balance = Number((targetUser.balance - stake).toFixed(2));
+    targetUser.turnover = Number(((targetUser.turnover || 0) + stake).toFixed(2));
+    targetUser.requiredTurnover = Math.max(0, Number(((targetUser.requiredTurnover || 0) - stake).toFixed(2)));
+    targetUser.vipPoints = (targetUser.vipPoints || 0) + Math.floor(stake / 5);
+    const rebateRate = Number(db.settings.rebatePercent ?? 1.2) / 100;
+    targetUser.rebateClaimable = Number(((targetUser.rebateClaimable || 0) + stake * rebateRate).toFixed(2));
+
     const sb: SportsBetRecord = {
       id: `sbet-${Date.now()}`,
-      userId: auth.id,
-      username: auth.username,
+      userId: targetUser.id,
+      username: targetUser.username,
       matchId: match.id,
       matchTitle: `${match.team1} vs ${match.team2}`,
       pick: teamLabel,
-      odds,
+      odds: verifiedOdds,
       stake,
-      potentialPayout: Number((stake * odds).toFixed(2)),
+      potentialPayout: Math.floor(stake * verifiedOdds),
       status: 'pending',
       createdAt: new Date().toISOString(),
     };
     db.sportsBets.unshift(sb);
+
+    db.bets.unshift({
+      id: `bet-${Date.now()}`,
+      userId: targetUser.id,
+      username: targetUser.username,
+      gameId: match.id,
+      gameTitle: `${match.team1} vs ${match.team2} (${teamLabel})`,
+      betAmount: stake,
+      payout: 0,
+      multiplier: verifiedOdds,
+      createdAt: new Date().toISOString(),
+    });
+    if (db.bets.length > 300) db.bets = db.bets.slice(0, 300);
+
     await saveDb(env, db);
-    return ok({ user: sanitizeUser(auth), sportsBet: sb });
+    return ok({ user: sanitizeUser(targetUser), sportsBet: sb });
   }
 
   // ==================== SUPPORT CHAT ====================
@@ -1766,6 +2011,9 @@ export async function onRequest(context: CfContext): Promise<Response> {
   if (method === 'POST' && rawPath === '/gamecloud/launch') {
     const auth = await requireUser();
     if (auth instanceof Response) return auth;
+    if (auth.status === 'banned') {
+      return ok({ error: 'আপনার অ্যাকাউন্ট স্থগিত করা হয়েছে।' }, 403);
+    }
     const body = await readJson<{
       gameId?: string;
       providerCode?: string;
@@ -1777,6 +2025,12 @@ export async function onRequest(context: CfContext): Promise<Response> {
       return ok({ launched: false, reason: 'gamecloud_not_enabled' });
     }
     const game = db.games.find((g) => g.id === body.gameId);
+    if (!game && !body.gameCode) {
+      return ok({ error: 'গেমটি ক্যাটালগে পাওয়া যায়নি' }, 404);
+    }
+    if (game && game.active === false) {
+      return ok({ error: 'এই গেমটি বর্তমানে অ্যাডমিন কর্তৃক বন্ধ আছে।' }, 403);
+    }
     let gameUid = (body.gameCode || game?.gameCode || '').trim();
     let gameCodeRepaired = false;
     if (!/^[a-f0-9]{32}$/i.test(gameUid) && game?.title) {
@@ -2402,7 +2656,11 @@ export async function onRequest(context: CfContext): Promise<Response> {
 
     if (method === 'PUT' && rawPath === '/admin/settings') {
       const body = await readJson<Partial<SiteSettings>>(req);
-      db.settings = { ...db.settings, ...body };
+      const nextSettings: SiteSettings = { ...db.settings, ...body };
+      if (typeof nextSettings.globalGameRtp === 'number') {
+        nextSettings.globalGameRtp = Math.max(50, Math.min(99, Number(nextSettings.globalGameRtp.toFixed(1))));
+      }
+      db.settings = nextSettings;
       recordAuditLog(db, admin, 'SETTINGS_UPDATED', 'site_settings', 'Updated site configuration');
       await saveDb(env, db);
       return ok({ settings: db.settings });
@@ -2444,6 +2702,51 @@ export async function onRequest(context: CfContext): Promise<Response> {
         tx.status = 'rejected';
         if (tx.type === 'withdraw' && user) {
           user.balance = Number((user.balance + tx.amount).toFixed(2));
+        }
+      }
+      if (user) {
+        if (tx.type === 'deposit') {
+          pushUserNotification(db, {
+            userId: user.id,
+            title:
+              body.action === 'approve'
+                ? `Deposit Approved: +৳${tx.amount.toLocaleString()}`
+                : `Deposit Rejected: ৳${tx.amount.toLocaleString()}`,
+            titleBn:
+              body.action === 'approve'
+                ? `ডিপোজিট অনুমোদিত: +৳${tx.amount.toLocaleString()}`
+                : `ডিপোজিট বাতিল হয়েছে: ৳${tx.amount.toLocaleString()}`,
+            message:
+              body.action === 'approve'
+                ? `Your ${tx.method} deposit (${tx.trxId}) has been credited!${tx.bonusAmount ? ` Bonus +৳${tx.bonusAmount}` : ''}`
+                : `Your ${tx.method} deposit (${tx.trxId}) was rejected.`,
+            messageBn:
+              body.action === 'approve'
+                ? `আপনার ${tx.method} ডিপোজিট (${tx.trxId}) অনুমোদিত হয়েছে ও ব্যালেন্সে যোগ হয়েছে!${tx.bonusAmount ? ` বোনাস +৳${tx.bonusAmount}` : ''}`
+                : `আপনার ${tx.method} ডিপোজিট (${tx.trxId}) বাতিল করা হয়েছে।`,
+            type: 'deposit',
+          });
+        } else {
+          pushUserNotification(db, {
+            userId: user.id,
+            title:
+              body.action === 'approve'
+                ? `Withdrawal Paid: ৳${tx.amount.toLocaleString()}`
+                : `Withdrawal Rejected & Refunded`,
+            titleBn:
+              body.action === 'approve'
+                ? `উইথড্র সফল: ৳${tx.amount.toLocaleString()}`
+                : `উইথড্র বাতিল ও ব্যালেন্স ফেরত`,
+            message:
+              body.action === 'approve'
+                ? `Your ${tx.method} withdrawal of ৳${tx.amount.toLocaleString()} to ${tx.accountNumber} has been sent!`
+                : `Your ${tx.method} withdrawal of ৳${tx.amount.toLocaleString()} was rejected and refunded to wallet.`,
+            messageBn:
+              body.action === 'approve'
+                ? `আপনার ৳${tx.amount.toLocaleString()} উইথড্র (${tx.method} · ${tx.accountNumber}) পাঠানো হয়েছে!`
+                : `আপনার ৳${tx.amount.toLocaleString()} উইথড্র বাতিল হয়ে ওয়ালেটে ফেরত দেওয়া হয়েছে।`,
+            type: 'withdraw',
+          });
         }
       }
       recordAuditLog(db, admin, body.action === 'approve' ? 'TX_APPROVED' : 'TX_REJECTED', tx.trxId, `${tx.username} · ৳${tx.amount}`);
@@ -2575,6 +2878,39 @@ export async function onRequest(context: CfContext): Promise<Response> {
       db.games.unshift(created);
       await saveDb(env, db, { saveGames: true });
       return ok({ game: created, action: 'created' });
+    }
+
+    if (method === 'POST' && rawPath === '/admin/games/bulk-rtp') {
+      const body = await readJson<{ rtp?: number; applyToAllGames?: boolean }>(req);
+      const cleanRtp = Math.max(50, Math.min(99, Number(Number(body.rtp ?? 94).toFixed(1))));
+      db.settings.globalGameRtp = cleanRtp;
+      let updatedCount = 0;
+      if (body.applyToAllGames !== false) {
+        db.games.forEach((g) => {
+          g.rtp = cleanRtp;
+          updatedCount += 1;
+        });
+      }
+      recordAuditLog(db, admin, 'GAME_BULK_RTP', `RTP=${cleanRtp}%`, `Applied to ${updatedCount} games`);
+      await saveDb(env, db, { saveGames: body.applyToAllGames !== false });
+      return ok({ globalGameRtp: cleanRtp, updatedCount, settings: db.settings });
+    }
+
+    if (method === 'POST' && rawPath === '/admin/games/reorder-hot') {
+      const body = await readJson<{ orderedIds?: string[] }>(req);
+      if (!Array.isArray(body.orderedIds)) {
+        return ok({ error: 'orderedIds array required' }, 400);
+      }
+      const orderMap = new Map<string, number>();
+      body.orderedIds.forEach((id, idx) => orderMap.set(String(id), idx));
+      db.games.forEach((g) => {
+        if (orderMap.has(g.id)) {
+          g.hotOrder = orderMap.get(g.id);
+        }
+      });
+      recordAuditLog(db, admin, 'HOT_GAMES_REORDERED', 'hot_games', `Reordered ${body.orderedIds.length} hot games`);
+      await saveDb(env, db, { saveGames: true });
+      return ok({ ok: true });
     }
 
     const gameIdMatch = matchPath('/admin/games/:id', rawPath);
@@ -2837,6 +3173,27 @@ export async function onRequest(context: CfContext): Promise<Response> {
       }
       await saveDb(env, db);
       return ok({ message: msg });
+    }
+
+    const delMsgMatch = matchPath('/admin/support/message/:msgId', rawPath);
+    if (method === 'DELETE' && delMsgMatch) {
+      const target = db.supportMessages.find((m) => m.id === delMsgMatch.msgId);
+      if (!target) return ok({ error: 'Message not found' }, 404);
+      db.supportMessages = db.supportMessages.filter((m) => m.id !== delMsgMatch.msgId);
+      recordAuditLog(db, admin, 'SUPPORT_MSG_DELETED', target.username, `msgId=${delMsgMatch.msgId}`);
+      await saveDb(env, db);
+      return ok({ ok: true, deletedId: delMsgMatch.msgId });
+    }
+
+    const delThreadMatch = matchPath('/admin/support/thread/:userId', rawPath);
+    if (method === 'DELETE' && delThreadMatch) {
+      const targetUser = db.users.find((u) => u.id === delThreadMatch.userId);
+      const beforeCount = db.supportMessages.length;
+      db.supportMessages = db.supportMessages.filter((m) => m.userId !== delThreadMatch.userId);
+      const removedCount = beforeCount - db.supportMessages.length;
+      recordAuditLog(db, admin, 'SUPPORT_THREAD_CLEARED', targetUser?.username || delThreadMatch.userId, `Removed ${removedCount} messages`);
+      await saveDb(env, db);
+      return ok({ ok: true, removedCount });
     }
 
     // GameCloud Admin Config & Diagnostics

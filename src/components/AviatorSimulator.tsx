@@ -36,7 +36,9 @@ export const AviatorSimulator: React.FC<AviatorProps> = ({
 }) => {
   const [multiplier, setMultiplier] = useState(1.0);
   const [gameState, setGameState] = useState<'idle' | 'running' | 'crashed'>('idle');
-  const [betAmount, setBetAmount] = useState(100);
+  const [betAmountStr, setBetAmountStr] = useState('100');
+  const betAmount = parseInt(betAmountStr, 10) || 0;
+  const setBetAmountValue = (val: number) => setBetAmountStr(String(Math.max(10, Math.min(50000, val))));
   const [hasBet, setHasBet] = useState(false);
   const [hasCashedOut, setHasCashedOut] = useState(false);
   const [cashoutMultiplier, setCashoutMultiplier] = useState(0);
@@ -65,16 +67,21 @@ export const AviatorSimulator: React.FC<AviatorProps> = ({
   const settledRef = useRef<boolean>(false);
 
   const generateCrashPoint = () => {
-    const rtpFactor = Math.max(0.5, Math.min(1.2, rtp / 97));
+    const rtpFactor = Math.max(0.35, Math.min(1.2, rtp / 97));
+    const earlyCrashChance = Math.min(0.45, 0.04 + Math.max(0, (97 - rtp) * 0.008));
     const rand = Math.random();
-    if (rand < 0.04) return 1.0;
-    if (rand < 0.45) return parseFloat((1.1 + Math.random() * 0.9 * rtpFactor).toFixed(2));
-    if (rand < 0.75) return parseFloat((2.0 + Math.random() * 2.5 * rtpFactor).toFixed(2));
-    if (rand < 0.92) return parseFloat((4.5 + Math.random() * 6.0 * rtpFactor).toFixed(2));
-    return parseFloat((10.5 + Math.random() * 40.0 * rtpFactor).toFixed(2));
+    if (rand < earlyCrashChance) return 1.0;
+    if (rand < 0.45) return parseFloat((1.05 + Math.random() * 0.9 * rtpFactor).toFixed(2));
+    if (rand < 0.75) return parseFloat((1.8 + Math.random() * 2.5 * rtpFactor).toFixed(2));
+    if (rand < 0.92) return parseFloat((4.0 + Math.random() * 6.0 * rtpFactor).toFixed(2));
+    return parseFloat((10.0 + Math.random() * 35.0 * rtpFactor).toFixed(2));
   };
 
   const startRound = () => {
+    if (betAmount < 10) {
+      setErrorMessage(isBangla ? 'সর্বনিম্ন বেট ৳১০' : 'Minimum bet is ৳10');
+      return;
+    }
     if (userBalance < betAmount) {
       setErrorMessage(
         isBangla
@@ -470,25 +477,25 @@ export const AviatorSimulator: React.FC<AviatorProps> = ({
                 <div className="flex-1 flex items-center bg-[#001c25] border border-[#075a51] rounded-xl px-3 py-2">
                   <span className="text-[#ffe600] font-bold mr-1">৳</span>
                   <input
-                    type="number"
-                    min="10"
-                    max="50000"
-                    value={betAmount}
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="10"
+                    value={betAmountStr}
                     disabled={gameState === 'running'}
-                    onChange={(e) => setBetAmount(Math.max(10, parseInt(e.target.value) || 0))}
+                    onChange={(e) => setBetAmountStr(e.target.value.replace(/[^0-9]/g, ''))}
                     className="w-full bg-transparent font-mono text-base sm:text-lg font-bold text-white focus:outline-none"
                   />
                 </div>
                 <button
                   disabled={gameState === 'running'}
-                  onClick={() => setBetAmount((b) => Math.max(10, Math.floor(b / 2)))}
+                  onClick={() => setBetAmountValue(Math.floor((betAmount || 20) / 2))}
                   className="px-3 py-2.5 rounded-xl bg-[#013941] hover:bg-[#004e56] text-xs font-bold text-slate-300 disabled:opacity-50"
                 >
                   ½
                 </button>
                 <button
                   disabled={gameState === 'running'}
-                  onClick={() => setBetAmount((b) => Math.min(50000, b * 2))}
+                  onClick={() => setBetAmountValue((betAmount || 10) * 2)}
                   className="px-3 py-2.5 rounded-xl bg-[#013941] hover:bg-[#004e56] text-xs font-bold text-slate-300 disabled:opacity-50"
                 >
                   2X
@@ -500,7 +507,7 @@ export const AviatorSimulator: React.FC<AviatorProps> = ({
                   <button
                     key={amt}
                     disabled={gameState === 'running'}
-                    onClick={() => setBetAmount(amt)}
+                    onClick={() => setBetAmountValue(amt)}
                     className={`px-2.5 py-1 rounded-lg text-xs font-mono font-medium transition-colors ${
                       betAmount === amt
                         ? 'bg-[#ffe600] text-[#002632] font-black shadow-sm'

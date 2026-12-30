@@ -36,7 +36,9 @@ export const WithdrawModal: React.FC<WithdrawProps> = ({
     gateways[0] || null
   );
   const [accountNumber, setAccountNumber] = useState(boundWallet || userPhone || '');
-  const [amount, setAmount] = useState<number>(500);
+  const [amountStr, setAmountStr] = useState<string>('500');
+  const amount = parseInt(amountStr, 10) || 0;
+  const setAmountValue = (val: number) => setAmountStr(String(val));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [resultState, setResultState] = useState<{
     autoApproved: boolean;
@@ -115,7 +117,7 @@ export const WithdrawModal: React.FC<WithdrawProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/85 backdrop-blur-md">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 bg-black/85 backdrop-blur-md">
       <div className="relative w-full max-w-lg bg-[#002632] border-2 border-[#0b5d66] rounded-3xl overflow-hidden shadow-2xl my-auto">
         <div className="flex items-center justify-between px-5 py-4 bg-[#00352f] border-b border-[#0b5d66]">
           <div className="flex items-center gap-2.5">
@@ -187,7 +189,7 @@ export const WithdrawModal: React.FC<WithdrawProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setAmount(Math.floor(userBalance))}
+                onClick={() => setAmountValue(Math.floor(userBalance))}
                 className="px-3 py-1.5 rounded-lg bg-[#004e56] hover:bg-[#0f727c] text-xs font-bold text-white transition-colors"
               >
                 {isBangla ? 'সব নিন' : 'All Funds'}
@@ -282,11 +284,11 @@ export const WithdrawModal: React.FC<WithdrawProps> = ({
                 <div className="flex items-center bg-[#001c25] border border-[#075a51] rounded-xl px-3 py-2">
                   <span className="text-[#ffe600] font-bold mr-2 text-base">৳</span>
                   <input
-                    type="number"
-                    min={minWithdraw}
-                    max={maxWithdraw}
-                    value={amount}
-                    onChange={(e) => setAmount(parseInt(e.target.value) || 0)}
+                    type="text"
+                    inputMode="numeric"
+                    placeholder={String(minWithdraw)}
+                    value={amountStr}
+                    onChange={(e) => setAmountStr(e.target.value.replace(/[^0-9]/g, ''))}
                     className="w-full bg-transparent font-mono text-base font-bold text-white focus:outline-none"
                   />
                 </div>

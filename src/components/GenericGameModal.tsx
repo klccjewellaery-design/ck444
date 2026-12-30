@@ -6,6 +6,7 @@ import { sound } from '../utils/soundEffects';
 
 interface GameModalProps {
   game: GameItem;
+  rtp?: number;
   onClose: () => void;
   userBalance: number;
   onRecordBet: (
@@ -116,13 +117,18 @@ const FISH_SPECIES = [
 
 export const GenericGameModal: React.FC<GameModalProps> = ({
   game,
+  rtp,
   onClose,
   userBalance,
   onRecordBet,
   isBangla,
 }) => {
+  const effectiveRtp = Math.max(50, Math.min(99, rtp ?? game.rtp));
+  const rtpRatio = Math.max(0.4, Math.min(1.2, effectiveRtp / 97));
   const mode = getEngineMode(game);
-  const [bet, setBet] = useState(Math.max(10, game.minBet || 20));
+  const [betStr, setBetStr] = useState(String(Math.max(10, game.minBet || 20)));
+  const bet = parseInt(betStr, 10) || 0;
+  const setBetValue = (val: number) => setBetStr(String(val));
   const [isPlaying, setIsPlaying] = useState(false);
   const [lastWin, setLastWin] = useState<number | null>(null);
   const [statusMsg, setStatusMsg] = useState('');
@@ -213,7 +219,15 @@ export const GenericGameModal: React.FC<GameModalProps> = ({
       { key: 'lucky', label: 'LIGHTNING 12x', color: '#7c3aed', mult: 12 },
     ] as const;
 
-    const chosenIdx = Math.floor(Math.random() * segments.length);
+    let chosenIdx = Math.floor(Math.random() * segments.length);
+    if (segments[chosenIdx].key === wheelPick && Math.random() > rtpRatio) {
+      const losingIndices = segments
+        .map((s, i) => (s.key !== wheelPick ? i : -1))
+        .filter((i) => i >= 0);
+      if (losingIndices.length > 0) {
+        chosenIdx = losingIndices[Math.floor(Math.random() * losingIndices.length)];
+      }
+    }
     const segAngle = 360 / segments.length;
     const extraSpins = 360 * 4 + (360 - chosenIdx * segAngle - segAngle / 2);
     setWheelAngle((prev) => prev + extraSpins);
@@ -237,7 +251,7 @@ export const GenericGameModal: React.FC<GameModalProps> = ({
 
   // Play Cards (Dragon Tiger / Baccarat / Teen Patti / Andar Bahar / Holdem)
   const dealCards = () => {
-    if (userBalance < bet || isPlaying) return;
+    if (bet < 10 || userBalance < bet || isPlaying) return;
     setIsPlaying(true);
     setLastWin(null);
     setCardWinner(null);
@@ -247,14 +261,18 @@ export const GenericGameModal: React.FC<GameModalProps> = ({
     sound.playSpinTick();
 
     window.setTimeout(() => {
-      const c1 = drawRandomCard();
-      const c2 = drawRandomCard();
+      let c1 = drawRandomCard();
+      let c2 = drawRandomCard();
+      let winner: 'left' | 'tie' | 'right' =
+        c1.value > c2.value ? 'left' : c2.value > c1.value ? 'right' : 'tie';
+      if (winner === cardPick && Math.random() > rtpRatio) {
+        c1 = drawRandomCard();
+        c2 = drawRandomCard();
+        winner = c1.value > c2.value ? 'left' : c2.value > c1.value ? 'right' : 'tie';
+      }
       setLeftCard(c1);
       setRightCard(c2);
       setIsPlaying(false);
-
-      const winner: 'left' | 'tie' | 'right' =
-        c1.value > c2.value ? 'left' : c2.value > c1.value ? 'right' : 'tie';
       setCardWinner(winner);
 
       const won = winner === cardPick;
@@ -274,13 +292,17 @@ export const GenericGameModal: React.FC<GameModalProps> = ({
 
   // Play Fish Shoot
   const shootFish = (target: FishTarget) => {
+    if (bet < 10) {
+      setStatusMsg(isBangla ? 'সর্বনিম্ন বেট ৳১০' : 'Minimum bet is ৳10');
+      return;
+    }
     if (userBalance < bet) {
       setStatusMsg(isBangla ? 'অপর্যাপ্ত ব্যালেন্স!' : 'Insufficient balance!');
       return;
     }
     sound.playSpinTick();
-    // Catch rate inversely proportional to fish multiplier for balanced ~97% RTP feel
-    const catchChance = Math.min(0.62, 0.92 / target.mult);
+    // Catch rate scales proportionally with admin-configured effective RTP%
+    const catchChance = Math.min(0.65, (0.92 / target.mult) * rtpRatio);
     const caught = Math.random() < catchChance;
     const payout = caught ? bet * target.mult : 0;
 
@@ -319,32 +341,39 @@ export const GenericGameModal: React.FC<GameModalProps> = ({
     sound.playSpinTick();
 
     window.setTimeout(() => {
-      const balls = Array.from({ length: 6 }, () => Math.floor(Math.random() * 10));
+      let balls = Array.from({ length: 6 }, () => Math.floor(Math.random() * 10));
+      const evalLottery = (bArr: number[]) => {
+        const s = bArr.reduce((a, b) => a + b, 0);
+        const has7 = bArr.includes(7);
+        if (lotteryPick === 'big' && s >= 28) return { won: true, mult: 2, sum: s };
+        if (lotteryPick === 'small' && s < 28) return { won: true, mult: 2, sum: s };
+        if (lotteryPick === 'lucky7' && has7) {
+          return { won: true, mult: bArr.filter((b) => b === 7).length >= 2 ? 8 : 2.5, sum: s };
+        }
+        return { won: false, mult: 0, sum: s };
+      };
+      let res = evalLottery(balls);
+      if (res.won && rtpRatio < 1 && Math.random() > rtpRatio) {
+        // Re-draw up to 5 times toward a non-winning draw when RTP is reduced
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const alt = Array.from({ length: 6 }, () => Math.floor(Math.random() * 10));
+          const altRes = evalLottery(alt);
+          if (!altRes.won) {
+            balls = alt;
+            res = altRes;
+            break;
+          }
+        }
+      }
       setDrawnBalls(balls);
       setIsPlaying(false);
 
-      const sum = balls.reduce((a, b) => a + b, 0);
-      const hasSeven = balls.includes(7);
-      let won = false;
-      let mult = 0;
-
-      if (lotteryPick === 'big' && sum >= 28) {
-        won = true;
-        mult = 2;
-      } else if (lotteryPick === 'small' && sum < 28) {
-        won = true;
-        mult = 2;
-      } else if (lotteryPick === 'lucky7' && hasSeven) {
-        won = true;
-        mult = balls.filter((b) => b === 7).length >= 2 ? 8 : 2.5;
-      }
-
-      const payout = won ? Math.floor(bet * mult) : 0;
+      const payout = res.won ? Math.floor(bet * res.mult) : 0;
       finishOutcome(
         payout,
-        won
-          ? `6D Draw Sum ${sum} — Won ৳${payout.toLocaleString()}!`
-          : `6D Draw Sum ${sum} — Better luck next draw!`
+        res.won
+          ? `6D Draw Sum ${res.sum} — Won ৳${payout.toLocaleString()}!`
+          : `6D Draw Sum ${res.sum} — Better luck next draw!`
       );
     }, 900);
   };
@@ -358,12 +387,25 @@ export const GenericGameModal: React.FC<GameModalProps> = ({
     sound.playSpinTick();
 
     window.setTimeout(() => {
-      const a = Math.floor(Math.random() * 4);
-      const b = Math.floor(Math.random() * 4);
+      let a = Math.floor(Math.random() * 4);
+      let b = Math.floor(Math.random() * 4);
+      let winner: 'home' | 'draw' | 'away' = a > b ? 'home' : b > a ? 'away' : 'draw';
+      if (winner === matchPick && rtpRatio < 1 && Math.random() > rtpRatio) {
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const na = Math.floor(Math.random() * 4);
+          const nb = Math.floor(Math.random() * 4);
+          const nw: 'home' | 'draw' | 'away' = na > nb ? 'home' : nb > na ? 'away' : 'draw';
+          if (nw !== matchPick) {
+            a = na;
+            b = nb;
+            winner = nw;
+            break;
+          }
+        }
+      }
       setMatchScore({ a, b });
       setIsPlaying(false);
 
-      const winner: 'home' | 'draw' | 'away' = a > b ? 'home' : b > a ? 'away' : 'draw';
       const won = winner === matchPick;
       const mult = winner === 'draw' ? 3.2 : 2.1;
       const payout = won ? Math.floor(bet * mult) : 0;
@@ -420,7 +462,7 @@ export const GenericGameModal: React.FC<GameModalProps> = ({
                 {game.title} · <span className="text-[#ffe600] font-normal">{game.provider}</span>
               </h3>
               <p className="text-[10px] font-mono text-[#23ffc8]">
-                RTP {game.rtp}% · Max {game.maxMultiplier}
+                RTP {effectiveRtp}% · Max {game.maxMultiplier}
               </p>
             </div>
           </div>
@@ -706,12 +748,24 @@ export const GenericGameModal: React.FC<GameModalProps> = ({
             <span className="text-xs text-slate-300 font-medium mr-1">
               {isBangla ? 'বেট:' : 'Bet:'}
             </span>
+            <div className="flex items-center bg-[#001c25] border border-[#075a51] rounded-lg px-2 py-1 w-20">
+              <span className="text-[#ffe600] font-bold text-xs mr-1">৳</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                disabled={isPlaying}
+                value={betStr}
+                onChange={(e) => setBetStr(e.target.value.replace(/[^0-9]/g, ''))}
+                placeholder="20"
+                className="w-full bg-transparent font-mono text-xs font-bold text-white focus:outline-none"
+              />
+            </div>
             {[10, 20, 50, 100, 500].map((amt) => (
               <button
                 key={amt}
                 onClick={() => {
                   sound.playClick();
-                  setBet(amt);
+                  setBetValue(amt);
                 }}
                 className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-all ${
                   bet === amt
@@ -732,7 +786,7 @@ export const GenericGameModal: React.FC<GameModalProps> = ({
                 else if (mode === 'lottery') drawLottery();
                 else playQuickMatch();
               }}
-              disabled={isPlaying || userBalance < bet}
+              disabled={isPlaying || bet < 10 || userBalance < bet}
               className="w-full sm:w-auto px-8 py-3 ck-gold-btn text-xs sm:text-sm flex items-center justify-center gap-2 disabled:opacity-50"
             >
               {isPlaying ? (

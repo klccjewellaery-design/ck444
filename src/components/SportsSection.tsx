@@ -30,7 +30,8 @@ export const SportsSection: React.FC<SportsProps> = ({
   isBangla,
 }) => {
   const [selectedBet, setSelectedBet] = useState<BetSlipItem | null>(null);
-  const [betStake, setBetStake] = useState<number>(100);
+  const [betStakeStr, setBetStakeStr] = useState<string>('100');
+  const betStake = parseInt(betStakeStr, 10) || 0;
   const [betPlaced, setBetPlaced] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -299,10 +300,11 @@ export const SportsSection: React.FC<SportsProps> = ({
                 <div className="flex items-center bg-[#001c25] border border-[#075a51] rounded-xl px-2.5 py-1.5">
                   <span className="text-amber-400 font-bold mr-1 text-xs">৳</span>
                   <input
-                    type="number"
-                    min="50"
-                    value={betStake}
-                    onChange={(e) => setBetStake(parseInt(e.target.value) || 0)}
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="50"
+                    value={betStakeStr}
+                    onChange={(e) => setBetStakeStr(e.target.value.replace(/[^0-9]/g, ''))}
                     className="w-full bg-transparent font-mono text-sm font-bold text-white focus:outline-none"
                   />
                 </div>

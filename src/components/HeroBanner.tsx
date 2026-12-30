@@ -13,6 +13,8 @@ import {
   DailyWheelRealIcon,
 } from './RealIcons';
 
+import { DEFAULT_CATEGORY_MENU } from '../data/mockData';
+
 interface HeroProps {
   banners: BannerSlide[];
   settings: SiteSettings;
@@ -23,6 +25,18 @@ interface HeroProps {
   onOpenAnnouncements?: () => void;
   isBangla: boolean;
 }
+
+const CATEGORY_ICON_MAP: Record<string, React.ReactNode> = {
+  hot: <HotGamesIcon className="w-6 h-6" />,
+  slots: <Slots777Icon className="w-6 h-6" />,
+  live: <LiveCasinoIcon className="w-6 h-6" />,
+  cricket: <CricketRealIcon className="w-6 h-6" />,
+  sports: <CricketRealIcon className="w-6 h-6" />,
+  fishing: <FishingRealIcon className="w-6 h-6" />,
+  lottery: <LotteryRealIcon className="w-6 h-6" />,
+  my_games: <MyGamesRealIcon className="w-6 h-6" />,
+  daily_wheel: <DailyWheelRealIcon className="w-6 h-6" />,
+};
 
 export const HeroBanner: React.FC<HeroProps> = ({
   banners,
@@ -36,14 +50,14 @@ export const HeroBanner: React.FC<HeroProps> = ({
 }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const catScrollRef = useRef<HTMLDivElement | null>(null);
-  const catPausedRef = useRef(false);
-  const catResumeTimerRef = useRef<number | null>(null);
 
   const safeBanners = banners.length > 0 ? banners : [];
 
+  // Only auto-advance hero banner carousel on desktop/tablet (>=768px); mobile uses manual swipe/dots
   useEffect(() => {
     if (safeBanners.length <= 1) return;
     const timer = setInterval(() => {
+      if (typeof window !== 'undefined' && window.innerWidth < 768) return;
       setCurrentIndex((prev) => (prev + 1) % safeBanners.length);
     }, 5000);
     return () => clearInterval(timer);
@@ -55,55 +69,9 @@ export const HeroBanner: React.FC<HeroProps> = ({
     }
   }, [currentIndex, safeBanners.length]);
 
-  useEffect(() => {
-    const el = catScrollRef.current;
-    if (!el) return;
-    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-      return;
-    }
-
-    let rafId = 0;
-    let lastTime = performance.now();
-    const speedPxPerSec = 36;
-
-    const tick = (now: number) => {
-      const dt = Math.min((now - lastTime) / 1000, 0.05);
-      lastTime = now;
-
-      if (!catPausedRef.current && el.scrollWidth > el.clientWidth + 4) {
-        el.scrollLeft += speedPxPerSec * dt;
-        const halfWidth = el.scrollWidth / 2;
-        if (el.scrollLeft >= halfWidth) {
-          el.scrollLeft -= halfWidth;
-        }
-      }
-      rafId = requestAnimationFrame(tick);
-    };
-
-    rafId = requestAnimationFrame(tick);
-    return () => {
-      cancelAnimationFrame(rafId);
-      if (catResumeTimerRef.current) {
-        window.clearTimeout(catResumeTimerRef.current);
-      }
-    };
-  }, []);
-
-  const pauseCategoryAutoSlide = () => {
-    catPausedRef.current = true;
-    if (catResumeTimerRef.current) {
-      window.clearTimeout(catResumeTimerRef.current);
-      catResumeTimerRef.current = null;
-    }
-  };
-
-  const scheduleCategoryResume = (delayMs = 1800) => {
-    if (catResumeTimerRef.current) {
-      window.clearTimeout(catResumeTimerRef.current);
-    }
-    catResumeTimerRef.current = window.setTimeout(() => {
-      catPausedRef.current = false;
-    }, delayMs);
+  const scrollCategories = (dir: -1 | 1) => {
+    sound.playClick();
+    catScrollRef.current?.scrollBy({ left: dir * 240, behavior: 'smooth' });
   };
 
   const activeSlide = safeBanners[currentIndex];
@@ -116,21 +84,17 @@ export const HeroBanner: React.FC<HeroProps> = ({
       ? safeBanners[(currentIndex + 1) % safeBanners.length]
       : null;
 
-  const navStripItems: Array<{
-    id: CategoryId;
-    labelBn: string;
-    labelEn: string;
-    icon: React.ReactNode;
-  }> = [
-    { id: 'hot', labelBn: 'হট গেমস', labelEn: 'Hot Games', icon: <HotGamesIcon className="w-6 h-6" /> },
-    { id: 'slots', labelBn: 'স্লট', labelEn: 'Slots', icon: <Slots777Icon className="w-6 h-6" /> },
-    { id: 'live', labelBn: 'লাইভ ক্যাসিনো', labelEn: 'Live Casino', icon: <LiveCasinoIcon className="w-6 h-6" /> },
-    { id: 'cricket', labelBn: 'ক্রিকেট গেম', labelEn: 'Cricket Games', icon: <CricketRealIcon className="w-6 h-6" /> },
-    { id: 'fishing', labelBn: 'ফিশিং', labelEn: 'Fishing', icon: <FishingRealIcon className="w-6 h-6" /> },
-    { id: 'lottery', labelBn: 'লটারি', labelEn: 'Lottery', icon: <LotteryRealIcon className="w-6 h-6" /> },
-    { id: 'my_games', labelBn: 'মাই গেমস', labelEn: 'My Games', icon: <MyGamesRealIcon className="w-6 h-6" /> },
-    { id: 'daily_wheel', labelBn: 'ডেইলি হুইল', labelEn: 'Daily Wheel', icon: <DailyWheelRealIcon className="w-6 h-6" /> },
-  ];
+  const menuConfig =
+    Array.isArray(settings.categoryMenu) && settings.categoryMenu.length > 0
+      ? settings.categoryMenu.filter((item) => item.enabled !== false)
+      : DEFAULT_CATEGORY_MENU;
+
+  const navStripItems = menuConfig.map((item) => ({
+    id: item.id,
+    labelBn: item.labelBn,
+    labelEn: item.labelEn,
+    icon: CATEGORY_ICON_MAP[item.id] || <HotGamesIcon className="w-6 h-6" />,
+  }));
 
   const announcement = isBangla ? settings.announcementBn : settings.announcementEn;
 
@@ -328,24 +292,26 @@ export const HeroBanner: React.FC<HeroProps> = ({
       {/* Compact Jackpot Showcase nestled cleanly between Hero Banner & Category Strip */}
       {jackpotSlot && <div className="max-w-5xl mx-auto">{jackpotSlot}</div>}
 
-      {/* Auto-Sliding Category Nav Strip with Live Animated 3D RealIcons */}
-      <div className="max-w-5xl mx-auto">
+      {/* Manual Scrollable Category Nav Strip (No unwanted auto-slide on mobile) */}
+      <div className="max-w-5xl mx-auto flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => scrollCategories(-1)}
+          aria-label="Scroll categories left"
+          className="lg:hidden w-7 h-12 rounded-xl bg-[#04414a]/90 hover:bg-[#096471] border border-[#1aa0ab]/60 text-[#23ffc8] flex items-center justify-center shrink-0 active:scale-95 transition-transform"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+
         <div
           ref={catScrollRef}
-          onMouseEnter={pauseCategoryAutoSlide}
-          onMouseLeave={() => scheduleCategoryResume(600)}
-          onTouchStart={pauseCategoryAutoSlide}
-          onTouchEnd={() => scheduleCategoryResume(2200)}
-          onPointerDown={pauseCategoryAutoSlide}
-          onPointerUp={() => scheduleCategoryResume(2200)}
-          className="relative flex items-center justify-start lg:justify-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar py-1.5 scroll-auto touch-pan-x [mask-image:linear-gradient(to_right,transparent,black_4%,black_96%,transparent)] lg:[mask-image:none]"
+          className="flex-1 min-w-0 flex items-center justify-start lg:justify-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar py-1.5 scroll-smooth touch-pan-x"
         >
-          {/* First Track (visible on both mobile & desktop) */}
           {navStripItems.map((item) => {
             const isActive = activeCategory === item.id;
             return (
               <button
-                key={`cat-a-${item.id}`}
+                key={`cat-${item.id}`}
                 type="button"
                 onClick={() => {
                   sound.playClick();
@@ -362,31 +328,16 @@ export const HeroBanner: React.FC<HeroProps> = ({
               </button>
             );
           })}
-          {/* Seamless Duplicate Track (only on mobile/tablet so auto-slide loops cleanly with zero gap) */}
-          {navStripItems.map((item) => {
-            const isActive = activeCategory === item.id;
-            return (
-              <button
-                key={`cat-b-${item.id}`}
-                type="button"
-                aria-hidden="true"
-                tabIndex={-1}
-                onClick={() => {
-                  sound.playClick();
-                  onSelectCategory(item.id);
-                }}
-                className={`lg:hidden ck-tile-btn min-w-[78px] sm:min-w-[94px] h-[60px] sm:h-[64px] px-2 sm:px-2.5 py-1.5 flex flex-col items-center justify-center gap-1 shrink-0 cursor-pointer ${
-                  isActive ? 'active' : ''
-                }`}
-              >
-                <div className="ck-tile-icon">{item.icon}</div>
-                <span className="text-[10.5px] sm:text-[11px] font-bold whitespace-nowrap drop-shadow-sm">
-                  {isBangla ? item.labelBn : item.labelEn}
-                </span>
-              </button>
-            );
-          })}
         </div>
+
+        <button
+          type="button"
+          onClick={() => scrollCategories(1)}
+          aria-label="Scroll categories right"
+          className="lg:hidden w-7 h-12 rounded-xl bg-[#04414a]/90 hover:bg-[#096471] border border-[#1aa0ab]/60 text-[#23ffc8] flex items-center justify-center shrink-0 active:scale-95 transition-transform"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
       </div>
     </div>
   );

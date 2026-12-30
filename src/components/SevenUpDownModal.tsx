@@ -6,6 +6,7 @@ import { sound } from '../utils/soundEffects';
 interface SevenUpDownProps {
   onClose: () => void;
   userBalance: number;
+  rtp?: number;
   onRecordBet: (
     gameId: string,
     gameTitle: string,
@@ -52,13 +53,18 @@ const DiceFace: React.FC<{ value: number; rolling: boolean }> = ({ value, rollin
 export const SevenUpDownModal: React.FC<SevenUpDownProps> = ({
   onClose,
   userBalance,
+  rtp = 97.8,
   onRecordBet,
   isBangla,
 }) => {
+  const effectiveRtp = Math.max(50, Math.min(99, rtp));
+  const rtpRatio = Math.max(0.4, Math.min(1.2, effectiveRtp / 97));
   const [die1, setDie1] = useState(3);
   const [die2, setDie2] = useState(4);
   const [selectedPick, setSelectedPick] = useState<BetPick>('up');
-  const [stake, setStake] = useState(50);
+  const [stakeStr, setStakeStr] = useState('50');
+  const stake = parseInt(stakeStr, 10) || 0;
+  const setStakeValue = (val: number) => setStakeStr(String(val));
   const [rolling, setRolling] = useState(false);
   const [history, setHistory] = useState<Array<{ sum: number; d1: number; d2: number }>>([
     { sum: 7, d1: 3, d2: 4 },
@@ -91,9 +97,18 @@ export const SevenUpDownModal: React.FC<SevenUpDownProps> = ({
 
     setTimeout(async () => {
       clearInterval(rollInterval);
-      const final1 = 1 + Math.floor(Math.random() * 6);
-      const final2 = 1 + Math.floor(Math.random() * 6);
-      const total = final1 + final2;
+      let final1 = 1 + Math.floor(Math.random() * 6);
+      let final2 = 1 + Math.floor(Math.random() * 6);
+      let total = final1 + final2;
+      const wouldWin =
+        (selectedPick === 'down' && total <= 6) ||
+        (selectedPick === 'seven' && total === 7) ||
+        (selectedPick === 'up' && total >= 8);
+      if (wouldWin && Math.random() > rtpRatio) {
+        final1 = 1 + Math.floor(Math.random() * 6);
+        final2 = 1 + Math.floor(Math.random() * 6);
+        total = final1 + final2;
+      }
       setDie1(final1);
       setDie2(final2);
       setHistory((prev) => [{ sum: total, d1: final1, d2: final2 }, ...prev.slice(0, 9)]);
@@ -148,7 +163,7 @@ export const SevenUpDownModal: React.FC<SevenUpDownProps> = ({
                 {isBangla ? '৭ আপ ৭ ডাউন (7 Up 7 Down)' : '7 Up 7 Down Dice'}
               </h3>
               <p className="text-[11px] text-[#23ffc8] font-mono">
-                Wallet: ৳{userBalance.toLocaleString()} · RTP 97.8%
+                Wallet: ৳{userBalance.toLocaleString()} · RTP {effectiveRtp.toFixed(1)}%
               </p>
             </div>
           </div>
@@ -275,14 +290,26 @@ export const SevenUpDownModal: React.FC<SevenUpDownProps> = ({
 
           {/* Stake Controls */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center bg-[#001c25] border border-[#075a51] rounded-lg px-2.5 py-1.5 w-24 shrink-0">
+                <span className="text-[#ffe600] font-bold text-xs mr-1">৳</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  disabled={rolling}
+                  value={stakeStr}
+                  onChange={(e) => setStakeStr(e.target.value.replace(/[^0-9]/g, ''))}
+                  placeholder="50"
+                  className="w-full bg-transparent font-mono text-xs font-bold text-white focus:outline-none"
+                />
+              </div>
               {[10, 20, 50, 100, 500].map((amt) => (
                 <button
                   key={amt}
                   type="button"
                   disabled={rolling}
-                  onClick={() => setStake(amt)}
-                  className={`flex-1 py-1.5 rounded-lg text-xs font-mono font-bold transition-all ${
+                  onClick={() => setStakeValue(amt)}
+                  className={`flex-1 min-w-[44px] py-1.5 rounded-lg text-xs font-mono font-bold transition-all ${
                     stake === amt
                       ? 'bg-[#ffe600] text-[#421700]'
                       : 'bg-[#013941] border border-[#075a51] text-[#e0fff7]'

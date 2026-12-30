@@ -24,6 +24,7 @@ import type {
   BetRecord,
   BroadcastNotification,
   CategoryId,
+  CategoryMenuItem,
   DailyWheelState,
   GameCloudLedgerEntry,
   GameItem,
@@ -38,6 +39,7 @@ import type {
   SupportMessage,
   Transaction,
   UserAccount,
+  UserNotification,
   UserRole,
 } from './src/types';
 import {
@@ -107,6 +109,7 @@ interface DatabaseSchema {
   gameCloudBetIndex?: Record<string, { playerId: string; amount: number; gameCode?: string }>;
   auditLogs?: AdminAuditLog[];
   notifications?: BroadcastNotification[];
+  userNotifications?: UserNotification[];
 }
 
 const CURRENT_SCHEMA_VERSION = 14;
@@ -131,6 +134,39 @@ function recordUserDepositDate(user: UserAccount) {
     list.push(today);
   }
   user.depositDates = list.slice(-30);
+}
+
+function pushUserNotification(
+  targetDb: DatabaseSchema,
+  payload: Omit<UserNotification, 'id' | 'createdAt' | 'read'>
+) {
+  if (!Array.isArray(targetDb.userNotifications)) targetDb.userNotifications = [];
+  targetDb.userNotifications.unshift({
+    ...payload,
+    id: `unotif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    read: false,
+    createdAt: new Date().toISOString(),
+  });
+  if (targetDb.userNotifications.length > 300) {
+    targetDb.userNotifications = targetDb.userNotifications.slice(0, 300);
+  }
+}
+
+function sanitizeCategoryMenu(raw: unknown): CategoryMenuItem[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const cleaned: CategoryMenuItem[] = [];
+  const seen = new Set<string>();
+  for (const row of raw) {
+    if (!row || typeof row !== 'object') continue;
+    const id = String((row as CategoryMenuItem).id || '').trim() as CategoryId;
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const labelBn = String((row as CategoryMenuItem).labelBn || id).trim().slice(0, 40);
+    const labelEn = String((row as CategoryMenuItem).labelEn || id).trim().slice(0, 40);
+    const enabled = (row as CategoryMenuItem).enabled !== false;
+    cleaned.push({ id, labelBn, labelEn, enabled });
+  }
+  return cleaned.length > 0 ? cleaned : undefined;
 }
 
 function createInitialDb(): DatabaseSchema {
@@ -555,8 +591,26 @@ function recordAuditLog(
 // ==================== PASSWORD HASHING & SESSION TOKENS ====================
 const SESSION_COOKIE_NAME = 'ck44_session';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const SESSION_SECRET =
-  (process.env.SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+function loadOrCreateSessionSecret(): string {
+  const envSecret = (process.env.SESSION_SECRET || '').trim();
+  if (envSecret) return envSecret;
+  const secretFile = path.join(DATA_DIR, '.session_secret');
+  try {
+    if (fs.existsSync(secretFile)) {
+      const existing = fs.readFileSync(secretFile, 'utf-8').trim();
+      if (existing.length >= 32) return existing;
+    }
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(secretFile, generated, { mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
+}
+const SESSION_SECRET = loadOrCreateSessionSecret();
 
 function isPasswordHashed(value: string): boolean {
   return typeof value === 'string' && value.startsWith('scrypt:') && value.split(':').length === 3;
@@ -1201,6 +1255,9 @@ async function startServer() {
       }));
 
     const messages = db.supportMessages.filter((m) => m.userId === user.id);
+    const userNotifications = (db.userNotifications || [])
+      .filter((n) => n.userId === user.id)
+      .slice(0, 30);
 
     res.json({
       user: sanitizeUser(user),
@@ -1209,6 +1266,7 @@ async function startServer() {
       sportsBets,
       referredFriends,
       messages,
+      userNotifications,
     });
   });
 
@@ -1511,6 +1569,16 @@ async function startServer() {
     });
   });
 
+  app.post('/api/user/:id/notifications-read', (req, res) => {
+    const userId = String(req.params.id || '');
+    if (!Array.isArray(db.userNotifications)) db.userNotifications = [];
+    db.userNotifications.forEach((n) => {
+      if (n.userId === userId) n.read = true;
+    });
+    saveDb(db);
+    res.json({ ok: true });
+  });
+
   // Daily Wheel Info + Eligible Depositor/Bettor Pool + 3 Daily Prize Winners
   app.get('/api/daily-wheel', (_req, res) => {
     const today = getTodayDateKey();
@@ -1545,7 +1613,7 @@ async function startServer() {
 
     const authUser = getReqUser(req);
     const targetUserId = userId || authUser?.id;
-    if (!authUser || (authUser.id !== targetUserId && authUser.role !== 'admin')) {
+    if (!authUser || (authUser.id !== targetUserId && !isAdminTier(authUser.role))) {
       return res.status(403).json({ error: 'অনুমতি নেই!' });
     }
     const user = db.users.find((u) => u.id === targetUserId);
@@ -1629,6 +1697,22 @@ async function startServer() {
     }
 
     db.transactions.unshift(tx);
+    pushUserNotification(db, {
+      userId: user.id,
+      title: isAuto
+        ? `Deposit Approved: +৳${numAmount.toLocaleString()}`
+        : `Deposit Submitted: ৳${numAmount.toLocaleString()}`,
+      titleBn: isAuto
+        ? `ডিপোজিট সফল: +৳${numAmount.toLocaleString()}`
+        : `ডিপোজিট অনুরোধ জমা হয়েছে: ৳${numAmount.toLocaleString()}`,
+      message: isAuto
+        ? `${gateway.name} deposit (${cleanTrx}) credited to your wallet.${bonusAmount ? ` Bonus +৳${bonusAmount}` : ''}`
+        : `${gateway.name} deposit (${cleanTrx}) is waiting for Admin approval.`,
+      messageBn: isAuto
+        ? `${gateway.nameBn} ডিপোজিট (${cleanTrx}) আপনার ওয়ালেটে যোগ হয়েছে।${bonusAmount ? ` বোনাস +৳${bonusAmount}` : ''}`
+        : `${gateway.nameBn} ডিপোজিট (${cleanTrx}) অ্যাডমিন অনুমোদনের অপেক্ষায় রয়েছে।`,
+      type: 'deposit',
+    });
     saveDb(db);
     res.json({ transaction: tx, user: sanitizeUser(user), autoApproved: isAuto });
   });
@@ -1644,7 +1728,7 @@ async function startServer() {
 
     const authUser = getReqUser(req);
     const targetUserId = userId || authUser?.id;
-    if (!authUser || (authUser.id !== targetUserId && authUser.role !== 'admin')) {
+    if (!authUser || (authUser.id !== targetUserId && !isAdminTier(authUser.role))) {
       return res.status(403).json({ error: 'অনুমতি নেই!' });
     }
     const user = db.users.find((u) => u.id === targetUserId);
@@ -1700,6 +1784,22 @@ async function startServer() {
     };
 
     db.transactions.unshift(tx);
+    pushUserNotification(db, {
+      userId: user.id,
+      title: isAuto
+        ? `Withdrawal Completed: ৳${numAmount.toLocaleString()}`
+        : `Withdrawal Requested: ৳${numAmount.toLocaleString()}`,
+      titleBn: isAuto
+        ? `উইথড্র সফল হয়েছে: ৳${numAmount.toLocaleString()}`
+        : `উইথড্র অনুরোধ জমা হয়েছে: ৳${numAmount.toLocaleString()}`,
+      message: isAuto
+        ? `${gateway.name} payout to ${cleanAcct} is completed.`
+        : `${gateway.name} withdrawal to ${cleanAcct} is under Admin review.`,
+      messageBn: isAuto
+        ? `${gateway.nameBn} নম্বরে (${cleanAcct}) উইথড্র পাঠানো হয়েছে।`
+        : `${gateway.nameBn} নম্বরে (${cleanAcct}) উইথড্র অনুরোধ প্রক্রিয়াধীন আছে।`,
+      type: 'withdraw',
+    });
     saveDb(db);
     res.json({ transaction: tx, user: sanitizeUser(user), autoApproved: isAuto });
   });
@@ -1718,7 +1818,7 @@ async function startServer() {
       return res.status(403).json({ error: 'স্পোর্টস বেটিং বর্তমানে অ্যাডমিন কর্তৃক সাময়িকভাবে বন্ধ আছে।' });
     }
     const targetUserId = userId || authUser?.id;
-    if (!authUser || (authUser.id !== targetUserId && authUser.role !== 'admin')) {
+    if (!authUser || (authUser.id !== targetUserId && !isAdminTier(authUser.role))) {
       return res.status(403).json({ error: 'অনুমতি নেই!' });
     }
     const user = db.users.find((u) => u.id === targetUserId);
@@ -1809,7 +1909,7 @@ async function startServer() {
       return res.status(403).json({ error: 'লোকাল গেমস বর্তমানে অ্যাডমিন কর্তৃক সাময়িকভাবে বন্ধ আছে।' });
     }
     const targetUserId = userId || authUser?.id;
-    if (!authUser || (authUser.id !== targetUserId && authUser.role !== 'admin')) {
+    if (!authUser || (authUser.id !== targetUserId && !isAdminTier(authUser.role))) {
       return res.status(403).json({ error: 'অনুমতি নেই!' });
     }
     const user = db.users.find((u) => u.id === targetUserId);
@@ -2218,16 +2318,29 @@ async function startServer() {
       'dailyLoginBonusAmount',
       'jackpotPool',
       'maxLocalGamePayoutMultiplier',
+      'globalGameRtp',
     ];
     const sanitizedPatch: Record<string, unknown> = {};
     for (const [key, val] of Object.entries(body)) {
-      if (!(key in DEFAULT_SITE_SETTINGS) && key !== 'siteLogoUrl' && key !== 'requireGameCloudSecret') {
+      if (
+        !(key in DEFAULT_SITE_SETTINGS) &&
+        key !== 'siteLogoUrl' &&
+        key !== 'requireGameCloudSecret' &&
+        key !== 'globalGameRtp' &&
+        key !== 'categoryMenu'
+      ) {
         continue;
       }
-      if (allowedNumeric.includes(key as keyof SiteSettings)) {
+      if (key === 'categoryMenu') {
+        const cleanedMenu = sanitizeCategoryMenu(val);
+        if (cleanedMenu) sanitizedPatch[key] = cleanedMenu;
+      } else if (allowedNumeric.includes(key as keyof SiteSettings)) {
         const num = Number(val);
         if (Number.isFinite(num) && num >= 0) {
-          sanitizedPatch[key] = Number(num.toFixed(2));
+          sanitizedPatch[key] =
+            key === 'globalGameRtp'
+              ? Math.max(50, Math.min(99, Number(num.toFixed(1))))
+              : Number(num.toFixed(2));
         }
       } else {
         sanitizedPatch[key] = val;
@@ -2333,6 +2446,51 @@ async function startServer() {
       tx.status = 'rejected';
       if (tx.type === 'withdraw' && user) {
         user.balance = Number((user.balance + tx.amount).toFixed(2));
+      }
+    }
+    if (user) {
+      if (tx.type === 'deposit') {
+        pushUserNotification(db, {
+          userId: user.id,
+          title:
+            action === 'approve'
+              ? `Deposit Approved: +৳${tx.amount.toLocaleString()}`
+              : `Deposit Rejected: ৳${tx.amount.toLocaleString()}`,
+          titleBn:
+            action === 'approve'
+              ? `ডিপোজিট অনুমোদিত: +৳${tx.amount.toLocaleString()}`
+              : `ডিপোজিট বাতিল হয়েছে: ৳${tx.amount.toLocaleString()}`,
+          message:
+            action === 'approve'
+              ? `Your ${tx.method} deposit (${tx.trxId}) has been credited!${tx.bonusAmount ? ` Bonus +৳${tx.bonusAmount}` : ''}`
+              : `Your ${tx.method} deposit (${tx.trxId}) was rejected.${tx.note ? ` Note: ${tx.note}` : ''}`,
+          messageBn:
+            action === 'approve'
+              ? `আপনার ${tx.method} ডিপোজিট (${tx.trxId}) অনুমোদিত হয়েছে ও ব্যালেন্সে যোগ হয়েছে!${tx.bonusAmount ? ` বোনাস +৳${tx.bonusAmount}` : ''}`
+              : `আপনার ${tx.method} ডিপোজিট (${tx.trxId}) বাতিল করা হয়েছে। প্রয়োজনে লাইভ সাপোর্টে যোগাযোগ করুন।`,
+          type: 'deposit',
+        });
+      } else {
+        pushUserNotification(db, {
+          userId: user.id,
+          title:
+            action === 'approve'
+              ? `Withdrawal Paid: ৳${tx.amount.toLocaleString()}`
+              : `Withdrawal Rejected & Refunded`,
+          titleBn:
+            action === 'approve'
+              ? `উইথড্র সফল: ৳${tx.amount.toLocaleString()}`
+              : `উইথড্র বাতিল ও ব্যালেন্স ফেরত`,
+          message:
+            action === 'approve'
+              ? `Your ${tx.method} withdrawal of ৳${tx.amount.toLocaleString()} to ${tx.accountNumber} has been sent!`
+              : `Your ${tx.method} withdrawal of ৳${tx.amount.toLocaleString()} was rejected and refunded to wallet.`,
+          messageBn:
+            action === 'approve'
+              ? `আপনার ৳${tx.amount.toLocaleString()} উইথড্র (${tx.method} · ${tx.accountNumber}) পাঠানো হয়েছে!`
+              : `আপনার ৳${tx.amount.toLocaleString()} উইথড্র বাতিল হয়ে ওয়ালেটে ফেরত দেওয়া হয়েছে।`,
+          type: 'withdraw',
+        });
       }
     }
     recordAuditLog(
@@ -2536,6 +2694,44 @@ async function startServer() {
     recordAuditLog(actor, 'GAME_HOT_ADDED', newHotGame.title, `isHot=${desiredHot}`);
     saveDb(db);
     return res.json({ game: newHotGame, action: 'created' });
+  });
+
+  app.post('/api/admin/games/bulk-rtp', (req, res) => {
+    const actor = getReqUser(req);
+    const { rtp, applyToAllGames } = req.body as { rtp?: number; applyToAllGames?: boolean };
+    const cleanRtp = Math.max(50, Math.min(99, Number(Number(rtp ?? 94).toFixed(1))));
+    if (!Number.isFinite(cleanRtp)) {
+      return res.status(400).json({ error: 'Valid RTP percentage (50–99) required' });
+    }
+    db.settings.globalGameRtp = cleanRtp;
+    let updatedCount = 0;
+    if (applyToAllGames !== false) {
+      db.games.forEach((g) => {
+        g.rtp = cleanRtp;
+        updatedCount += 1;
+      });
+    }
+    recordAuditLog(actor, 'GAME_BULK_RTP', `RTP=${cleanRtp}%`, `Applied to ${updatedCount} games`);
+    saveDb(db);
+    res.json({ globalGameRtp: cleanRtp, updatedCount, settings: db.settings });
+  });
+
+  app.post('/api/admin/games/reorder-hot', (req, res) => {
+    const actor = getReqUser(req);
+    const { orderedIds } = req.body as { orderedIds?: string[] };
+    if (!Array.isArray(orderedIds)) {
+      return res.status(400).json({ error: 'orderedIds array required' });
+    }
+    const orderMap = new Map<string, number>();
+    orderedIds.forEach((id, index) => orderMap.set(String(id), index));
+    db.games.forEach((g) => {
+      if (orderMap.has(g.id)) {
+        g.hotOrder = orderMap.get(g.id);
+      }
+    });
+    recordAuditLog(actor, 'HOT_GAMES_REORDERED', 'hot_games', `Reordered ${orderedIds.length} hot games`);
+    saveDb(db);
+    res.json({ ok: true });
   });
 
   app.put('/api/admin/games/:id', (req, res) => {
@@ -2891,6 +3087,34 @@ async function startServer() {
     recordAuditLog(actor, 'SUPPORT_REPLY', user.username, cleanText.slice(0, 80) || '[Image Proof]');
     saveDb(db);
     res.json({ message: msg });
+  });
+
+  app.delete('/api/admin/support/message/:msgId', (req, res) => {
+    const actor = getReqUser(req);
+    const msgId = String(req.params.msgId || '').trim();
+    const target = db.supportMessages.find((m) => m.id === msgId);
+    if (!target) return res.status(404).json({ error: 'Message not found' });
+    db.supportMessages = db.supportMessages.filter((m) => m.id !== msgId);
+    recordAuditLog(actor, 'SUPPORT_MSG_DELETED', target.username, `msgId=${msgId}`);
+    saveDb(db);
+    res.json({ ok: true, deletedId: msgId });
+  });
+
+  app.delete('/api/admin/support/thread/:userId', (req, res) => {
+    const actor = getReqUser(req);
+    const userId = String(req.params.userId || '').trim();
+    const targetUser = db.users.find((u) => u.id === userId);
+    const beforeCount = db.supportMessages.length;
+    db.supportMessages = db.supportMessages.filter((m) => m.userId !== userId);
+    const removedCount = beforeCount - db.supportMessages.length;
+    recordAuditLog(
+      actor,
+      'SUPPORT_THREAD_CLEARED',
+      targetUser?.username || userId,
+      `Removed ${removedCount} messages`
+    );
+    saveDb(db);
+    res.json({ ok: true, removedCount });
   });
 
   // =========================================================================

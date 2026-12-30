@@ -44,7 +44,9 @@ export const DepositModal: React.FC<DepositProps> = ({
   const [selectedMethod, setSelectedMethod] = useState<PaymentGateway | null>(
     gateways[0] || null
   );
-  const [amount, setAmount] = useState<number>(500);
+  const [amountStr, setAmountStr] = useState<string>('500');
+  const amount = parseInt(amountStr, 10) || 0;
+  const setAmountValue = (val: number) => setAmountStr(String(val));
   const [bonusType, setBonusType] = useState<'welcome' | 'reload' | 'instant15' | 'none'>(
     initialPromoCode === 'RELOAD10'
       ? 'reload'
@@ -190,7 +192,7 @@ export const DepositModal: React.FC<DepositProps> = ({
   const turnoverMult = settings?.defaultTurnoverMultiplier ?? 1.1;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 bg-black/85 backdrop-blur-md overflow-y-auto">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 bg-black/85 backdrop-blur-md overflow-y-auto">
       <div className="relative w-full max-w-lg bg-[#002632] border-2 border-[#0b5d66] rounded-3xl overflow-hidden shadow-2xl my-auto">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 bg-[#00352f] border-b border-[#0b5d66]">
@@ -455,7 +457,7 @@ export const DepositModal: React.FC<DepositProps> = ({
                       <button
                         key={amt}
                         type="button"
-                        onClick={() => setAmount(amt)}
+                        onClick={() => setAmountValue(amt)}
                         className={`py-1.5 rounded-lg text-xs font-mono font-bold transition-all ${
                           amount === amt
                             ? 'bg-[#ffe600] text-[#002632] shadow-sm'
@@ -469,11 +471,11 @@ export const DepositModal: React.FC<DepositProps> = ({
                   <div className="flex items-center bg-[#001c25] border border-[#075a51] rounded-xl px-3 py-2">
                     <span className="text-[#ffe600] font-black mr-2 text-base">৳</span>
                     <input
-                      type="number"
-                      min={selectedMethod.minDeposit}
-                      max={selectedMethod.maxDeposit}
-                      value={amount}
-                      onChange={(e) => setAmount(parseInt(e.target.value) || 0)}
+                      type="text"
+                      inputMode="numeric"
+                      placeholder={String(selectedMethod.minDeposit)}
+                      value={amountStr}
+                      onChange={(e) => setAmountStr(e.target.value.replace(/[^0-9]/g, ''))}
                       className="w-full bg-transparent font-mono text-base font-bold text-white focus:outline-none"
                     />
                   </div>

@@ -366,7 +366,7 @@ export const AuthModal: React.FC<AuthProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto p-3 py-5 sm:p-4 bg-black/82 backdrop-blur-md">
+    <div className="fixed inset-0 z-[70] flex items-start sm:items-center justify-center overflow-y-auto p-3 py-5 sm:p-4 bg-black/82 backdrop-blur-md">
       <div className="relative my-auto w-full max-w-[440px] max-h-[94vh] overflow-y-auto rounded-[28px] bg-gradient-to-b from-[#01313a] via-[#00222a] to-[#001a20] border border-[#23ffc8]/40 shadow-[0_24px_80px_rgba(0,0,0,0.75),0_0_40px_rgba(35,255,200,0.12)]">
         {/* Top Glowing Accent Bar */}
         <div className="h-1.5 w-full bg-gradient-to-r from-[#23ffc8] via-[#ffe600] to-[#ff9500]" />

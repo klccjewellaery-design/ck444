@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -17,6 +17,7 @@ interface Props {
   busyId: string | null;
   onAction: (txId: string, action: 'approve' | 'reject', note?: string) => Promise<void>;
   onQuickAdjustUser: (userId: string, delta: number, label: string) => Promise<void>;
+  lockedView?: 'deposits' | 'withdrawals';
   isBangla: boolean;
 }
 
@@ -28,13 +29,20 @@ export const AdminDepositsWithdrawalsSection: React.FC<Props> = ({
   busyId,
   onAction,
   onQuickAdjustUser,
+  lockedView,
   isBangla,
 }) => {
-  const [subView, setSubView] = useState<SubView>('deposits');
+  const [subView, setSubView] = useState<SubView>(lockedView || 'deposits');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'completed' | 'rejected'>('all');
   const [search, setSearch] = useState('');
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [quickAmount, setQuickAmount] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (lockedView) {
+      setSubView(lockedView);
+    }
+  }, [lockedView]);
 
   const userMap = useMemo(() => {
     const m = new Map<string, UserAccount>();
@@ -134,54 +142,88 @@ export const AdminDepositsWithdrawalsSection: React.FC<Props> = ({
 
       {/* Dedicated Section Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-[#002632] border border-[#0b5d66] rounded-2xl p-2.5">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <button
-            type="button"
-            onClick={() => setSubView('deposits')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
-              subView === 'deposits'
-                ? 'bg-emerald-500 text-slate-950 shadow'
-                : 'bg-[#001c25] text-slate-300 hover:text-white'
-            }`}
-          >
-            <ArrowDownLeft className="w-3.5 h-3.5" />
-            <span>{isBangla ? 'ডিপোজিট সেকশন' : 'Deposits'}</span>
-            {stats.depPending > 0 && (
-              <span className="px-1.5 rounded-full bg-slate-950/30 text-[10px]">
-                {stats.depPending}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubView('withdrawals')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
-              subView === 'withdrawals'
-                ? 'bg-rose-500 text-white shadow'
-                : 'bg-[#001c25] text-slate-300 hover:text-white'
-            }`}
-          >
-            <ArrowUpRight className="w-3.5 h-3.5" />
-            <span>{isBangla ? 'উইথড্র সেকশন' : 'Withdrawals'}</span>
-            {stats.wdPending > 0 && (
-              <span className="px-1.5 rounded-full bg-black/30 text-[10px]">
-                {stats.wdPending}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubView('recent')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
-              subView === 'recent'
-                ? 'bg-[#ffe600] text-[#002632] shadow'
-                : 'bg-[#001c25] text-slate-300 hover:text-white'
-            }`}
-          >
-            <List className="w-3.5 h-3.5" />
-            <span>{isBangla ? 'রিসেন্ট A-to-Z' : 'Recent A-to-Z'}</span>
-          </button>
-        </div>
+        {lockedView ? (
+          <div className="flex items-center gap-2">
+            <span
+              className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 ${
+                lockedView === 'deposits'
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'bg-rose-500 text-white'
+              }`}
+            >
+              {lockedView === 'deposits' ? (
+                <>
+                  <ArrowDownLeft className="w-4 h-4" />
+                  <span>{isBangla ? 'ডিপোজিট সেকশন (আলাদা)' : 'Dedicated Deposit Section'}</span>
+                  {stats.depPending > 0 && (
+                    <span className="px-1.5 rounded-full bg-slate-950/25 text-[10px]">
+                      {stats.depPending}
+                    </span>
+                  )}
+                </>
+              ) : (
+                <>
+                  <ArrowUpRight className="w-4 h-4" />
+                  <span>{isBangla ? 'উইথড্র সেকশন (আলাদা)' : 'Dedicated Withdrawal Section'}</span>
+                  {stats.wdPending > 0 && (
+                    <span className="px-1.5 rounded-full bg-black/25 text-[10px]">
+                      {stats.wdPending}
+                    </span>
+                  )}
+                </>
+              )}
+            </span>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setSubView('deposits')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
+                subView === 'deposits'
+                  ? 'bg-emerald-500 text-slate-950 shadow'
+                  : 'bg-[#001c25] text-slate-300 hover:text-white'
+              }`}
+            >
+              <ArrowDownLeft className="w-3.5 h-3.5" />
+              <span>{isBangla ? 'ডিপোজিট সেকশন' : 'Deposits'}</span>
+              {stats.depPending > 0 && (
+                <span className="px-1.5 rounded-full bg-slate-950/30 text-[10px]">
+                  {stats.depPending}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubView('withdrawals')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
+                subView === 'withdrawals'
+                  ? 'bg-rose-500 text-white shadow'
+                  : 'bg-[#001c25] text-slate-300 hover:text-white'
+              }`}
+            >
+              <ArrowUpRight className="w-3.5 h-3.5" />
+              <span>{isBangla ? 'উইথড্র সেকশন' : 'Withdrawals'}</span>
+              {stats.wdPending > 0 && (
+                <span className="px-1.5 rounded-full bg-black/30 text-[10px]">
+                  {stats.wdPending}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubView('recent')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
+                subView === 'recent'
+                  ? 'bg-[#ffe600] text-[#002632] shadow'
+                  : 'bg-[#001c25] text-slate-300 hover:text-white'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+              <span>{isBangla ? 'রিসেন্ট A-to-Z' : 'Recent A-to-Z'}</span>
+            </button>
+          </div>
+        )}
 
         <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
           <div className="flex items-center gap-1.5 bg-[#001c25] border border-[#0b5d66] rounded-xl px-2.5 py-1.5 flex-1 sm:w-64">

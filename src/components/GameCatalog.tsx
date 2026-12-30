@@ -9,16 +9,17 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { CategoryId, GameItem } from '../types';
+import { CategoryId, GameItem, SiteSettings } from '../types';
 import type { PublicCatalogSummary } from '../utils/gameCloudCatalogMapper';
 import { dedupeProviderTitles, isUsableGameImageUrl } from '../utils/catalogMerge';
-import { PROVIDERS } from '../data/mockData';
+import { DEFAULT_CATEGORY_MENU, PROVIDERS } from '../data/mockData';
 import { sound } from '../utils/soundEffects';
 import { GamePosterArtwork } from './GamePosterArtwork';
 
 interface CatalogProps {
   games: GameItem[];
   catalogSummary?: PublicCatalogSummary | null;
+  settings?: SiteSettings;
   activeCategory: CategoryId;
   favorites: string[];
   onSelectCategory: (cat: CategoryId) => void;
@@ -238,6 +239,7 @@ const GameRowSection: React.FC<{
 export const GameCatalog: React.FC<CatalogProps> = ({
   games,
   catalogSummary,
+  settings,
   activeCategory,
   favorites,
   onSelectCategory,
@@ -256,7 +258,22 @@ export const GameCatalog: React.FC<CatalogProps> = ({
   const [remoteGames, setRemoteGames] = useState<GameItem[] | null>(null);
   const [remoteTotal, setRemoteTotal] = useState<number>(0);
   const [remoteLoading, setRemoteLoading] = useState<boolean>(false);
+  const providerScrollRef = useRef<HTMLDivElement | null>(null);
   const isServerPaginated = Boolean(catalogSummary?.paginated);
+
+  const orderedCategorySections = useMemo(() => {
+    const rawMenu =
+      Array.isArray(settings?.categoryMenu) && settings.categoryMenu.length > 0
+        ? settings.categoryMenu.filter((item) => item.enabled !== false)
+        : DEFAULT_CATEGORY_MENU;
+    return rawMenu
+      .filter((item) => item.id !== 'daily_wheel')
+      .map((item) => ({
+        id: item.id,
+        titleBn: item.labelBn,
+        titleEn: item.labelEn,
+      }));
+  }, [settings?.categoryMenu]);
 
   useEffect(() => {
     if (externalProviderCode) {
@@ -267,7 +284,7 @@ export const GameCatalog: React.FC<CatalogProps> = ({
       onExternalProviderHandled?.();
     }
   }, [externalProviderCode, onExternalProviderHandled]);
-  const PAGE_SIZE = 40;
+  const PAGE_SIZE = 20;
 
   useEffect(() => {
     if (selectedProviderCode !== 'ALL') {
@@ -563,47 +580,83 @@ export const GameCatalog: React.FC<CatalogProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-          {providerButtons.map((prov) => (
-            <button
-              key={prov.code}
-              onClick={() => {
-                sound.playClick();
-                setBrowseAllMode(false);
-                setSelectedProviderCode(prov.code);
-              }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
-                selectedProviderCode === prov.code
-                  ? 'bg-[#ffe600] text-[#421700] shadow-sm'
-                  : 'bg-[#013941] border border-[#0b5d66] text-[#e0fff7] hover:border-[#23ffc8]'
-              }`}
-            >
-              {prov.label}
-            </button>
-          ))}
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              sound.playClick();
+              providerScrollRef.current?.scrollBy({ left: -240, behavior: 'smooth' });
+            }}
+            aria-label="Scroll providers left"
+            className="w-7 h-8 rounded-lg bg-[#05444d] hover:bg-[#095964] border border-[#0b5d66] text-[#23ffc8] flex items-center justify-center shrink-0 transition-colors active:scale-95"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+
+          <div
+            ref={providerScrollRef}
+            className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 scroll-smooth touch-pan-x"
+          >
+            {providerButtons.map((prov) => (
+              <button
+                key={prov.code}
+                type="button"
+                onClick={() => {
+                  sound.playClick();
+                  setBrowseAllMode(false);
+                  setSelectedProviderCode(prov.code);
+                  setCurrentPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-all ${
+                  selectedProviderCode === prov.code
+                    ? 'bg-[#ffe600] text-[#421700] shadow-sm'
+                    : 'bg-[#013941] border border-[#0b5d66] text-[#e0fff7] hover:border-[#23ffc8]'
+                }`}
+              >
+                {prov.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              sound.playClick();
+              providerScrollRef.current?.scrollBy({ left: 240, behavior: 'smooth' });
+            }}
+            aria-label="Scroll providers right"
+            className="w-7 h-8 rounded-lg bg-[#05444d] hover:bg-[#095964] border border-[#0b5d66] text-[#23ffc8] flex items-center justify-center shrink-0 transition-colors active:scale-95"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
         </div>
       </div>
 
       {showSectionedView ? (
         <div className="space-y-7">
-          {/* Hot Games row first (matching video হট গেমস) */}
-          <GameRowSection
-            title={isBangla ? 'হট গেমস' : 'Hot Games'}
-            games={fullCatalog.filter((g) => g.isHot)}
-            favorites={favorites}
-            onToggleFavorite={onToggleFavorite}
-            onLaunchGame={onLaunchGame}
-            onMoreClick={() => setBrowseAllMode(true)}
-            isBangla={isBangla}
-          />
-
-          {/* Category rows */}
-          {SECTION_CONFIG.filter((s) => s.id !== 'hot').map((sec) => {
+          {orderedCategorySections.map((sec) => {
+            if (sec.id === 'hot') {
+              const hotGamesList = fullCatalog
+                .filter((g) => g.isHot)
+                .sort((a, b) => (a.hotOrder ?? 9999) - (b.hotOrder ?? 9999));
+              return (
+                <GameRowSection
+                  key={sec.id}
+                  title={isBangla ? sec.titleBn : sec.titleEn}
+                  games={hotGamesList}
+                  favorites={favorites}
+                  onToggleFavorite={onToggleFavorite}
+                  onLaunchGame={onLaunchGame}
+                  onMoreClick={() => setBrowseAllMode(true)}
+                  isBangla={isBangla}
+                />
+              );
+            }
             const catGames = fullCatalog.filter((g) =>
               sec.id === 'slots'
                 ? g.category === 'slots' || g.category === 'crash'
                 : sec.id === 'cricket'
-                ? g.category === 'cricket' || g.category === 'sports'
+                ? g.category === 'cricket' || g.category === 'sports' || g.category === 'esports'
                 : g.category === sec.id
             );
             return (
@@ -637,8 +690,12 @@ export const GameCatalog: React.FC<CatalogProps> = ({
                     ? 'প্রিয় স্লট গেম'
                     : 'Favorite Slots'
                   : isBangla
-                  ? SECTION_CONFIG.find((s) => s.id === activeCategory)?.titleBn || 'গেম তালিকা'
-                  : SECTION_CONFIG.find((s) => s.id === activeCategory)?.titleEn || 'Games'}
+                  ? orderedCategorySections.find((s) => s.id === activeCategory)?.titleBn ||
+                    SECTION_CONFIG.find((s) => s.id === activeCategory)?.titleBn ||
+                    'গেম তালিকা'
+                  : orderedCategorySections.find((s) => s.id === activeCategory)?.titleEn ||
+                    SECTION_CONFIG.find((s) => s.id === activeCategory)?.titleEn ||
+                    'Games'}
               </span>
               <span className="text-xs font-mono text-slate-400">({totalCount.toLocaleString()})</span>
             </h3>
@@ -729,56 +786,66 @@ export const GameCatalog: React.FC<CatalogProps> = ({
                 ))}
               </div>
 
-              {/* Numbered Page Pagination (< 1 2 3 ... >) matching 5-col grid */}
+              {/* Responsive Numbered Page Pagination (20 games/page, < Prev 1 2 3 ... Next >) */}
               {totalPages > 1 && (
-                <div className="flex flex-wrap items-center justify-center gap-1.5 pt-3">
-                  <button
-                    type="button"
-                    disabled={safePage <= 1}
-                    onClick={() => {
-                      sound.playClick();
-                      goToPage(Math.max(1, safePage - 1));
-                    }}
-                    className="w-8 h-8 rounded-lg bg-[#013941] border border-[#0b5d66] text-white flex items-center justify-center disabled:opacity-40 hover:border-[#23ffc8]"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 pt-3 border-t border-[#0b5d66]/60">
+                  <span className="text-[11px] font-mono text-[#23ffc8]">
+                    {isBangla
+                      ? `পৃষ্ঠা ${safePage} / ${totalPages} · প্রতি পৃষ্ঠায় ২০টি গেম (মোট ${totalCount.toLocaleString()})`
+                      : `Page ${safePage} of ${totalPages} · 20 games/page (${totalCount.toLocaleString()} total)`}
+                  </span>
 
-                  {paginationNumbers.map((item, idx) =>
-                    item === 'ellipsis' ? (
-                      <span key={`e-${idx}`} className="px-1.5 text-xs text-slate-400">
-                        ...
-                      </span>
-                    ) : (
-                      <button
-                        key={item}
-                        type="button"
-                        onClick={() => {
-                          sound.playClick();
-                          goToPage(item);
-                        }}
-                        className={`min-w-[32px] h-8 px-2 rounded-lg text-xs font-mono font-bold transition-all ${
-                          safePage === item
-                            ? 'bg-[#ffe600] text-[#421700] shadow'
-                            : 'bg-[#013941] border border-[#0b5d66] text-[#e0fff7] hover:border-[#23ffc8]'
-                        }`}
-                      >
-                        {item}
-                      </button>
-                    )
-                  )}
+                  <div className="flex flex-wrap items-center justify-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={safePage <= 1}
+                      onClick={() => {
+                        sound.playClick();
+                        goToPage(Math.max(1, safePage - 1));
+                      }}
+                      className="h-8 px-2.5 rounded-lg bg-[#013941] border border-[#0b5d66] text-white text-xs font-bold flex items-center gap-1 disabled:opacity-40 hover:border-[#23ffc8]"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                      <span className="hidden xs:inline">{isBangla ? 'আগে' : 'Prev'}</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    disabled={safePage >= totalPages}
-                    onClick={() => {
-                      sound.playClick();
-                      goToPage(Math.min(totalPages, safePage + 1));
-                    }}
-                    className="w-8 h-8 rounded-lg bg-[#013941] border border-[#0b5d66] text-white flex items-center justify-center disabled:opacity-40 hover:border-[#23ffc8]"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
+                    {paginationNumbers.map((item, idx) =>
+                      item === 'ellipsis' ? (
+                        <span key={`e-${idx}`} className="px-1.5 text-xs text-slate-400">
+                          ...
+                        </span>
+                      ) : (
+                        <button
+                          key={item}
+                          type="button"
+                          onClick={() => {
+                            sound.playClick();
+                            goToPage(item);
+                          }}
+                          className={`min-w-[32px] h-8 px-2 rounded-lg text-xs font-mono font-bold transition-all ${
+                            safePage === item
+                              ? 'bg-[#ffe600] text-[#421700] shadow'
+                              : 'bg-[#013941] border border-[#0b5d66] text-[#e0fff7] hover:border-[#23ffc8]'
+                          }`}
+                        >
+                          {item}
+                        </button>
+                      )
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={safePage >= totalPages}
+                      onClick={() => {
+                        sound.playClick();
+                        goToPage(Math.min(totalPages, safePage + 1));
+                      }}
+                      className="h-8 px-2.5 rounded-lg bg-[#013941] border border-[#0b5d66] text-[#ffe600] text-xs font-bold flex items-center gap-1 disabled:opacity-40 hover:border-[#ffe600]"
+                    >
+                      <span>{isBangla ? 'পরবর্তী' : 'Next'}</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               )}
             </>
