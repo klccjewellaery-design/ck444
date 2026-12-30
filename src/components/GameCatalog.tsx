@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Heart,
+  Image as ImageIcon,
   Play,
   Search,
   Sparkles,
@@ -249,6 +250,7 @@ export const GameCatalog: React.FC<CatalogProps> = ({
   const [selectedProviderCode, setSelectedProviderCode] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [browseAllMode, setBrowseAllMode] = useState(false);
+  const [officialArtOnly, setOfficialArtOnly] = useState(false);
   const [slotSubTab, setSlotSubTab] = useState<'all' | 'favorites'>('all');
   const [currentPage, setCurrentPage] = useState(1);
   const [remoteGames, setRemoteGames] = useState<GameItem[] | null>(null);
@@ -281,7 +283,7 @@ export const GameCatalog: React.FC<CatalogProps> = ({
     if (activeCategory !== 'hot') {
       setBrowseAllMode(false);
     }
-  }, [activeCategory, searchQuery]);
+  }, [activeCategory, searchQuery, officialArtOnly]);
 
   const fullCatalog = useMemo(() => dedupeProviderTitles(games), [games]);
 
@@ -345,6 +347,9 @@ export const GameCatalog: React.FC<CatalogProps> = ({
 
   const filteredGames = useMemo(() => {
     return activePool.filter((game) => {
+      if (officialArtOnly && !isUsableGameImageUrl(game.image)) {
+        return false;
+      }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         return (
@@ -372,12 +377,13 @@ export const GameCatalog: React.FC<CatalogProps> = ({
       if (activeCategory === 'crash') return game.category === 'crash';
       return game.category === activeCategory;
     });
-  }, [activePool, activeCategory, slotSubTab, selectedProviderCode, browseAllMode, searchQuery, favorites]);
+  }, [activePool, activeCategory, slotSubTab, selectedProviderCode, browseAllMode, officialArtOnly, searchQuery, favorites]);
 
   const showSectionedView =
     (activeCategory === 'hot' || activeCategory === 'daily_wheel') &&
     selectedProviderCode === 'ALL' &&
     !browseAllMode &&
+    !officialArtOnly &&
     !searchQuery.trim();
 
   // Fetch exact live page from /api/games when server catalog is large (>400 games)
@@ -394,7 +400,7 @@ export const GameCatalog: React.FC<CatalogProps> = ({
         const effCategory =
           slotSubTab === 'favorites' && activeCategory === 'slots'
             ? 'favorites'
-            : browseAllMode && selectedProviderCode === 'ALL'
+            : (browseAllMode || officialArtOnly) && selectedProviderCode === 'ALL'
             ? 'all'
             : activeCategory;
         const qs = new URLSearchParams({
@@ -404,6 +410,9 @@ export const GameCatalog: React.FC<CatalogProps> = ({
           provider: selectedProviderCode,
           search: searchQuery.trim(),
         });
+        if (officialArtOnly) {
+          qs.set('artOnly', '1');
+        }
         if (effCategory === 'favorites' && favorites.length > 0) {
           qs.set('favorites', favorites.join(','));
         }
@@ -432,6 +441,7 @@ export const GameCatalog: React.FC<CatalogProps> = ({
     activeCategory,
     slotSubTab,
     browseAllMode,
+    officialArtOnly,
     selectedProviderCode,
     searchQuery,
     currentPage,
@@ -506,7 +516,24 @@ export const GameCatalog: React.FC<CatalogProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                sound.playClick();
+                setOfficialArtOnly((prev) => !prev);
+                setCurrentPage(1);
+              }}
+              className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+                officialArtOnly
+                  ? 'bg-[#ffe600] text-[#421700] shadow'
+                  : 'bg-[#013941] border border-[#0b5d66] text-[#e0fff7] hover:border-[#23ffc8]'
+              }`}
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+              <span>{isBangla ? 'অরিজিনাল লোগো' : 'Official Logos'}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => {
@@ -652,6 +679,7 @@ export const GameCatalog: React.FC<CatalogProps> = ({
                 onClick={() => {
                   setSearchQuery('');
                   setBrowseAllMode(false);
+                  setOfficialArtOnly(false);
                   setSelectedProviderCode('ALL');
                   onSelectCategory('hot');
                 }}
@@ -677,6 +705,7 @@ export const GameCatalog: React.FC<CatalogProps> = ({
                 onClick={() => {
                   setSearchQuery('');
                   setSlotSubTab('all');
+                  setOfficialArtOnly(false);
                   setSelectedProviderCode('ALL');
                   onSelectCategory('hot');
                 }}

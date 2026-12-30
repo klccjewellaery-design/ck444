@@ -999,6 +999,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
       provider: url.searchParams.get('provider') || 'ALL',
       search: url.searchParams.get('search') || '',
       favorites: favs,
+      artOnly: url.searchParams.get('artOnly') === '1',
     });
     return ok(result);
   }

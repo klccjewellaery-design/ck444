@@ -961,6 +961,7 @@ async function startServer() {
       provider: String(req.query.provider || 'ALL'),
       search: String(req.query.search || ''),
       favorites: favs,
+      artOnly: String(req.query.artOnly || '') === '1',
     });
     res.json(result);
   });

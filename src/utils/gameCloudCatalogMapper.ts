@@ -807,6 +807,7 @@ export interface GamesQueryParams {
   provider?: string;
   search?: string;
   favorites?: string[];
+  artOnly?: boolean;
 }
 
 export function queryPaginatedGames(allGames: GameItem[] | undefined, params: GamesQueryParams) {
@@ -820,8 +821,12 @@ export function queryPaginatedGames(allGames: GameItem[] | undefined, params: Ga
   const providerCode = String(params.provider || 'ALL').trim().toUpperCase();
   const category = String(params.category || 'hot').trim().toLowerCase();
   const favSet = new Set(params.favorites || []);
+  const artOnly = Boolean(params.artOnly);
 
   const filtered = active.filter((game) => {
+    if (artOnly && !isUsableGameImageUrl(game.image)) {
+      return false;
+    }
     if (providerCode && providerCode !== 'ALL') {
       const gCode = String(game.providerCode || game.provider || '').trim().toUpperCase();
       if (gCode !== providerCode) return false;
