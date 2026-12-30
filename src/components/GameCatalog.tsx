@@ -9,7 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { CategoryId, GameItem } from '../types';
-import type { PublicCatalogSummary } from '../utils/gameCloudCatalogMapper';
+import { isUsableGameImageUrl, type PublicCatalogSummary } from '../utils/gameCloudCatalogMapper';
 import { PROVIDERS } from '../data/mockData';
 import { sound } from '../utils/soundEffects';
 import { GamePosterArtwork } from './GamePosterArtwork';
@@ -50,20 +50,23 @@ const PortraitGameCard: React.FC<{
     setImgFailed(false);
   }, [game.image]);
 
+  const hasUsableImage = isUsableGameImageUrl(game.image) && !imgFailed;
+
   return (
     <div
       onClick={() => {
         sound.playClick();
         onLaunch(game);
       }}
+      aria-label={game.title}
       className="group relative aspect-[3/4] w-full rounded-xl overflow-hidden border border-[#11727b] hover:border-[#ffe600] shadow-lg hover:shadow-[0_0_24px_rgba(255,230,0,0.3)] transition-all duration-300 cursor-pointer select-none bg-[#001d24]"
     >
       {/* Background artwork */}
-      {game.image && !imgFailed ? (
+      {hasUsableImage ? (
         <img
           key={game.image}
           src={game.image}
-          alt={game.title}
+          alt=""
           loading="lazy"
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}

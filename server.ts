@@ -55,6 +55,7 @@ import { buildCatalogAuditSummary, mergeCatalogGames } from './src/utils/catalog
 import {
   buildBootstrapGamesPayload,
   type GameCloudCatalogRow,
+  isPlaceholderImageUrl,
   mergeGameCloudCatalogChunk,
   normalizeCatalogProviders,
   queryPaginatedGames,
@@ -463,8 +464,15 @@ function loadDb(): DatabaseSchema {
     }
     const mergedNormal = mergeCatalogGames(parsed.games, DEFAULT_GAMES);
     const normNormal = normalizeCatalogProviders(mergedNormal.games);
-    if (mergedNormal.changed || normNormal.changed) {
-      parsed.games = normNormal.games;
+    let strippedAnyPlaceholder = false;
+    const cleanedGames = normNormal.games.map((g) => {
+      if (!isPlaceholderImageUrl(g.image)) return g;
+      strippedAnyPlaceholder = true;
+      const { image: _dropped, ...rest } = g;
+      return rest;
+    });
+    if (mergedNormal.changed || normNormal.changed || strippedAnyPlaceholder) {
+      parsed.games = cleanedGames;
       saveDb(parsed as DatabaseSchema);
     }
     return parsed as DatabaseSchema;
@@ -3373,7 +3381,7 @@ async function startServer() {
         actor,
         'GAMES_REPAIR_ACTIVATE_ALL',
         `activated:${repaired.activatedCount}`,
-        `activated=${repaired.activatedCount}, dupesRemoved=${repaired.duplicatesRemoved}, providersFixed=${repaired.providersNormalized}, categoriesFixed=${repaired.categoriesRepaired}, imagesInherited=${repaired.imagesInherited}`
+        `activated=${repaired.activatedCount}, dupesRemoved=${repaired.duplicatesRemoved}, providersFixed=${repaired.providersNormalized}, categoriesFixed=${repaired.categoriesRepaired}, imagesInherited=${repaired.imagesInherited}, placeholdersStripped=${repaired.placeholdersStripped}`
       );
       saveDb(db);
     }
@@ -3384,6 +3392,7 @@ async function startServer() {
       providersNormalized: repaired.providersNormalized,
       categoriesRepaired: repaired.categoriesRepaired,
       imagesInherited: repaired.imagesInherited,
+      placeholdersStripped: repaired.placeholdersStripped,
       local: buildCatalogAuditSummary(db.games || []),
     });
   });

@@ -2,6 +2,27 @@ import type { GameItem } from '../types';
 
 export const MD5_UID_RE = /^[a-f0-9]{32}$/i;
 
+const PLACEHOLDER_URL_RE =
+  /(images\.placeholders\.dev|via\.placeholder\.com|placeholder\.com|placehold\.co|placehold\.it|dummyimage\.com|fakeimg\.pl|picsum\.photos\/|ipsumimage)/i;
+
+export function isPlaceholderImageUrl(raw: unknown): boolean {
+  if (typeof raw !== 'string') return false;
+  const u = raw.trim();
+  if (!u) return false;
+  if (PLACEHOLDER_URL_RE.test(u)) return true;
+  if (/^data:image\/svg\+xml/i.test(u)) return true;
+  if (/[?&]text=/i.test(u) && /[?&](bgColor|textColor|width|height)=/i.test(u)) return true;
+  return false;
+}
+
+export function isUsableGameImageUrl(raw: unknown): boolean {
+  if (typeof raw !== 'string') return false;
+  const u = raw.trim();
+  if (!u || u === 'null' || u === 'undefined' || u === '-') return false;
+  if (isPlaceholderImageUrl(u)) return false;
+  return /^https:\/\//i.test(u) || u.startsWith('/assets/') || u.startsWith('/src/assets/');
+}
+
 export interface ProviderSummaryItem {
   name: string;
   code: string;
@@ -150,7 +171,7 @@ export function buildCatalogAuditSummary(games: GameItem[]): CatalogAuditSummary
     const codeRaw = String(g.gameCode || '').trim().toLowerCase();
     const isMd5 = MD5_UID_RE.test(codeRaw);
     if (isActive) activeGames += 1;
-    if (g.image && /^https:\/\//i.test(g.image.trim())) withImageGames += 1;
+    if (isUsableGameImageUrl(g.image)) withImageGames += 1;
     if (isMd5) {
       md5VerifiedGames += 1;
       if (seenMd5.has(codeRaw)) duplicateMd5Count += 1;

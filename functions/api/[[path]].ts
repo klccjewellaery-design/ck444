@@ -63,6 +63,7 @@ import { buildCatalogAuditSummary, mergeCatalogGames } from '../../src/utils/cat
 import {
   buildBootstrapGamesPayload,
   type GameCloudCatalogRow,
+  isPlaceholderImageUrl,
   mergeGameCloudCatalogChunk,
   normalizeCatalogProviders,
   queryPaginatedGames,
@@ -365,7 +366,11 @@ function createInitialDb(): EdgeDb {
 function mergeAndNormalizeGamesOnce(rawGames: GameItem[] | undefined): GameItem[] {
   const merged = mergeCatalogGames(rawGames, DEFAULT_GAMES);
   const norm = normalizeCatalogProviders(merged.games);
-  return norm.games;
+  return norm.games.map((g) => {
+    if (!isPlaceholderImageUrl(g.image)) return g;
+    const { image: _dropped, ...rest } = g;
+    return rest;
+  });
 }
 
 async function loadDb(env: CfEnv): Promise<EdgeDb> {
@@ -2930,7 +2935,12 @@ export async function onRequest(context: CfContext): Promise<Response> {
                 counts.set(name, cur);
                 sampledGames += 1;
                 for (const [k, v] of Object.entries(row)) {
-                  if (typeof v === 'string' && /^(https?:)?\/\//i.test(v.trim()) && /(img|image|thumb|logo|cover|banner|poster|icon|art|pic)/i.test(k)) {
+                  if (
+                    typeof v === 'string' &&
+                    /^(https?:)?\/\//i.test(v.trim()) &&
+                    !isPlaceholderImageUrl(v) &&
+                    /(img|image|thumb|logo|cover|banner|poster|icon|art|pic)/i.test(k)
+                  ) {
                     imagesSampled += 1;
                     break;
                   }
@@ -2987,7 +2997,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
           admin,
           'GAMES_REPAIR_ACTIVATE_ALL',
           `activated:${repaired.activatedCount}`,
-          `activated=${repaired.activatedCount}, dupesRemoved=${repaired.duplicatesRemoved}, providersFixed=${repaired.providersNormalized}, categoriesFixed=${repaired.categoriesRepaired}, imagesInherited=${repaired.imagesInherited}`
+          `activated=${repaired.activatedCount}, dupesRemoved=${repaired.duplicatesRemoved}, providersFixed=${repaired.providersNormalized}, categoriesFixed=${repaired.categoriesRepaired}, imagesInherited=${repaired.imagesInherited}, placeholdersStripped=${repaired.placeholdersStripped}`
         );
         await saveDb(env, db, { saveGames: true });
       }
@@ -2998,6 +3008,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
         providersNormalized: repaired.providersNormalized,
         categoriesRepaired: repaired.categoriesRepaired,
         imagesInherited: repaired.imagesInherited,
+        placeholdersStripped: repaired.placeholdersStripped,
         local: buildCatalogAuditSummary(db.games || []),
       });
     }

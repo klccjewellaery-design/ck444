@@ -1,5 +1,11 @@
 import type { CategoryId, GameItem } from '../types';
-import { MD5_UID_RE } from './catalogMerge';
+import {
+  isPlaceholderImageUrl,
+  isUsableGameImageUrl,
+  MD5_UID_RE,
+} from './catalogMerge';
+
+export { isPlaceholderImageUrl, isUsableGameImageUrl };
 
 export interface GameCloudCatalogRow {
   game_uid?: string;
@@ -201,7 +207,7 @@ function normalizeCandidateImageUrl(raw: unknown, baseOrigin?: string): string {
   } else if (baseOrigin && !/^https:\/\//i.test(u) && /\.(webp|png|jpg|jpeg|avif|gif)(\?.*)?$/i.test(u)) {
     u = `${baseOrigin.replace(/\/+$/, '')}/${u.replace(/^\/+/, '')}`;
   }
-  if (/^https:\/\//i.test(u)) return u;
+  if (/^https:\/\//i.test(u) && !isPlaceholderImageUrl(u)) return u;
   return '';
 }
 
@@ -360,7 +366,14 @@ export function mergeGameCloudCatalogChunk(
         existingGame.active = true;
         rowUpdated = true;
       }
-      if (!existingGame.image && img) {
+      if (isPlaceholderImageUrl(existingGame.image)) {
+        if (img) {
+          existingGame.image = img;
+        } else {
+          delete existingGame.image;
+        }
+        rowUpdated = true;
+      } else if (!existingGame.image && img) {
         existingGame.image = img;
         rowUpdated = true;
       }
@@ -490,6 +503,7 @@ export interface CatalogHealthRepairResult {
   providersNormalized: number;
   categoriesRepaired: number;
   imagesInherited: number;
+  placeholdersStripped: number;
 }
 
 function normalizeTitleKey(raw: string): string {
@@ -502,10 +516,11 @@ function normalizeTitleKey(raw: string): string {
 /**
  * Full one-click catalog repair:
  * - Activates all inactive/off games
+ * - Strips placeholder text-only image URLs (e.g. images.placeholders.dev)
  * - Removes duplicate MD5 gameCode entries (keeping the richest record)
  * - Unifies split provider short-codes (PP, PGS, PG, SG, BG, KA, MG, QT)
  * - Re-classifies generic synced games whose title clearly indicates fishing/live/crash/sports/lottery/poker
- * - Copies verified CDN logos from bundled flagship games if an identically named game lacks an image
+ * - Copies verified CDN logos from bundled flagship games if an identically named game lacks a usable image
  */
 export function repairCatalogHealth(
   games: GameItem[] | undefined,
@@ -520,6 +535,7 @@ export function repairCatalogHealth(
       providersNormalized: 0,
       categoriesRepaired: 0,
       imagesInherited: 0,
+      placeholdersStripped: 0,
     };
   }
 
@@ -528,12 +544,13 @@ export function repairCatalogHealth(
   let providersNormalized = 0;
   let categoriesRepaired = 0;
   let imagesInherited = 0;
+  let placeholdersStripped = 0;
 
   const verifiedByProvTitle = new Map<string, string>();
   const verifiedByTitle = new Map<string, string>();
   const registerVerified = (item: GameItem) => {
     const img = typeof item.image === 'string' ? item.image.trim() : '';
-    if (!/^https:\/\//i.test(img)) return;
+    if (!isUsableGameImageUrl(img)) return;
     const tKey = normalizeTitleKey(item.title);
     if (!tKey) return;
     const pKey = String(item.providerCode || item.provider || '').trim().toUpperCase();
@@ -553,10 +570,15 @@ export function repairCatalogHealth(
   const md5Index = new Map<string, number>();
 
   for (const raw of games) {
-    let g: GameItem = { ...raw };
+    const g: GameItem = { ...raw };
     if (g.active === false) {
       g.active = true;
       activatedCount += 1;
+    }
+
+    if (isPlaceholderImageUrl(g.image)) {
+      delete g.image;
+      placeholdersStripped += 1;
     }
 
     const pKey = String(g.provider || '').trim().toUpperCase();
@@ -577,8 +599,8 @@ export function repairCatalogHealth(
       }
     }
 
-    // Inherit verified CDN image if this game has none but shares normalized provider+title or exact title
-    if (!g.image || !/^https:\/\//i.test(g.image.trim())) {
+    // Inherit verified CDN image if this game lacks a usable image but shares normalized provider+title or exact title
+    if (!isUsableGameImageUrl(g.image)) {
       const tKey = normalizeTitleKey(g.title);
       const gProv = String(g.providerCode || g.provider || '').trim().toUpperCase();
       const matchedImg =
@@ -595,8 +617,8 @@ export function repairCatalogHealth(
       const existingIdx = md5Index.get(code);
       if (existingIdx !== undefined) {
         const cur = deduped[existingIdx];
-        const curScore = (cur.image ? 4 : 0) + (cur.isHot ? 2 : 0) + (cur.hasPlayableSim ? 1 : 0);
-        const newScore = (g.image ? 4 : 0) + (g.isHot ? 2 : 0) + (g.hasPlayableSim ? 1 : 0);
+        const curScore = (isUsableGameImageUrl(cur.image) ? 4 : 0) + (cur.isHot ? 2 : 0) + (cur.hasPlayableSim ? 1 : 0);
+        const newScore = (isUsableGameImageUrl(g.image) ? 4 : 0) + (g.isHot ? 2 : 0) + (g.hasPlayableSim ? 1 : 0);
         if (newScore > curScore) {
           deduped[existingIdx] = g;
         }
@@ -616,12 +638,14 @@ export function repairCatalogHealth(
       duplicatesRemoved > 0 ||
       providersNormalized > 0 ||
       categoriesRepaired > 0 ||
-      imagesInherited > 0,
+      imagesInherited > 0 ||
+      placeholdersStripped > 0,
     activatedCount,
     duplicatesRemoved,
     providersNormalized,
     categoriesRepaired,
     imagesInherited,
+    placeholdersStripped,
   };
 }
 
@@ -657,6 +681,12 @@ export function buildProviderCounts(activeGames: GameItem[]): CompactProviderCou
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
+function sanitizeGameForPublic(game: GameItem): GameItem {
+  if (!isPlaceholderImageUrl(game.image)) return game;
+  const { image: _dropped, ...rest } = game;
+  return rest;
+}
+
 /**
  * Returns a fast curated initial slice (~240 games max) plus full provider counts
  * so /api/bootstrap stays ~120KB instead of ~6MB when 15,000+ games are synced.
@@ -670,7 +700,7 @@ export function buildBootstrapGamesPayload(
 
   if (full || active.length <= 400) {
     return {
-      games: active,
+      games: active.map(sanitizeGameForPublic),
       catalogSummary: {
         totalGames: active.length,
         totalProviders: providers.length,
@@ -680,16 +710,16 @@ export function buildBootstrapGamesPayload(
     };
   }
 
-  // Prioritize flagship games (with image or isHot), then fill up to 240
+  // Prioritize flagship games (with usable real CDN image or isHot), then fill up to 240
   const prioritized: GameItem[] = [];
   const seen = new Set<string>();
   const add = (g: GameItem) => {
     if (prioritized.length >= 240 || seen.has(g.id)) return;
     seen.add(g.id);
-    prioritized.push(g);
+    prioritized.push(sanitizeGameForPublic(g));
   };
   for (const g of active) {
-    if (g.image) add(g);
+    if (isUsableGameImageUrl(g.image)) add(g);
   }
   for (const g of active) {
     if (g.isHot) add(g);
@@ -758,10 +788,10 @@ export function queryPaginatedGames(allGames: GameItem[] | undefined, params: Ga
     return game.category === category;
   });
 
-  // Sort games with real images & isHot first, with deterministic title tie-break
+  // Sort games with real usable CDN images & isHot first, with deterministic title tie-break
   const sorted = filtered.slice().sort((a, b) => {
-    const aScore = (a.image ? 2 : 0) + (a.isHot ? 1 : 0);
-    const bScore = (b.image ? 2 : 0) + (b.isHot ? 1 : 0);
+    const aScore = (isUsableGameImageUrl(a.image) ? 2 : 0) + (a.isHot ? 1 : 0);
+    const bScore = (isUsableGameImageUrl(b.image) ? 2 : 0) + (b.isHot ? 1 : 0);
     if (bScore !== aScore) return bScore - aScore;
     return a.title.localeCompare(b.title);
   });
@@ -772,7 +802,7 @@ export function queryPaginatedGames(allGames: GameItem[] | undefined, params: Ga
   const start = (safePage - 1) * limit;
 
   return {
-    games: sorted.slice(start, start + limit),
+    games: sorted.slice(start, start + limit).map(sanitizeGameForPublic),
     total,
     page: safePage,
     limit,

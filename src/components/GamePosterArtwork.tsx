@@ -150,22 +150,22 @@ function detectTheme(game: GameItem, hash: number): PosterTheme {
   if (/dragon|phoenix|jade|dynasty|emperor|lotus|koi|panda|bamboo|china|mahjong|orient|ming|yin|yang|samurai|lantern/.test(t)) return 'dragon';
   if (/monkey|ape|gorilla|kong|jungle|banana|safari|tiki|tribal|aztec|maya|inca|temple|totem|shaman|amazon/.test(t)) return 'monkey';
   if (/blood|vampire|dracula|gothic|witch|horror|haunt|ghost|demon|devil|skull|dark|shadow|curse|undead|zombie|phantom|nightmare|werewolf|fang|grave/.test(t)) return 'gothic';
-  if (/elvis|retro|disco|rock|jazz|guitar|vinyl|music|1960|1950|1970|1980|80s|party|funky|dance|dj|pop|cabaret|hollywood|glamour|fame|oscar|cinema|showtime|vegas/.test(t)) return 'retro';
+  if (/girl|lady|queen|princess|glamour|fame|oscar|cinema|hollywood|showtime|vegas|elvis|retro|disco|rock|jazz|guitar|vinyl|music|1960|1950|1970|1980|80s|party|funky|dance|dj|pop|cabaret/.test(t)) return 'retro';
   if (/book of|pharaoh|egypt|cleopatra|anubis|\bra\b|sphinx|pyramid|scarab|mummy|tomb|desert|nile|nefertiti/.test(t)) return 'egypt';
   if (/zeus|olympus|thunder|lightning|thor|storm|titan|athena|medusa|hercules|sparta|greek|valkyrie|odin|hades|apollo/.test(t)) return 'thunder';
   if (/candy|sweet|sugar|fruit|berry|cherry|guava|mango|melon|lemon|honey|cake|donut|jam|bonanza|gummy|peach|apple|orange|grape|strawberry/.test(t)) return 'sweet';
-  if (/wolf|tiger|lion|bear|buffalo|bull|eagle|falcon|rhino|leopard|panther|cobra|snake|horse|mustang|dragonfly|fox|owl|dog|cat|kitty|hound|stallion|jaguar/.test(t)) return 'beast';
-  if (/viking|knight|sword|blade|warrior|ninja|combat|fight|battle|mafia|gangster|bandit|outlaw|cowboy|sheriff|bounty|pirate|gun|revolver|sniper|heist/.test(t)) return 'warrior';
+  if (/wolf|tiger|lion|bear|buffalo|bull|eagle|falcon|rhino|leopard|panther|cobra|snake|horse|mustang|dragonfly|fox|owl|dog|cat|kitty|hound|stallion|jaguar|crow|raven|phoenix/.test(t)) return 'beast';
+  if (/viking|knight|sword|blade|warrior|ninja|combat|fight|battle|mafia|gangster|bandit|outlaw|cowboy|sheriff|bounty|pirate|gun|revolver|sniper|heist|hero|sinners|war/.test(t)) return 'warrior';
   if (/space|astro|galaxy|cosmic|planet|alien|orbit|rocket|jet|aviator|crash|fly|pilot|comet|meteor|starlight|nova|lunar|solar|mars|nebula|eclipse/.test(t)) return 'space';
   if (/poker|blackjack|baccarat|teen\s*patti|andar|bahar|rummy|hold'?em|spade|heart|bridge|solitaire/.test(t)) return 'cards';
   if (/roulette|wheel|crazy\s*time|monopoly|mega\s*ball|dream\s*catcher|spin/.test(t)) return 'wheel';
   if (/dice|sic\s*bo|craps|ludo|7up|7\s*up|domino/.test(t)) return 'dice';
-  if (/cricket|football|soccer|goal|cup|match|tennis|basketball|golf|race|derby|boxer|sport|penalty|wicket|baseball|hockey/.test(t)) return 'sports';
+  if (/cricket|football|soccer|goal|cup|match|tennis|basketball|golf|race|derby|boxer|sport|penalty|wicket|baseball|hockey|kickoff/.test(t)) return 'sports';
   if (/lottery|lotto|keno|bingo|scratch|draw|wingo/.test(t)) return 'lottery';
   if (/fire|flame|blaze|volcano|inferno|magma|chili|pepper|spicy|lava|burn|hot\s*spin|sun/.test(t)) return 'fire';
   if (/magic|wizard|fairy|elf|spell|genie|lamp|aladdin|wonderland|mystic|tarot|unicorn|crystal\s*ball|enchant|sorcer|star/.test(t)) return 'magic';
   if (/777|lucky\s*7|\b7\s+[a-z]|triple|classic|bell|bar|diamond|gem|ruby|emerald/.test(t)) return 'classic777';
-  if (/gold|cash|coin|bank|vault|money|rich|million|jackpot|treasure|wealth|fortune|royal|king|queen|prince|crown|jewel|piggy/.test(t)) return 'wealth';
+  if (/gold|cash|coin|bank|vault|money|rich|million|jackpot|treasure|wealth|fortune|royal|king|prince|crown|jewel|piggy|friend/.test(t)) return 'wealth';
 
   if (game.category === 'fishing') return 'ocean';
   if (game.category === 'live') return hash % 2 === 0 ? 'cards' : 'wheel';
@@ -360,6 +360,15 @@ const renderThemeCenterEmblem = (
         </g>
       );
     case 'retro':
+      if (variant === 1) {
+        return (
+          <g transform="translate(150 156)">
+            <polygon points="0,-68 58,-18 36,54 -36,54 -58,-18" fill="#18122b" stroke={accent} strokeWidth="4" strokeLinejoin="round" />
+            <polygon points="0,-46 38,-12 22,36 -22,36 -38,-12" fill={accent2} opacity="0.88" />
+            <polygon points="0,-24 18,-6 10,18 -10,18 -18,-6" fill="#ffffff" opacity="0.35" />
+          </g>
+        );
+      }
       return (
         <g transform="translate(150 156)">
           <circle r="66" fill="#111827" stroke={accent} strokeWidth="4" />
@@ -372,6 +381,16 @@ const renderThemeCenterEmblem = (
         </g>
       );
     case 'egypt':
+      if (variant === 1) {
+        return (
+          <g transform="translate(150 156)">
+            <circle r="64" fill="#2c1608" stroke={accent} strokeWidth="4" />
+            <ellipse cx="0" cy="4" rx="34" ry="42" fill={accent2} stroke="#fffbeb" strokeWidth="2.5" />
+            <path d="M-46 -10 Q-20 -36 0 -22 Q20 -36 46 -10" fill="none" stroke={accent} strokeWidth="5" strokeLinecap="round" />
+            <circle cx="0" cy="-26" r="10" fill={accent} />
+          </g>
+        );
+      }
       return (
         <g transform="translate(150 158)">
           <polygon points="0,-64 70,50 -70,50" fill="#2c1608" stroke={accent} strokeWidth="4.5" strokeLinejoin="round" />
@@ -382,6 +401,15 @@ const renderThemeCenterEmblem = (
         </g>
       );
     case 'thunder':
+      if (variant === 1) {
+        return (
+          <g transform="translate(150 156)">
+            <polygon points="0,-68 60,-34 60,34 0,68 -60,34 -60,-34" fill="#172554" stroke={accent} strokeWidth="4" />
+            <path d="M-24 -30 H24 L-12 6 H22 L-18 46" fill="none" stroke={accent} strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" />
+            <circle cx="0" cy="0" r="50" fill="none" stroke={accent2} strokeWidth="2" strokeDasharray="6 8" opacity="0.6" />
+          </g>
+        );
+      }
       return (
         <g transform="translate(150 156)">
           <circle r="64" fill="#172554" stroke={accent2} strokeWidth="3.5" opacity="0.9" />
@@ -390,6 +418,16 @@ const renderThemeCenterEmblem = (
         </g>
       );
     case 'sweet':
+      if (variant === 1) {
+        return (
+          <g transform="translate(150 156)">
+            <circle r="60" fill={accent2} stroke="#fffbeb" strokeWidth="4" />
+            <circle r="44" fill={accent} />
+            <circle r="28" fill="#fb7185" />
+            <circle r="12" fill="#fffbeb" />
+          </g>
+        );
+      }
       return (
         <g transform="translate(150 156)">
           <circle cx="-26" cy="14" r="28" fill={accent2} stroke="#fffbeb" strokeWidth="3" />
@@ -402,6 +440,17 @@ const renderThemeCenterEmblem = (
         </g>
       );
     case 'beast':
+      if (variant === 1) {
+        return (
+          <g transform="translate(150 156)">
+            <circle r="64" fill="#1c1917" stroke={accent} strokeWidth="4.5" />
+            <path d="M-42 -26 L-18 -50 L0 -28 L18 -50 L42 -26 L34 32 L0 52 L-34 32 Z" fill={accent2} stroke="#fffbeb" strokeWidth="2.5" strokeLinejoin="round" />
+            <circle cx="-16" cy="-4" r="6.5" fill={ink} />
+            <circle cx="16" cy="-4" r="6.5" fill={ink} />
+            <polygon points="0,8 -8,20 8,20" fill={ink} />
+          </g>
+        );
+      }
       return (
         <g transform="translate(150 156)">
           <polygon points="0,-68 58,-28 46,48 0,72 -46,48 -58,-28" fill="#1c1917" stroke={accent} strokeWidth="4" />

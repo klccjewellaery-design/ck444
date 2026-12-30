@@ -182,6 +182,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
         if (json.providersNormalized > 0) parts.push(`${json.providersNormalized} providers unified`);
         if (json.categoriesRepaired > 0) parts.push(`${json.categoriesRepaired} categories fixed`);
         if (json.imagesInherited > 0) parts.push(`${json.imagesInherited} logos inherited`);
+        if (json.placeholdersStripped > 0) parts.push(`${json.placeholdersStripped} placeholder banners cleaned`);
         showStatus(
           true,
           parts.length > 0
@@ -815,10 +816,13 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
               </p>
               {config?.lastSyncRowKeys && config.lastSyncRowKeys.length > 0 && (
                 <p className="text-[10px] text-slate-400 font-mono mt-1 break-all">
-                  Last API row fields: {config.lastSyncRowKeys.join(', ')} · Logos in API payload:{' '}
+                  Last API row fields: {config.lastSyncRowKeys.join(', ')} · Real non-placeholder logos in API payload:{' '}
                   <span className={(config.lastSyncImagesFound ?? 0) > 0 ? 'text-emerald-300' : 'text-amber-300'}>
                     {config.lastSyncImagesFound ?? 0}
                   </span>
+                  {(config.lastSyncImagesFound ?? 0) === 0
+                    ? ' (API returns placeholder text banners for unlisted titles — NagodJet themed covers are shown instead)'
+                    : ''}
                 </p>
               )}
             </div>

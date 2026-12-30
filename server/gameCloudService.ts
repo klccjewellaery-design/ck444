@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import type { GameCloudConfigPublic, GameItem } from '../src/types';
+import { isPlaceholderImageUrl } from '../src/utils/catalogMerge';
 
 export interface GameCloudServerConfig {
   enabled: boolean;
@@ -472,7 +473,12 @@ export async function fetchGameCloudProviderSummary(
           counts.set(name, cur);
           sampledGames += 1;
           for (const [k, v] of Object.entries(row)) {
-            if (typeof v === 'string' && /^(https?:)?\/\//i.test(v.trim()) && /(img|image|thumb|logo|cover|banner|poster|icon|art|pic)/i.test(k)) {
+            if (
+              typeof v === 'string' &&
+              /^(https?:)?\/\//i.test(v.trim()) &&
+              !isPlaceholderImageUrl(v) &&
+              /(img|image|thumb|logo|cover|banner|poster|icon|art|pic)/i.test(k)
+            ) {
               imagesSampled += 1;
               break;
             }
