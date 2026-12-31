@@ -546,7 +546,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '3,333x',
     hasPlayableSim: true,
     providerCode: 'JILI',
-    gameCode: '19bc7a9810483b7c036a9e82b74d1b28',
+    gameCode: '8c62471fd4e28c084a61811a3958f7a1',
     active: true,
   },
   {
@@ -756,7 +756,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '2,100x',
     hasPlayableSim: true,
     providerCode: 'REELKINGDOM',
-    gameCode: 'a1e2d7531a01882eb08df884ac2d6f3b',
+    gameCode: '327fa121c295ee87c7e2c60611d064bc',
     active: true,
   },
   {
@@ -777,7 +777,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '5,000x',
     hasPlayableSim: true,
     providerCode: 'REELKINGDOM',
-    gameCode: '7eec191ef363e4fc6f97f2c5a622af11',
+    gameCode: '0ea5af839234de02f6ddcf4c51f31f59',
     active: true,
   },
   {
@@ -987,7 +987,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '10,000x',
     hasPlayableSim: true,
     providerCode: 'HACKSAW',
-    gameCode: '2964fa4754bf32be5ba6ae3a7bd37bc1',
+    gameCode: 'ad2a575c900b7215317cb10ac5d0bf1b',
     active: true,
   },
   {
@@ -1008,7 +1008,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '12,500x',
     hasPlayableSim: true,
     providerCode: 'HACKSAW',
-    gameCode: '0a70b975abf56fd9aca336bfc06e037f',
+    gameCode: 'e4a0d6047814fe0fca50112a4f8eb146',
     active: true,
   },
   {
@@ -1545,7 +1545,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 10,
     maxMultiplier: '11.64x',
     providerCode: 'SPRIBE',
-    gameCode: 'fb20d21f04d607baf4f19268af77bcfa',
+    gameCode: '9dc7ac6155c5a19c1cc204853e426367',
     active: true,
   },
   {
@@ -1791,7 +1791,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 10,
     maxMultiplier: '50x',
     providerCode: 'SPRIBE',
-    gameCode: 'spribe_goal_pro',
+    gameCode: 'c68a515f0b3b10eec96cf6d33299f4e2',
     active: true,
   },
   {

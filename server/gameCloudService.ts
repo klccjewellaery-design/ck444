@@ -17,6 +17,10 @@ export interface GameCloudServerConfig {
   lastLaunchAt?: string;
   lastError?: string;
   lastErrorAt?: string;
+  lastCallbackAt?: string;
+  lastCallbackAction?: string;
+  lastCallbackPlayer?: string;
+  lastCallbackError?: string;
   lastSyncRowKeys?: string[];
   lastSyncImagesFound?: number;
   lastSyncSampleImage?: string;
@@ -174,6 +178,10 @@ export function toPublicGameCloudConfig(stored: GameCloudServerConfig): GameClou
     lastLaunchAt: stored.lastLaunchAt,
     lastError: stored.lastError,
     lastErrorAt: stored.lastErrorAt,
+    lastCallbackAt: stored.lastCallbackAt,
+    lastCallbackAction: stored.lastCallbackAction,
+    lastCallbackPlayer: stored.lastCallbackPlayer,
+    lastCallbackError: stored.lastCallbackError,
     lastSyncRowKeys: stored.lastSyncRowKeys,
     lastSyncImagesFound: stored.lastSyncImagesFound,
     lastSyncSampleImage: stored.lastSyncSampleImage,
@@ -255,13 +263,33 @@ export async function lookupGameCloudUidByTitle(
     const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
     const nTitle = norm(cleanTitle);
     const nProv = norm(providerHint || '');
+    const BDT_PREFERRED_PROVS = new Set([
+      'jili', 'pp', 'pgsoft', 'spribe', 'tada', 'ka', 'qt', 'rubyplay', 'hacksawworld',
+      'habanero', 'evoplayasia', 'bng', 'boominggames', 'creedroomz', 'onlyplay', 'ezugi',
+      'playson', 'smartsoft', 'fachai', 'inout', 'vivo', 'sexy', 'sa', 'dream', 'bti', 'cmd',
+    ]);
     const pick =
       arr.find(
         (x) =>
           x.status === 1 &&
           !String(x.provider_name || '').toLowerCase().includes('sweep') &&
           norm(x.game_name || '') === nTitle &&
+          BDT_PREFERRED_PROVS.has(norm(x.provider_name || '')) &&
           (!nProv || norm(x.provider_name || '').includes(nProv))
+      ) ||
+      arr.find(
+        (x) =>
+          x.status === 1 &&
+          !String(x.provider_name || '').toLowerCase().includes('sweep') &&
+          norm(x.game_name || '') === nTitle &&
+          (!nProv || norm(x.provider_name || '').includes(nProv))
+      ) ||
+      arr.find(
+        (x) =>
+          x.status === 1 &&
+          !String(x.provider_name || '').toLowerCase().includes('sweep') &&
+          norm(x.game_name || '').includes(nTitle) &&
+          BDT_PREFERRED_PROVS.has(norm(x.provider_name || ''))
       ) ||
       arr.find(
         (x) =>
@@ -452,7 +480,7 @@ export async function fetchGameCloudProviderSummary(
         const json = (await res.json()) as {
           data?: Array<Record<string, unknown> & { provider_name?: string; status?: number }>;
           meta?: { total?: number; last_page?: number };
-          pagination?: { total?: number; total_pages?: number; last_page?: number };
+          pagination?: { total?: number; pages?: number; total_pages?: number; last_page?: number };
           total?: number;
         };
         const rows = Array.isArray(json.data) ? json.data : [];
@@ -486,7 +514,10 @@ export async function fetchGameCloudProviderSummary(
         }
 
         const lastPage =
-          json.meta?.last_page || json.pagination?.last_page || json.pagination?.total_pages;
+          json.meta?.last_page ||
+          json.pagination?.last_page ||
+          json.pagination?.total_pages ||
+          json.pagination?.pages;
         if (rows.length < 500 || (typeof lastPage === 'number' && page >= lastPage)) {
           break;
         }
@@ -594,7 +625,7 @@ export async function fetchGameCloudCatalogPage(
       const json = (await res.json()) as {
         data?: Array<Record<string, unknown>>;
         meta?: { total?: number; last_page?: number };
-        pagination?: { total?: number; total_pages?: number; last_page?: number };
+        pagination?: { total?: number; pages?: number; total_pages?: number; last_page?: number };
         total?: number;
       };
       const rows = Array.isArray(json.data) ? json.data : [];
@@ -607,7 +638,10 @@ export async function fetchGameCloudCatalogPage(
           ? json.pagination.total
           : undefined;
       const lastPage =
-        json.meta?.last_page || json.pagination?.last_page || json.pagination?.total_pages;
+        json.meta?.last_page ||
+        json.pagination?.last_page ||
+        json.pagination?.total_pages ||
+        json.pagination?.pages;
       const hasMore =
         rows.length >= safeLimit && (typeof lastPage !== 'number' || safePage < lastPage);
 

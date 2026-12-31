@@ -354,6 +354,34 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
     }
   };
 
+  const handleTestCallback = async () => {
+    setBusy('test_callback');
+    sound.playClick();
+    try {
+      const res = await authFetch('/api/admin/gamecloud/test-callback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playerId: testPlayerId }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        showStatus(false, json.error || 'Wallet callback self-check failed');
+      } else {
+        if (json.config) setConfig(json.config);
+        sound.playWin();
+        showStatus(
+          true,
+          `Callback Wallet Verified! Player ${json.username} (${json.playerId}) balance = ৳${Number(json.balance).toLocaleString()}`
+        );
+        await loadData();
+      }
+    } catch {
+      showStatus(false, 'Network error testing seamless wallet callback');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const handleTestLaunch = async () => {
     setBusy('test_launch');
     sound.playClick();
@@ -709,15 +737,41 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
               className="w-full px-2.5 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#ffe600] font-mono"
             />
           </div>
-          <button
-            type="button"
-            onClick={() => void handleTestLaunch()}
-            disabled={busy === 'test_launch'}
-            className="w-full ck-gold-btn py-2 text-xs"
-          >
-            {busy === 'test_launch' ? 'Testing Launch API...' : 'Run Test Launch'}
-          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => void handleTestLaunch()}
+              disabled={busy !== null}
+              className="flex-1 ck-gold-btn py-2 text-xs"
+            >
+              {busy === 'test_launch' ? 'Testing Launch...' : 'Test Launch'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleTestCallback()}
+              disabled={busy !== null}
+              className="px-3 py-2 rounded-xl bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-400/50 text-emerald-200 text-xs font-bold cursor-pointer"
+              title="গেম ব্যালেন্স কলব্যাক অ্যাকাউন্ট ব্যালেন্সের সাথে মিলছে কিনা যাচাই করুন"
+            >
+              {busy === 'test_callback' ? 'Checking...' : 'Verify Wallet Sync'}
+            </button>
+          </div>
         </div>
+        {(config?.lastCallbackAt || config?.lastCallbackError) && (
+          <div className="p-2.5 rounded-xl bg-[#001f26] border border-[#075a51] text-[11px] flex flex-wrap items-center justify-between gap-2">
+            <span className="text-slate-300">
+              Last Callback:{' '}
+              <strong className="text-[#23ffc8]">{config.lastCallbackAction || 'balance'}</strong>{' '}
+              ({config.lastCallbackPlayer || '—'}) ·{' '}
+              {config.lastCallbackAt ? new Date(config.lastCallbackAt).toLocaleString() : '—'}
+            </span>
+            {config.lastCallbackError ? (
+              <span className="text-rose-300 font-mono">{config.lastCallbackError}</span>
+            ) : (
+              <span className="text-emerald-300 font-bold">Wallet Sync OK</span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* 4. Seamless Wallet Ledger & Totals */}

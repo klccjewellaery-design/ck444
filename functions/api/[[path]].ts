@@ -112,6 +112,10 @@ interface GameCloudServerConfig {
   lastLaunchAt?: string;
   lastError?: string;
   lastErrorAt?: string;
+  lastCallbackAt?: string;
+  lastCallbackAction?: string;
+  lastCallbackPlayer?: string;
+  lastCallbackError?: string;
   lastSyncRowKeys?: string[];
   lastSyncImagesFound?: number;
   lastSyncSampleImage?: string;
@@ -909,6 +913,10 @@ function toPublicGameCloud(stored: GameCloudServerConfig, env: CfEnv): GameCloud
     lastLaunchAt: stored.lastLaunchAt,
     lastError: stored.lastError,
     lastErrorAt: stored.lastErrorAt,
+    lastCallbackAt: stored.lastCallbackAt,
+    lastCallbackAction: stored.lastCallbackAction,
+    lastCallbackPlayer: stored.lastCallbackPlayer,
+    lastCallbackError: stored.lastCallbackError,
     lastSyncRowKeys: stored.lastSyncRowKeys,
     lastSyncImagesFound: stored.lastSyncImagesFound,
     lastSyncSampleImage: stored.lastSyncSampleImage,
@@ -2105,18 +2113,29 @@ export async function onRequest(context: CfContext): Promise<Response> {
         if (shouldSave) {
           await saveDb(env, db, { saveGames: gameCodeRepaired });
         }
-        return ok({ launched: true, launchUrl: resp.game_launch_url, gameUid, provider: 'gamecloud' });
+        return ok({
+          launched: true,
+          launchUrl: resp.game_launch_url,
+          gameUid,
+          provider: 'gamecloud',
+          playerBalance: Number(auth.balance.toFixed(2)),
+          mode: creds.mode,
+          currencyCode: creds.currencyCode,
+        });
       }
       const rawSnippet = rawText
         ? rawText.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140)
         : '';
-      const errReason =
+      const rawErr =
         resp.message ||
         resp.error ||
         resp.msg ||
         resp.detail ||
         `HTTP ${upstream.status}: ${rawSnippet || 'Launch unavailable'}`;
-      const nextErr = `[${gameUid}] ${errReason}`;
+      const errReason = /currency is not supported|please use \[/i.test(rawErr)
+        ? `এই গেমের প্রোভাইডারটি বর্তমানে ${creds.currencyCode} কারেন্সিতে সাপোর্টেড নয় (${rawErr})`
+        : rawErr;
+      const nextErr = `[${gameUid}] ${rawErr}`;
       if (gameCodeRepaired || db.gameCloudConfig.lastError !== nextErr) {
         db.gameCloudConfig.lastError = nextErr;
         db.gameCloudConfig.lastErrorAt = new Date().toISOString();
@@ -2135,17 +2154,31 @@ export async function onRequest(context: CfContext): Promise<Response> {
   }
 
   if (
-    method === 'POST' &&
+    (method === 'POST' || method === 'GET') &&
     (rawPath === '/gamecloud/webhook' || rawPath === '/v1/callback')
   ) {
-    const rawText = await req.text();
-    let body: Record<string, unknown> = {};
-    try {
-      body = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
-    } catch {
-      body = {};
+    const rawText = method === 'POST' ? await req.text() : '';
+    let parsedBody: Record<string, unknown> = {};
+    if (rawText) {
+      try {
+        parsedBody = JSON.parse(rawText) as Record<string, unknown>;
+      } catch {
+        const params = new URLSearchParams(rawText);
+        params.forEach((v, k) => {
+          parsedBody[k] = v;
+        });
+      }
     }
+    const queryObj: Record<string, unknown> = {};
+    url.searchParams.forEach((v, k) => {
+      queryObj[k] = v;
+    });
+    const body: Record<string, unknown> =
+      Object.keys(parsedBody).length > 0 ? { ...queryObj, ...parsedBody } : queryObj;
     if (!body || Object.keys(body).length === 0) {
+      db.gameCloudConfig.lastCallbackAt = new Date().toISOString();
+      db.gameCloudConfig.lastCallbackError = 'EMPTY_PAYLOAD';
+      await saveDb(env, db);
       return ok({ status: 'FAILED', error: 'EMPTY_PAYLOAD' }, 400);
     }
     const creds = resolveEffectiveGameCloud(db.gameCloudConfig, env);
@@ -2154,6 +2187,8 @@ export async function onRequest(context: CfContext): Promise<Response> {
     if (requireSecret && validSecrets.length === 0) {
       db.gameCloudConfig.lastError = '[Webhook 401] WEBHOOK_SECRET_NOT_CONFIGURED';
       db.gameCloudConfig.lastErrorAt = new Date().toISOString();
+      db.gameCloudConfig.lastCallbackAt = new Date().toISOString();
+      db.gameCloudConfig.lastCallbackError = 'WEBHOOK_SECRET_NOT_CONFIGURED';
       await saveDb(env, db);
       return ok({ status: 'FAILED', error: 'WEBHOOK_SECRET_NOT_CONFIGURED' }, 401);
     }
@@ -2163,14 +2198,21 @@ export async function onRequest(context: CfContext): Promise<Response> {
       const rawProvided = String(
         req.headers.get('x-webhook-secret') ||
           req.headers.get('x-gamecloud-secret') ||
+          req.headers.get('x-callback-secret') ||
           req.headers.get('x-api-token') ||
           req.headers.get('x-secret-key') ||
           req.headers.get('x-hub-signature-256') ||
+          req.headers.get('x-hmac-signature') ||
           req.headers.get('x-signature') ||
           bearer ||
           body.secret ||
+          body.webhook_secret ||
+          body.api_token ||
+          body.secret_key ||
           body.token ||
           body.signature ||
+          body.hmac ||
+          body.hash ||
           body.sign ||
           url.searchParams.get('secret') ||
           url.searchParams.get('token') ||
@@ -2179,77 +2221,134 @@ export async function onRequest(context: CfContext): Promise<Response> {
       const provided = rawProvided.replace(/^sha256=/i, '').trim();
 
       let hmacMatch = false;
-      if (creds.secretKey && provided) {
-        const key = await crypto.subtle.importKey(
-          'raw',
-          new TextEncoder().encode(creds.secretKey),
-          { name: 'HMAC', hash: 'SHA-256' },
-          false,
-          ['sign']
-        );
-        const sigRaw = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(rawText));
-        const sigJson = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(JSON.stringify(body)));
+      const hmacKeys = [creds.secretKey, creds.webhookSecret, creds.apiToken].filter(Boolean);
+      if (hmacKeys.length > 0 && provided) {
         const target = provided.toLowerCase();
-        hmacMatch =
-          bytesToHex(new Uint8Array(sigRaw)) === target ||
-          bytesToHex(new Uint8Array(sigJson)) === target;
+        for (const hKey of hmacKeys) {
+          const key = await crypto.subtle.importKey(
+            'raw',
+            new TextEncoder().encode(hKey),
+            { name: 'HMAC', hash: 'SHA-256' },
+            false,
+            ['sign']
+          );
+          const sigRaw = rawText
+            ? await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(rawText))
+            : null;
+          const sigJson = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(JSON.stringify(body)));
+          if (
+            (sigRaw && bytesToHex(new Uint8Array(sigRaw)) === target) ||
+            bytesToHex(new Uint8Array(sigJson)) === target
+          ) {
+            hmacMatch = true;
+            break;
+          }
+        }
       }
       if (!validSecrets.includes(provided) && !hmacMatch) {
         const hint = provided ? 'signature mismatch' : 'no secret header sent';
         db.gameCloudConfig.lastError = `[Webhook 401] INVALID_SIGNATURE (${hint})`;
         db.gameCloudConfig.lastErrorAt = new Date().toISOString();
+        db.gameCloudConfig.lastCallbackAt = new Date().toISOString();
+        db.gameCloudConfig.lastCallbackError = `INVALID_SIGNATURE (${hint})`;
         await saveDb(env, db);
         return ok({ status: 'FAILED', error: 'INVALID_SIGNATURE' }, 401);
       }
     }
 
-    const rawPlayerId = String(body.player_id || body.member_account || body.user_id || '').trim();
+    const rawPlayerId = String(
+      body.player_id ||
+        body.member_account ||
+        body.account ||
+        body.username ||
+        body.player ||
+        body.user_id ||
+        ''
+    ).trim();
     const playerId = stripPrefix(rawPlayerId, creds.prefixSegment);
+    const rawAction = String(body.action || body.type || body.cmd || 'balance')
+      .trim()
+      .toLowerCase();
+    const action =
+      rawAction === 'getbalance' ||
+      rawAction === 'get_balance' ||
+      rawAction === 'check_balance' ||
+      rawAction === 'wallet'
+        ? 'balance'
+        : rawAction === 'debit' ||
+          rawAction === 'place_bet' ||
+          rawAction === 'placebet' ||
+          rawAction === 'deduct'
+        ? 'bet'
+        : rawAction === 'credit' || rawAction === 'settle' || rawAction === 'payout'
+        ? 'win'
+        : rawAction === 'bet_win' || rawAction === 'betwin'
+        ? 'bet_win'
+        : rawAction === 'rollback' ||
+          rawAction === 'cancel' ||
+          rawAction === 'cancel_bet' ||
+          rawAction === 'void'
+        ? 'refund'
+        : rawAction;
+
+    db.gameCloudConfig.lastCallbackAt = new Date().toISOString();
+    db.gameCloudConfig.lastCallbackAction = action;
+    db.gameCloudConfig.lastCallbackPlayer = rawPlayerId || playerId || 'unknown';
+
     if (!playerId) {
       db.gameCloudConfig.lastError = '[Webhook 400] MISSING_PLAYER_ID';
       db.gameCloudConfig.lastErrorAt = new Date().toISOString();
+      db.gameCloudConfig.lastCallbackError = 'MISSING_PLAYER_ID';
       await saveDb(env, db);
       return ok({ status: 'FAILED', error: 'MISSING_PLAYER_ID' }, 400);
     }
     const user = db.users.find(
       (u) =>
-        u.id === playerId ||
-        u.id === rawPlayerId ||
+        u.id.toLowerCase() === playerId.toLowerCase() ||
+        u.id.toLowerCase() === rawPlayerId.toLowerCase() ||
         u.username.toLowerCase() === playerId.toLowerCase() ||
         u.username.toLowerCase() === rawPlayerId.toLowerCase()
     );
     if (!user) {
       db.gameCloudConfig.lastError = `[Webhook 400] PLAYER_NOT_FOUND (${rawPlayerId})`;
       db.gameCloudConfig.lastErrorAt = new Date().toISOString();
+      db.gameCloudConfig.lastCallbackError = `PLAYER_NOT_FOUND (${rawPlayerId})`;
       await saveDb(env, db);
       return ok({ status: 'FAILED', error: 'PLAYER_NOT_FOUND' }, 400);
     }
-    if (user.status === 'banned') return ok({ status: 'FAILED', error: 'USER_SUSPENDED' }, 403);
+    if (user.status === 'banned') {
+      db.gameCloudConfig.lastCallbackError = 'USER_SUSPENDED';
+      await saveDb(env, db);
+      return ok({ status: 'FAILED', error: 'USER_SUSPENDED' }, 403);
+    }
+    db.gameCloudConfig.lastCallbackError = undefined;
 
-    const rawAction = String(body.action || body.type || 'balance').trim().toLowerCase();
-    const action =
-      rawAction === 'getbalance' || rawAction === 'get_balance'
-        ? 'balance'
-        : rawAction === 'debit' || rawAction === 'place_bet'
-        ? 'bet'
-        : rawAction === 'credit' || rawAction === 'settle'
-        ? 'win'
-        : rawAction === 'rollback' || rawAction === 'cancel'
-        ? 'refund'
-        : rawAction;
-    const rawAmount = body.amount ?? body.bet_amount ?? body.win_amount;
+    const rawAmount =
+      body.amount ?? body.bet_amount ?? body.win_amount ?? body.credit_amount ?? body.debit_amount;
     const amount = Number(Number(rawAmount || 0).toFixed(2));
     if (!Number.isFinite(amount) || amount < 0) {
       return ok({ status: 'FAILED', error: 'INVALID_AMOUNT' }, 400);
     }
-    const txnId = String(body.provider_txn_id || body.txn_id || body.transaction_id || '').trim();
+    const txnId = String(
+      body.provider_txn_id ||
+        body.txn_id ||
+        body.transaction_id ||
+        body.round_id ||
+        body.bet_id ||
+        body.reference_id ||
+        ''
+    ).trim();
     const idemKey = txnId ? `${action}:${txnId}` : '';
 
     if (action !== 'balance' && idemKey && db.processedGameCloudTxns.includes(idemKey)) {
-      return ok({ status: 'SUCCESS', balance: Number(user.balance.toFixed(2)) });
+      return ok({
+        status: 'SUCCESS',
+        balance: Number(user.balance.toFixed(2)),
+        player_id: rawPlayerId || user.id,
+      });
     }
 
-    const gameCode = String(body.game_code || body.game_uid || '').trim();
+    const gameCode = String(body.game_code || body.game_uid || body.game_id || '').trim();
     const currency = String(body.currency || body.currency_code || creds.currencyCode || 'BDT')
       .trim()
       .toUpperCase();
@@ -2272,7 +2371,66 @@ export async function onRequest(context: CfContext): Promise<Response> {
       });
       if (db.gameCloudLedger.length > 300) db.gameCloudLedger = db.gameCloudLedger.slice(0, 300);
       await saveDb(env, db);
-      return ok({ status: 'SUCCESS', balance: bal });
+      return ok({
+        status: 'SUCCESS',
+        balance: bal,
+        currency,
+        player_id: rawPlayerId || user.id,
+      });
+    }
+
+    if (action === 'bet_win') {
+      const betAmt = Number(Math.max(0, Number(body.bet_amount ?? 0)).toFixed(2));
+      const winAmt = Number(Math.max(0, Number(body.win_amount ?? 0)).toFixed(2));
+      if (user.balance < betAmt) {
+        return ok({ status: 'FAILED', error: 'INSUFFICIENT_FUNDS' }, 400);
+      }
+      user.balance = Number((user.balance - betAmt + winAmt).toFixed(2));
+      if (betAmt > 0) {
+        user.turnover = Number(((user.turnover || 0) + betAmt).toFixed(2));
+        user.requiredTurnover = Math.max(0, Number(((user.requiredTurnover || 0) - betAmt).toFixed(2)));
+        user.vipPoints = (user.vipPoints || 0) + Math.floor(betAmt / 5);
+        const rebateRate = Number(db.settings.rebatePercent ?? 1.2) / 100;
+        user.rebateClaimable = Number(((user.rebateClaimable || 0) + betAmt * rebateRate).toFixed(2));
+        db.settings.jackpotPool = Number(((db.settings.jackpotPool || 0) + betAmt * 0.03).toFixed(2));
+      }
+      if (idemKey) db.processedGameCloudTxns.unshift(idemKey);
+      if (db.processedGameCloudTxns.length > 5000) {
+        db.processedGameCloudTxns = db.processedGameCloudTxns.slice(0, 5000);
+      }
+      db.bets.unshift({
+        id: `gc-bw-${Date.now()}`,
+        userId: user.id,
+        username: user.username,
+        gameId: matchedGame?.id || gameCode || 'gamecloud',
+        gameTitle: gameLabel,
+        betAmount: betAmt,
+        payout: winAmt,
+        multiplier: betAmt > 0 ? Number((winAmt / betAmt).toFixed(2)) : 0,
+        createdAt: new Date().toISOString(),
+      });
+      if (db.bets.length > 300) db.bets = db.bets.slice(0, 300);
+      db.gameCloudLedger.unshift({
+        id: `gcl-${Date.now()}`,
+        action: winAmt > 0 ? 'win' : 'bet',
+        providerTxnId: txnId || undefined,
+        playerId: user.id,
+        gameCode: gameCode || undefined,
+        currency,
+        amount: winAmt > 0 ? winAmt : betAmt,
+        balanceAfter: Number(user.balance.toFixed(2)),
+        status: 'SUCCESS',
+        note: `bet=${betAmt}, win=${winAmt}`,
+        createdAt: new Date().toISOString(),
+      });
+      if (db.gameCloudLedger.length > 300) db.gameCloudLedger = db.gameCloudLedger.slice(0, 300);
+      await saveDb(env, db);
+      return ok({
+        status: 'SUCCESS',
+        balance: Number(user.balance.toFixed(2)),
+        currency,
+        player_id: rawPlayerId || user.id,
+      });
     }
 
     if (action === 'bet') {
@@ -3304,7 +3462,8 @@ export async function onRequest(context: CfContext): Promise<Response> {
               const lastPage =
                 payload.meta?.last_page ||
                 payload.pagination?.last_page ||
-                payload.pagination?.total_pages;
+                payload.pagination?.total_pages ||
+                (payload.pagination as { pages?: number } | undefined)?.pages;
               if (rows.length < 500 || (typeof lastPage === 'number' && page >= lastPage)) break;
             }
             if (!live) {
@@ -3405,7 +3564,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
         const payload = (await upstream.json()) as {
           data?: GameCloudCatalogRow[];
           meta?: { total?: number; last_page?: number };
-          pagination?: { total?: number; total_pages?: number; last_page?: number };
+          pagination?: { total?: number; pages?: number; total_pages?: number; last_page?: number };
           total?: number;
         };
         const rows = Array.isArray(payload.data) ? payload.data : [];
@@ -3420,7 +3579,8 @@ export async function onRequest(context: CfContext): Promise<Response> {
         const lastPage =
           payload.meta?.last_page ||
           payload.pagination?.last_page ||
-          payload.pagination?.total_pages;
+          payload.pagination?.total_pages ||
+          payload.pagination?.pages;
         const hasMore =
           rows.length >= limit && (typeof lastPage !== 'number' || page < lastPage);
 
@@ -3583,6 +3743,48 @@ export async function onRequest(context: CfContext): Promise<Response> {
       } catch (err) {
         return ok({ ok: false, error: err instanceof Error ? err.message : 'Test launch failed' }, 502);
       }
+    }
+
+    if (method === 'POST' && rawPath === '/admin/gamecloud/test-callback') {
+      const body = await readJson<{ playerId?: string }>(req);
+      const creds = resolveEffectiveGameCloud(db.gameCloudConfig, env);
+      const targetUser =
+        db.users.find((u) => u.id === body.playerId || u.username === body.playerId) ||
+        db.users.find((u) => u.role === 'user') ||
+        db.users[0];
+      if (!targetUser) {
+        return ok({ ok: false, error: 'কোনো প্লেয়ার অ্যাকাউন্ট পাওয়া যায়নি' }, 404);
+      }
+      const bal = Number(targetUser.balance.toFixed(2));
+      db.gameCloudConfig.lastCallbackAt = new Date().toISOString();
+      db.gameCloudConfig.lastCallbackAction = 'balance (verify)';
+      db.gameCloudConfig.lastCallbackPlayer = targetUser.id;
+      db.gameCloudConfig.lastCallbackError = undefined;
+      db.gameCloudLedger.unshift({
+        id: `gcl-${Date.now()}`,
+        action: 'balance',
+        playerId: targetUser.id,
+        currency: creds.currencyCode || 'BDT',
+        amount: 0,
+        balanceAfter: bal,
+        status: 'SUCCESS',
+        note: 'Admin self-check',
+        createdAt: new Date().toISOString(),
+      });
+      if (db.gameCloudLedger.length > 300) db.gameCloudLedger = db.gameCloudLedger.slice(0, 300);
+      recordAuditLog(db, admin, 'GAMECLOUD_CALLBACK_VERIFY', targetUser.username, `balance=৳${bal}`);
+      await saveDb(env, db);
+      return ok({
+        ok: true,
+        playerId: targetUser.id,
+        username: targetUser.username,
+        balance: bal,
+        currency: creds.currencyCode || 'BDT',
+        config: {
+          ...toPublicGameCloud(db.gameCloudConfig, env),
+          requireWebhookSecret: db.settings.requireGameCloudSecret !== false,
+        },
+      });
     }
   }
 

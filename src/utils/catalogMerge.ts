@@ -94,15 +94,50 @@ export interface CatalogAuditSummary {
 
 // Known UID repairs applied during schema upgrade / KV catalog merge so
 // existing Cloudflare KV stores get the corrected verified UIDs automatically.
+const BDT_UID_UPGRADES: Array<{ id: string; oldCodes: string[]; newCode: string; providerCode?: string }> = [
+  {
+    id: 'nxs-jili-crazy-777',
+    oldCodes: ['19bc7a9810483b7c036a9e82b74d1b28'],
+    newCode: '8c62471fd4e28c084a61811a3958f7a1',
+  },
+  {
+    id: 'nxs-rk-big-bass-bonanza',
+    oldCodes: ['a1e2d7531a01882eb08df884ac2d6f3b'],
+    newCode: '327fa121c295ee87c7e2c60611d064bc',
+  },
+  {
+    id: 'nxs-rk-buffalo-king-megaways',
+    oldCodes: ['7eec191ef363e4fc6f97f2c5a622af11'],
+    newCode: '0ea5af839234de02f6ddcf4c51f31f59',
+  },
+  {
+    id: 'nxs-hacksaw-toshi-ways',
+    oldCodes: ['2964fa4754bf32be5ba6ae3a7bd37bc1'],
+    newCode: 'ad2a575c900b7215317cb10ac5d0bf1b',
+  },
+  {
+    id: 'nxs-hacksaw-army-of-ares',
+    oldCodes: ['0a70b975abf56fd9aca336bfc06e037f'],
+    newCode: 'e4a0d6047814fe0fca50112a4f8eb146',
+  },
+  {
+    id: 'nxs-spribe-mini-roulette',
+    oldCodes: ['fb20d21f04d607baf4f19268af77bcfa'],
+    newCode: '9dc7ac6155c5a19c1cc204853e426367',
+  },
+  {
+    id: 'nxs-esports-goal',
+    oldCodes: ['spribe_goal_pro'],
+    newCode: 'c68a515f0b3b10eec96cf6d33299f4e2',
+  },
+];
+
 const CATALOG_REPAIRS: Record<string, Partial<GameItem>> = {
   'nxs-playngo-piggy-blitz': {
     gameCode: 'piggyblitzcasinogold',
   },
   'nxs-spribe-plinko': {
     gameCode: '6ab7a4fe5161936012d6b06143918223',
-  },
-  'nxs-esports-goal': {
-    gameCode: 'spribe_goal_pro',
   },
   'nxs-esports-nexustrike': {
     gameCode: 'ESPORTS',
@@ -137,6 +172,17 @@ export function mergeCatalogGames(
 
   // 1. Repair known UID collisions / unmapped flagship entries in place
   for (const game of base) {
+    const bdtUpgrade = BDT_UID_UPGRADES.find(
+      (u) => u.id === game.id && u.oldCodes.includes(String(game.gameCode || '').trim().toLowerCase())
+    );
+    if (bdtUpgrade) {
+      game.gameCode = bdtUpgrade.newCode;
+      if (bdtUpgrade.providerCode && !game.providerCode) game.providerCode = bdtUpgrade.providerCode;
+      changed = true;
+      repairedCount += 1;
+      continue;
+    }
+
     const patch = CATALOG_REPAIRS[game.id];
     if (!patch) continue;
     // Repair Piggy Blitz only if it still holds Plinko's MD5
@@ -160,16 +206,6 @@ export function mergeCatalogGames(
     if (game.id === 'cricket-9wickets' && !MD5_UID_RE.test((game.gameCode || '').trim())) {
       game.gameCode = patch.gameCode;
       if (!game.providerCode) game.providerCode = patch.providerCode;
-      changed = true;
-      repairedCount += 1;
-      continue;
-    }
-    // Deduplicate non-primary duplicate gameCode aliases
-    if (
-      game.id === 'nxs-esports-goal' &&
-      (game.gameCode || '').toLowerCase() === 'c68a515f0b3b10eec96cf6d33299f4e2'
-    ) {
-      game.gameCode = patch.gameCode;
       changed = true;
       repairedCount += 1;
       continue;

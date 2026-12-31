@@ -638,7 +638,11 @@ export default function App() {
     }
 
     setLiveLaunchUrl(null);
-    if (gameCloudStatus.enabled && gameCloudStatus.configured) {
+    const isInHouseOriginal =
+      game.id.startsWith('my-') ||
+      String(game.providerCode || '').toUpperCase() === 'MY_ORIGINALS';
+
+    if (!isInHouseOriginal && gameCloudStatus.enabled && gameCloudStatus.configured) {
       try {
         const res = await authFetch('/api/gamecloud/launch', {
           method: 'POST',
@@ -667,6 +671,7 @@ export default function App() {
         let json: {
           launched?: boolean;
           launchUrl?: string;
+          playerBalance?: number;
           reason?: string;
           error?: string;
           message?: string;
@@ -677,13 +682,17 @@ export default function App() {
         } catch {
           json = {};
         }
+        if (typeof json.playerBalance === 'number' && Number.isFinite(json.playerBalance)) {
+          setUser((prev) => (prev ? { ...prev, balance: json.playerBalance as number } : prev));
+        }
         if (res.ok && json.launched && typeof json.launchUrl === 'string') {
           setLiveLaunchUrl(json.launchUrl);
           setLaunchedGame(game);
           return;
         }
+        const isValidJsonObj = typeof json.launched === 'boolean' || Boolean(json.reason || json.error || json.message || json.msg);
         const rawSnippet =
-          !res.ok && rawText && !json.reason && !json.error && !json.message && !json.msg
+          !isValidJsonObj && rawText
             ? rawText.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)
             : '';
         let failReason =
@@ -711,8 +720,8 @@ export default function App() {
         }
         showToastNotification(
           isBangla
-            ? 'লাইভ API সংযোগ পাওয়া যায়নি, ডেমো সিমুলেটর খোলা হচ্ছে'
-            : 'Live API unavailable — opening playable simulator'
+            ? 'লাইভ প্রোভাইডারটি বর্তমানে BDT-তে অস্থায়ীভাবে বন্ধ — রিয়েল-ব্যালেন্স গেম মোড চালু হয়েছে'
+            : 'Live provider unavailable in BDT — opening real-balance game mode'
         );
       } catch {
         if (gameCloudStatus.strictLiveMode) {

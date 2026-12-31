@@ -377,6 +377,10 @@ export interface GameCloudConfigPublic {
   lastLaunchAt?: string;
   lastError?: string;
   lastErrorAt?: string;
+  lastCallbackAt?: string;
+  lastCallbackAction?: string;
+  lastCallbackPlayer?: string;
+  lastCallbackError?: string;
   lastSyncRowKeys?: string[];
   lastSyncImagesFound?: number;
   lastSyncSampleImage?: string;
