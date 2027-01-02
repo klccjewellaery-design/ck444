@@ -117,15 +117,21 @@ export function stripPlayerPrefix(rawPlayerId: string, prefixSegment?: string): 
   const fullPrefix = `${prefix}_`;
   const upperId = cleanId.toUpperCase();
   const upperPrefix = fullPrefix.toUpperCase();
+  let baseId = cleanId;
   if (upperId.startsWith(upperPrefix)) {
-    return cleanId.slice(fullPrefix.length);
+    baseId = cleanId.slice(fullPrefix.length);
+  } else {
+    const nestedToken = `_${upperPrefix}`;
+    const nestedIdx = upperId.indexOf(nestedToken);
+    if (nestedIdx > 0) {
+      baseId = cleanId.slice(nestedIdx + nestedToken.length);
+    }
   }
-  const nestedToken = `_${upperPrefix}`;
-  const nestedIdx = upperId.indexOf(nestedToken);
-  if (nestedIdx > 0) {
-    return cleanId.slice(nestedIdx + nestedToken.length);
+  const underscoreIdx = baseId.lastIndexOf('_');
+  if (underscoreIdx > 0 && /^t\d+$/i.test(baseId.slice(underscoreIdx + 1))) {
+    baseId = baseId.slice(0, underscoreIdx);
   }
-  return cleanId;
+  return baseId;
 }
 
 export function resolveEffectiveGameCloudCreds(stored: GameCloudServerConfig) {
@@ -374,7 +380,8 @@ export async function launchGameCloudGame(
     ? validateOptionalHomeUrl(effective.homeUrl)
     : '';
 
-  const prefixedPlayerId = formatPrefixedPlayerId(params.playerId, effective.prefixSegment);
+  const sessionNonce = `_t${Date.now()}`;
+  const prefixedPlayerId = formatPrefixedPlayerId(params.playerId + sessionNonce, effective.prefixSegment);
 
   const payload: Record<string, unknown> = {
     reseller_id: effective.resellerId,

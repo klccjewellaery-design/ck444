@@ -3684,7 +3684,8 @@ async function startServer() {
         u.id.toLowerCase() === playerId.toLowerCase() ||
         u.id.toLowerCase() === rawPlayerId.toLowerCase() ||
         u.username.toLowerCase() === playerId.toLowerCase() ||
-        u.username.toLowerCase() === rawPlayerId.toLowerCase()
+        u.username.toLowerCase() === rawPlayerId.toLowerCase() ||
+        playerId.toLowerCase().startsWith(u.id.toLowerCase() + '_')
     );
     if (!user) {
       db.gameCloudConfig.lastCallbackError = `PLAYER_NOT_FOUND (${rawPlayerId})`;
