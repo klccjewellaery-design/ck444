@@ -3412,11 +3412,23 @@ async function startServer() {
         : rawAction === 'debit' ||
           rawAction === 'place_bet' ||
           rawAction === 'placebet' ||
-          rawAction === 'deduct'
+          rawAction === 'deduct' ||
+          rawAction === 'withdraw' ||
+          rawAction === 'wager' ||
+          rawAction === 'bet_debit' ||
+          rawAction === 'debit_bet'
         ? 'bet'
-        : rawAction === 'credit' || rawAction === 'settle' || rawAction === 'payout'
+        : rawAction === 'credit' ||
+          rawAction === 'settle' ||
+          rawAction === 'payout' ||
+          rawAction === 'deposit' ||
+          rawAction === 'win_credit' ||
+          rawAction === 'credit_win'
         ? 'win'
-        : rawAction === 'bet_win' || rawAction === 'betwin' || rawAction === 'bet_and_win'
+        : rawAction === 'bet_win' ||
+          rawAction === 'betwin' ||
+          rawAction === 'bet_and_win' ||
+          rawAction === 'betandwin'
         ? 'bet_win'
         : rawAction === 'rollback' ||
           rawAction === 'cancel' ||
@@ -3452,7 +3464,14 @@ async function startServer() {
         ''
     ).trim();
     const rawAmount =
-      input.amount ?? input.bet_amount ?? input.win_amount ?? input.credit_amount ?? input.debit_amount;
+      input.amount ??
+      input.bet_amount ??
+      input.debit_amount ??
+      input.bet ??
+      input.stake ??
+      input.total_bet ??
+      input.win_amount ??
+      input.credit_amount;
     const amount = rawAmount === undefined || rawAmount === null ? 0 : Number(rawAmount);
 
     db.gameCloudConfig.lastCallbackAt = new Date().toISOString();
@@ -3515,7 +3534,7 @@ async function startServer() {
     }
 
     if (action === 'bet_win') {
-      const betAmt = Number(Math.max(0, Number(input.bet_amount ?? 0)).toFixed(2));
+      const betAmt = Number(Math.max(0, Number(input.bet_amount ?? input.amount ?? 0)).toFixed(2));
       const winAmt = Number(Math.max(0, Number(input.win_amount ?? 0)).toFixed(2));
       const idemKey = providerTxnId ? `bet_win:${providerTxnId}` : '';
       if (idemKey && db.processedGameCloudTxns.includes(idemKey)) {
@@ -3582,12 +3601,39 @@ async function startServer() {
     }
 
     if (action === 'bet') {
-      if (cleanAmount <= 0) {
+      if (cleanAmount === 0) {
+        appendGameCloudLedger({
+          action: 'bet',
+          providerTxnId: providerTxnId || undefined,
+          playerId: user.id,
+          gameCode: gameCode || undefined,
+          currency,
+          amount: 0,
+          balanceAfter: Number(user.balance.toFixed(2)),
+          status: 'SUCCESS',
+          note: 'Free/zero-stake spin',
+        });
+        saveDb(db);
+        return res.json({
+          status: 'SUCCESS',
+          balance: Number(user.balance.toFixed(2)),
+          currency,
+          player_id: rawPlayerId || user.id,
+        });
+      }
+      if (cleanAmount < 0) {
+        db.gameCloudConfig.lastCallbackError = `INVALID_AMOUNT (${rawAmount})`;
+        saveDb(db);
         return res.status(400).json({ status: 'FAILED', error: 'INVALID_AMOUNT' });
       }
       const idemKey = providerTxnId ? `bet:${providerTxnId}` : '';
       if (idemKey && db.processedGameCloudTxns.includes(idemKey)) {
-        return res.json({ status: 'SUCCESS', balance: Number(user.balance.toFixed(2)) });
+        return res.json({
+          status: 'SUCCESS',
+          balance: Number(user.balance.toFixed(2)),
+          currency,
+          player_id: rawPlayerId || user.id,
+        });
       }
       if (user.balance < cleanAmount) {
         appendGameCloudLedger({
@@ -3663,13 +3709,23 @@ async function startServer() {
         status: 'SUCCESS',
       });
       saveDb(db);
-      return res.json({ status: 'SUCCESS', balance: user.balance });
+      return res.json({
+        status: 'SUCCESS',
+        balance: user.balance,
+        currency,
+        player_id: rawPlayerId || user.id,
+      });
     }
 
     if (action === 'win') {
       const idemKey = providerTxnId ? `win:${providerTxnId}` : '';
       if (idemKey && db.processedGameCloudTxns.includes(idemKey)) {
-        return res.json({ status: 'SUCCESS', balance: Number(user.balance.toFixed(2)) });
+        return res.json({
+          status: 'SUCCESS',
+          balance: Number(user.balance.toFixed(2)),
+          currency,
+          player_id: rawPlayerId || user.id,
+        });
       }
 
       user.balance = Number((user.balance + cleanAmount).toFixed(2));
@@ -3718,7 +3774,12 @@ async function startServer() {
         status: 'SUCCESS',
       });
       saveDb(db);
-      return res.json({ status: 'SUCCESS', balance: user.balance });
+      return res.json({
+        status: 'SUCCESS',
+        balance: user.balance,
+        currency,
+        player_id: rawPlayerId || user.id,
+      });
     }
 
     if (action === 'refund') {
@@ -3730,7 +3791,12 @@ async function startServer() {
       }
       const idemKey = `refund:${providerTxnId}`;
       if (db.processedGameCloudTxns.includes(idemKey)) {
-        return res.json({ status: 'SUCCESS', balance: Number(user.balance.toFixed(2)) });
+        return res.json({
+          status: 'SUCCESS',
+          balance: Number(user.balance.toFixed(2)),
+          currency,
+          player_id: rawPlayerId || user.id,
+        });
       }
       const indexedBet = db.gameCloudBetIndex?.[providerTxnId];
       const matchingBet =
@@ -3765,9 +3831,16 @@ async function startServer() {
         status: 'SUCCESS',
       });
       saveDb(db);
-      return res.json({ status: 'SUCCESS', balance: user.balance });
+      return res.json({
+        status: 'SUCCESS',
+        balance: user.balance,
+        currency,
+        player_id: rawPlayerId || user.id,
+      });
     }
 
+    db.gameCloudConfig.lastCallbackError = `INVALID_ACTION (${rawAction})`;
+    saveDb(db);
     return res.status(400).json({ status: 'FAILED', error: 'INVALID_ACTION' });
   };
   app.post('/api/gamecloud/webhook', handleGameCloudWebhook);
