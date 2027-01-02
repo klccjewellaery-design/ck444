@@ -532,13 +532,13 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
             />
           </div>
           <div>
-            <label className="text-slate-300 block mb-1">Reseller ID (Integer, e.g. 371)</label>
+            <label className="text-slate-300 block mb-1">Reseller ID (Integer, e.g. 375)</label>
             <input
               type="number"
               min={0}
               value={resellerId}
               onChange={(e) => setResellerId(e.target.value)}
-              placeholder="371"
+              placeholder="375"
               className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#ffe600] font-mono font-bold"
             />
           </div>
@@ -549,7 +549,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
               type="text"
               value={prefixSegment}
               onChange={(e) => setPrefixSegment(e.target.value.toUpperCase())}
-              placeholder="RS_NAGODJET"
+              placeholder="RS_NAGODJE"
               className="w-full px-3 py-2 rounded-lg bg-[#001f26] border border-[#0b5d66] text-[#23ffc8] font-mono font-bold"
             />
           </div>

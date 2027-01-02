@@ -1,4 +1,5 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
+dotenv.config({ override: true });
 import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
@@ -73,6 +74,7 @@ import {
   GameCloudServerConfig,
   launchGameCloudGame,
   lookupGameCloudUidByTitle,
+  lookupGameCloudUidCandidatesByTitle,
   resolveEffectiveGameCloudCreds,
   resolveGameCloudUid,
   sanitizePrefixSegment,
@@ -3227,13 +3229,18 @@ async function startServer() {
         const firstErr =
           resp.message || resp.error || resp.msg || resp.detail || '';
         const firstClass = classifyGameCloudLaunchError(firstErr, creds.currencyCode);
-        if (firstClass.errorCode === 'disabled' && game?.title) {
-          const altUid = await lookupGameCloudUidByTitle(
+        if (
+          (firstClass.errorCode === 'disabled' || firstClass.errorCode === 'currency') &&
+          game?.title
+        ) {
+          const candidates = await lookupGameCloudUidCandidatesByTitle(
             db.gameCloudConfig,
             game.title,
-            providerCode || game.providerCode || game.provider
+            providerCode || game.providerCode || game.provider,
+            gameUid,
+            4
           );
-          if (altUid && altUid.toLowerCase() !== gameUid.toLowerCase()) {
+          for (const altUid of candidates) {
             const retryResp = await launchGameCloudGame(db.gameCloudConfig, {
               playerId: user.id,
               gameUid: altUid,
@@ -3244,6 +3251,7 @@ async function startServer() {
               gameUid = altUid;
               game.gameCode = altUid;
               saveDb(db);
+              break;
             }
           }
         }
@@ -3317,7 +3325,7 @@ async function startServer() {
     }
 
     const creds = resolveEffectiveGameCloudCreds(db.gameCloudConfig);
-    const requireSecret = db.settings.requireGameCloudSecret !== false;
+    const requireSecret = db.settings.requireGameCloudSecret === true;
     const validSecrets = [creds.webhookSecret, creds.secretKey, creds.apiToken].filter(Boolean);
     if (requireSecret && validSecrets.length === 0) {
       db.gameCloudConfig.lastError = '[Webhook 401] WEBHOOK_SECRET_NOT_CONFIGURED';
@@ -3381,9 +3389,20 @@ async function startServer() {
       }
     }
 
-    const rawAction = String(input.action || input.type || input.cmd || 'balance')
+    const explicitAction = String(input.action || input.type || input.cmd || '')
       .trim()
       .toLowerCase();
+    const inferredBetAmt = Number(input.bet_amount ?? 0);
+    const inferredWinAmt = Number(input.win_amount ?? 0);
+    const rawAction =
+      explicitAction ||
+      (inferredBetAmt > 0 && inferredWinAmt > 0
+        ? 'bet_and_win'
+        : inferredBetAmt > 0
+        ? 'bet'
+        : inferredWinAmt > 0
+        ? 'win'
+        : 'balance');
     const action =
       rawAction === 'getbalance' ||
       rawAction === 'get_balance' ||
@@ -3397,7 +3416,7 @@ async function startServer() {
         ? 'bet'
         : rawAction === 'credit' || rawAction === 'settle' || rawAction === 'payout'
         ? 'win'
-        : rawAction === 'bet_win' || rawAction === 'betwin'
+        : rawAction === 'bet_win' || rawAction === 'betwin' || rawAction === 'bet_and_win'
         ? 'bet_win'
         : rawAction === 'rollback' ||
           rawAction === 'cancel' ||
@@ -3423,8 +3442,10 @@ async function startServer() {
     const gameCode = String(input.game_code || input.game_uid || input.game_id || '').trim();
     const providerTxnId = String(
       input.provider_txn_id ||
+        input.serial_number ||
         input.txn_id ||
         input.transaction_id ||
+        input.proxy_txn_id ||
         input.round_id ||
         input.bet_id ||
         input.reference_id ||
@@ -3506,7 +3527,11 @@ async function startServer() {
         });
       }
       if (user.balance < betAmt) {
-        return res.status(400).json({ status: 'FAILED', error: 'INSUFFICIENT_FUNDS' });
+        return res.status(400).json({
+          status: 'FAILED',
+          error: 'INSUFFICIENT_FUNDS',
+          balance: Number(user.balance.toFixed(2)),
+        });
       }
       user.balance = Number((user.balance - betAmt + winAmt).toFixed(2));
       if (betAmt > 0) {
@@ -3577,7 +3602,11 @@ async function startServer() {
           note: 'INSUFFICIENT_FUNDS',
         });
         saveDb(db);
-        return res.status(400).json({ status: 'FAILED', error: 'INSUFFICIENT_FUNDS' });
+        return res.status(400).json({
+          status: 'FAILED',
+          error: 'INSUFFICIENT_FUNDS',
+          balance: Number(user.balance.toFixed(2)),
+        });
       }
 
       user.balance = Number((user.balance - cleanAmount).toFixed(2));
@@ -3763,7 +3792,7 @@ async function startServer() {
     res.json({
       config: {
         ...toPublicGameCloudConfig(db.gameCloudConfig),
-        requireWebhookSecret: db.settings.requireGameCloudSecret !== false,
+        requireWebhookSecret: db.settings.requireGameCloudSecret === true,
       },
       ledger: ledger.slice(0, 80),
       stats: {
@@ -3982,13 +4011,13 @@ async function startServer() {
         actor,
         'GAMECLOUD_CONFIG',
         `reseller:${db.gameCloudConfig.resellerId}`,
-        `enabled=${db.gameCloudConfig.enabled}, prefix=${db.gameCloudConfig.prefixSegment || 'none'}, strict=${db.gameCloudConfig.strictLiveMode}, requireWebhookSecret=${db.settings.requireGameCloudSecret !== false}, mode=${db.gameCloudConfig.mode}, currency=${db.gameCloudConfig.currencyCode}`
+        `enabled=${db.gameCloudConfig.enabled}, prefix=${db.gameCloudConfig.prefixSegment || 'none'}, strict=${db.gameCloudConfig.strictLiveMode}, requireWebhookSecret=${db.settings.requireGameCloudSecret === true}, mode=${db.gameCloudConfig.mode}, currency=${db.gameCloudConfig.currencyCode}`
       );
       saveDb(db);
       res.json({
         config: {
           ...toPublicGameCloudConfig(db.gameCloudConfig),
-          requireWebhookSecret: db.settings.requireGameCloudSecret !== false,
+          requireWebhookSecret: db.settings.requireGameCloudSecret === true,
         },
       });
     } catch (err) {
@@ -4089,7 +4118,7 @@ async function startServer() {
       currency: creds.currencyCode || 'BDT',
       config: {
         ...toPublicGameCloudConfig(db.gameCloudConfig),
-        requireWebhookSecret: db.settings.requireGameCloudSecret !== false,
+        requireWebhookSecret: db.settings.requireGameCloudSecret === true,
       },
     });
   });

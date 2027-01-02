@@ -11,3 +11,9 @@ run_worker_first = ["/api/*"]
 [[kv_namespaces]]
 binding = "NAGODJET_KV"
 id = "1d4a92b59e3f442a9dadb42f67699a59"
+
+[vars]
+GAMECLOUD_LAUNCH_URL = "https://api.gamecloudapi.com/api/v1/game/launch"
+GAMECLOUD_RESELLER_ID = "375"
+GAMECLOUD_PREFIX = "RS_NAGODJE"
+GAMECLOUD_CURRENCY_CODE = "BDT"

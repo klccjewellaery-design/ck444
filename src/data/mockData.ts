@@ -66,7 +66,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   localGamesEnabled: true,
   welcomeBonusOncePerUser: true,
   strictConsecutiveLoginDays: true,
-  requireGameCloudSecret: true,
+  requireGameCloudSecret: false,
   maxLocalGamePayoutMultiplier: 25,
   globalGameRtp: 94,
   categoryMenu: DEFAULT_CATEGORY_MENU,
@@ -987,7 +987,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '10,000x',
     hasPlayableSim: true,
     providerCode: 'HACKSAW',
-    gameCode: 'ad2a575c900b7215317cb10ac5d0bf1b',
+    gameCode: '2964fa4754bf32be5ba6ae3a7bd37bc1',
     active: true,
   },
   {
@@ -1008,7 +1008,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '12,500x',
     hasPlayableSim: true,
     providerCode: 'HACKSAW',
-    gameCode: 'e4a0d6047814fe0fca50112a4f8eb146',
+    gameCode: '0a70b975abf56fd9aca336bfc06e037f',
     active: true,
   },
   {
@@ -1263,7 +1263,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 20,
     maxMultiplier: '500x',
     providerCode: 'EVOLUTION',
-    gameCode: 'a64f8dd3a43b182af99a5c808e50281f',
+    gameCode: '4a858d6b74c05260d3ea2762838798c7',
     active: true,
   },
   {
@@ -1283,7 +1283,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 20,
     maxMultiplier: '2,000x',
     providerCode: 'EVOLUTION',
-    gameCode: 'f4518e68c2850dca9192d50a51545363',
+    gameCode: '7f50a6fbfcd9257299303b5757d43525',
     active: true,
   },
   {
@@ -1303,7 +1303,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 20,
     maxMultiplier: '36x',
     providerCode: 'EVOLUTION',
-    gameCode: '8cb8868012fe084a9faa8f72b8f4478f',
+    gameCode: '3b43390eebe1f1a84b15f1251a253b24',
     active: true,
   },
   {
@@ -1323,7 +1323,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 20,
     maxMultiplier: '500x',
     providerCode: 'EVOLUTION',
-    gameCode: '5a3b314ddbff34a180a3ccd0b29f400c',
+    gameCode: 'a8d52f6fa06dafce786d70d190c25cbe',
     active: true,
   },
   {
@@ -1343,7 +1343,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 20,
     maxMultiplier: '1,000x',
     providerCode: 'EVOLUTION',
-    gameCode: 'c87da5e03ca594bbb1527be612a9adb7',
+    gameCode: '624db9f6b362baf19796f281dfdee1ab',
     active: true,
   },
   {
@@ -1465,7 +1465,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     minBet: 20,
     maxMultiplier: '88x',
     providerCode: 'EVOLUTION',
-    gameCode: 'd7dd9fb0cd485b97757c9b4d627ead9e',
+    gameCode: '9b25f8d744859c6840d16ff6103dc5a6',
     active: true,
   },
   {

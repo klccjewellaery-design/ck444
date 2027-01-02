@@ -226,19 +226,18 @@ export function resolveGameCloudUid(
 
 const uidLookupCache = new Map<string, string>();
 
-export async function lookupGameCloudUidByTitle(
+export async function lookupGameCloudUidCandidatesByTitle(
   stored: GameCloudServerConfig,
   title: string,
-  providerHint?: string
-): Promise<string | null> {
+  providerHint?: string,
+  excludeUid?: string,
+  limit = 4
+): Promise<string[]> {
   const cleanTitle = String(title || '').replace(/\(.*?\)/g, '').trim();
-  if (!cleanTitle) return null;
-  const cacheKey = `${cleanTitle.toLowerCase()}::${String(providerHint || '').toLowerCase()}`;
-  const cached = uidLookupCache.get(cacheKey);
-  if (cached) return cached;
+  if (!cleanTitle) return [];
 
   const effective = resolveEffectiveGameCloudCreds(stored);
-  if (!effective.isConfigured) return null;
+  if (!effective.isConfigured) return [];
 
   try {
     const baseOrigin = new URL(validateHttpsApiUrl(effective.launchUrl)).origin;
@@ -255,7 +254,7 @@ export async function lookupGameCloudUidByTitle(
       headers['X-Secret-Key'] = effective.secretKey;
     }
     const res = await fetch(listUrl, { headers });
-    if (!res.ok) return null;
+    if (!res.ok) return [];
     const json = (await res.json()) as {
       data?: Array<{ game_name?: string; game_uid?: string; provider_name?: string; status?: number }>;
     };
@@ -263,47 +262,63 @@ export async function lookupGameCloudUidByTitle(
     const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
     const nTitle = norm(cleanTitle);
     const nProv = norm(providerHint || '');
+    const ex = String(excludeUid || '').trim().toLowerCase();
     const BDT_PREFERRED_PROVS = new Set([
       'jili', 'pp', 'pgsoft', 'spribe', 'tada', 'ka', 'qt', 'rubyplay', 'hacksawworld',
-      'habanero', 'evoplayasia', 'bng', 'boominggames', 'creedroomz', 'onlyplay', 'ezugi',
-      'playson', 'smartsoft', 'fachai', 'inout', 'vivo', 'sexy', 'sa', 'dream', 'bti', 'cmd',
+      'hacksawasia', 'habanero', 'evoplayasia', 'evolutionliverow', 'bng', 'boominggames',
+      'creedroomz', 'onlyplay', 'ezugi', 'playson', 'smartsoft', 'fachai', 'inout',
+      'vivo', 'sexy', 'sa', 'dream', 'bti', 'cmd',
     ]);
-    const pick =
-      arr.find(
-        (x) =>
-          x.status === 1 &&
-          !String(x.provider_name || '').toLowerCase().includes('sweep') &&
-          norm(x.game_name || '') === nTitle &&
-          BDT_PREFERRED_PROVS.has(norm(x.provider_name || '')) &&
-          (!nProv || norm(x.provider_name || '').includes(nProv))
-      ) ||
-      arr.find(
-        (x) =>
-          x.status === 1 &&
-          !String(x.provider_name || '').toLowerCase().includes('sweep') &&
-          norm(x.game_name || '') === nTitle &&
-          (!nProv || norm(x.provider_name || '').includes(nProv))
-      ) ||
-      arr.find(
-        (x) =>
-          x.status === 1 &&
-          !String(x.provider_name || '').toLowerCase().includes('sweep') &&
-          norm(x.game_name || '').includes(nTitle) &&
-          BDT_PREFERRED_PROVS.has(norm(x.provider_name || ''))
-      ) ||
-      arr.find(
-        (x) =>
-          x.status === 1 &&
-          !String(x.provider_name || '').toLowerCase().includes('sweep') &&
-          norm(x.game_name || '').includes(nTitle)
-      );
-    if (pick?.game_uid && /^[a-f0-9]{32}$/i.test(pick.game_uid)) {
-      const uid = pick.game_uid.toLowerCase();
-      uidLookupCache.set(cacheKey, uid);
-      return uid;
+
+    const scored = arr
+      .filter((x) => {
+        const uid = String(x.game_uid || '').trim().toLowerCase();
+        if (!/^[a-f0-9]{32}$/.test(uid)) return false;
+        if (ex && uid === ex) return false;
+        if (x.status !== undefined && x.status !== 1) return false;
+        if (String(x.provider_name || '').toLowerCase().includes('sweep')) return false;
+        return norm(x.game_name || '').includes(nTitle);
+      })
+      .map((x) => {
+        const nameNorm = norm(x.game_name || '');
+        const provNorm = norm(x.provider_name || '');
+        let score = 0;
+        if (nameNorm === nTitle) score += 100;
+        if (BDT_PREFERRED_PROVS.has(provNorm)) score += 30;
+        if (nProv && provNorm.includes(nProv)) score += 20;
+        return { uid: String(x.game_uid).trim().toLowerCase(), score };
+      })
+      .sort((a, b) => b.score - a.score);
+
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const item of scored) {
+      if (seen.has(item.uid)) continue;
+      seen.add(item.uid);
+      out.push(item.uid);
+      if (out.length >= limit) break;
     }
+    return out;
   } catch {
-    // Graceful fallback if catalogue endpoint unreachable
+    return [];
+  }
+}
+
+export async function lookupGameCloudUidByTitle(
+  stored: GameCloudServerConfig,
+  title: string,
+  providerHint?: string
+): Promise<string | null> {
+  const cleanTitle = String(title || '').replace(/\(.*?\)/g, '').trim();
+  if (!cleanTitle) return null;
+  const cacheKey = `${cleanTitle.toLowerCase()}::${String(providerHint || '').toLowerCase()}`;
+  const cached = uidLookupCache.get(cacheKey);
+  if (cached) return cached;
+
+  const candidates = await lookupGameCloudUidCandidatesByTitle(stored, cleanTitle, providerHint, undefined, 1);
+  if (candidates[0]) {
+    uidLookupCache.set(cacheKey, candidates[0]);
+    return candidates[0];
   }
   return null;
 }
@@ -346,6 +361,12 @@ export async function launchGameCloudGame(
     mode: effective.mode,
     currency_code: effective.currencyCode,
   };
+  if (effective.apiToken) {
+    payload.api_token = effective.apiToken;
+  }
+  if (effective.secretKey) {
+    payload.secret_key = effective.secretKey;
+  }
   if (safeHomeUrl) {
     payload.home_url = safeHomeUrl;
   }

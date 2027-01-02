@@ -556,6 +556,17 @@ export interface CatalogHealthRepairResult {
   placeholdersStripped: number;
 }
 
+const LEGACY_GAMECLOUD_UID_MAP: Record<string, string> = {
+  ad2a575c900b7215317cb10ac5d0bf1b: '2964fa4754bf32be5ba6ae3a7bd37bc1',
+  e4a0d6047814fe0fca50112a4f8eb146: '0a70b975abf56fd9aca336bfc06e037f',
+  a64f8dd3a43b182af99a5c808e50281f: '4a858d6b74c05260d3ea2762838798c7',
+  f4518e68c2850dca9192d50a51545363: '7f50a6fbfcd9257299303b5757d43525',
+  '8cb8868012fe084a9faa8f72b8f4478f': '3b43390eebe1f1a84b15f1251a253b24',
+  '5a3b314ddbff34a180a3ccd0b29f400c': 'a8d52f6fa06dafce786d70d190c25cbe',
+  c87da5e03ca594bbb1527be612a9adb7: '624db9f6b362baf19796f281dfdee1ab',
+  d7dd9fb0cd485b97757c9b4d627ead9e: '9b25f8d744859c6840d16ff6103dc5a6',
+};
+
 export function enrichGamesWithVerifiedLogos(
   games: GameItem[] | undefined,
   verifiedSourceGames?: GameItem[]
@@ -590,8 +601,15 @@ export function enrichGamesWithVerifiedLogos(
   const out = games.map((raw) => {
     let g = raw;
     let cloned = false;
+    const legacyCode = String(g.gameCode || '').trim().toLowerCase();
+    const migratedCode = legacyCode ? LEGACY_GAMECLOUD_UID_MAP[legacyCode] : undefined;
+    if (migratedCode) {
+      g = { ...g, gameCode: migratedCode };
+      cloned = true;
+      enrichedCount += 1;
+    }
     if (isPlaceholderImageUrl(g.image)) {
-      g = { ...g };
+      if (!cloned) g = { ...g };
       delete g.image;
       cloned = true;
       placeholdersStripped += 1;
@@ -1054,7 +1072,7 @@ export function classifyGameCloudLaunchError(
       reason: `GameCloud রিসেলার GGR ফান্ড ব্যালেন্স কম আছে (ন্যূনতম ২৫০ রিচার্জ প্রয়োজন): ${clean}`,
     };
   }
-  if (/currently\s*disabled|game\s*is\s*disabled|not\s*found|invalid\s*game/i.test(clean)) {
+  if (/currently\s*disabled|game\s*is\s*disabled|not\s*available|not\s*allowed|not\s*found|invalid\s*game/i.test(clean)) {
     return {
       errorCode: 'disabled',
       reason: `এই গেমটি বর্তমানে প্রোভাইডার API-তে বন্ধ আছে (${clean})`,

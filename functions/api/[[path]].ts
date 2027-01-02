@@ -157,9 +157,10 @@ interface EdgeDb {
 const KV_DB_KEY = 'nagodjet_db_v1';
 const KV_GAMES_KEY = 'nagodjet_games_v1';
 const SESSION_COOKIE_NAME = 'nj_session';
+const EDGE_SCHEMA_VERSION = 14;
 const DEFAULT_GAMECLOUD_LAUNCH_URL = 'https://api.gamecloudapi.com/api/v1/game/launch';
-const DEFAULT_GAMECLOUD_RESELLER_ID = 371;
-const DEFAULT_GAMECLOUD_PREFIX = 'RS_NAGODJET';
+const DEFAULT_GAMECLOUD_RESELLER_ID = 375;
+const DEFAULT_GAMECLOUD_PREFIX = 'RS_NAGODJE';
 const DEFAULT_FALLBACK_SECRET = 'nagodjet-edge-hmac-secret-2026-v1';
 
 const otpStore = new Map<string, { code: string; expiresAt: number }>();
@@ -234,7 +235,7 @@ function createInitialDb(): EdgeDb {
   const now = new Date().toISOString();
   const today = todayKey();
   return {
-    schemaVersion: 13,
+    schemaVersion: EDGE_SCHEMA_VERSION,
     settings: { ...DEFAULT_SITE_SETTINGS },
     banners: [...DEFAULT_BANNERS],
     announcements: [...DEFAULT_ANNOUNCEMENTS],
@@ -463,9 +464,12 @@ async function loadDb(env: CfEnv): Promise<EdgeDb> {
           gamesPersistedSeparately = false;
         }
 
+        const storedSchema = Number(stored.schemaVersion || 0);
+        const needsSchemaUpgrade = storedSchema < EDGE_SCHEMA_VERSION;
         memoryDb = {
           ...seed,
           ...stored,
+          schemaVersion: EDGE_SCHEMA_VERSION,
           games,
           gamesVersion: storedVersion,
           gamesSplit: gamesPersistedSeparately,
@@ -477,6 +481,24 @@ async function loadDb(env: CfEnv): Promise<EdgeDb> {
             ? stored.processedGameCloudTxns
             : [],
         };
+        if (needsSchemaUpgrade) {
+          memoryDb.settings.requireGameCloudSecret = false;
+          const prevReseller = Number(memoryDb.gameCloudConfig.resellerId || 0);
+          if (prevReseller === 0 || prevReseller === 241 || prevReseller === 371) {
+            memoryDb.gameCloudConfig.resellerId = DEFAULT_GAMECLOUD_RESELLER_ID;
+          }
+          if (
+            !memoryDb.gameCloudConfig.prefixSegment ||
+            memoryDb.gameCloudConfig.prefixSegment === 'RS_NAGODJET'
+          ) {
+            memoryDb.gameCloudConfig.prefixSegment = DEFAULT_GAMECLOUD_PREFIX;
+          }
+          memoryDb.gameCloudConfig.currencyCode = 'BDT';
+          memoryDb.gameCloudConfig.mode = memoryDb.gameCloudConfig.mode || 'seamless';
+          delete memoryDb.gameCloudConfig.lastError;
+          delete memoryDb.gameCloudConfig.lastErrorAt;
+          delete memoryDb.gameCloudConfig.lastCallbackError;
+        }
         if (resolveEffectiveGameCloud(memoryDb.gameCloudConfig, env).hasEnvCreds) {
           memoryDb.gameCloudConfig.enabled = true;
         }
@@ -484,6 +506,9 @@ async function loadDb(env: CfEnv): Promise<EdgeDb> {
         if (rootKv && rootKv.role === 'admin') {
           rootKv.role = 'super_admin';
           rootKv.permissions = getDefaultPermissionsForRole('super_admin');
+        }
+        if (needsSchemaUpgrade) {
+          await saveDb(env, memoryDb, { saveGames: true });
         }
         return memoryDb;
       }
@@ -2108,17 +2133,20 @@ export async function onRequest(context: CfContext): Promise<Response> {
     }
     try {
       const invokeLaunch = async (targetUid: string) => {
+        const launchPayload: Record<string, unknown> = {
+          reseller_id: creds.resellerId,
+          player_id: prefixPlayerId(auth.id, creds.prefixSegment),
+          game_uid: targetUid,
+          currency_code: creds.currencyCode,
+          mode: creds.mode,
+          home_url: body.homeUrl || creds.homeUrl || url.origin,
+        };
+        if (creds.apiToken) launchPayload.api_token = creds.apiToken;
+        if (creds.secretKey) launchPayload.secret_key = creds.secretKey;
         const upstream = await fetch(creds.launchUrl, {
           method: 'POST',
           headers: buildGameCloudHeaders(creds),
-          body: JSON.stringify({
-            reseller_id: creds.resellerId,
-            player_id: prefixPlayerId(auth.id, creds.prefixSegment),
-            game_uid: targetUid,
-            currency_code: creds.currencyCode,
-            mode: creds.mode,
-            home_url: body.homeUrl || creds.homeUrl || url.origin,
-          }),
+          body: JSON.stringify(launchPayload),
         });
         const rawText = await upstream.text();
         let resp: {
@@ -2144,8 +2172,10 @@ export async function onRequest(context: CfContext): Promise<Response> {
         const firstRawErr =
           resp.message || resp.error || resp.msg || resp.detail || '';
         const firstClass = classifyGameCloudLaunchError(firstRawErr, creds.currencyCode);
-        // Only try alternate UID lookup if this specific game UID is disabled (skip if account GGR balance is low)
-        if (firstClass.errorCode === 'disabled' && game?.title) {
+        if (
+          (firstClass.errorCode === 'disabled' || firstClass.errorCode === 'currency') &&
+          game?.title
+        ) {
           try {
             const baseOrigin = new URL(creds.launchUrl).origin;
             const cleanTitle = game.title.replace(/\(.*?\)/g, '').trim();
@@ -2160,25 +2190,46 @@ export async function onRequest(context: CfContext): Promise<Response> {
               const arr = Array.isArray(listJson.data) ? listJson.data : [];
               const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
               const targetNorm = norm(cleanTitle);
-              const alt = arr.find(
-                (x) =>
-                  (x.status === undefined || x.status === 1) &&
-                  x.game_uid &&
-                  /^[a-f0-9]{32}$/i.test(x.game_uid) &&
-                  x.game_uid.toLowerCase() !== gameUid.toLowerCase() &&
-                  !String(x.provider_name || '').toLowerCase().includes('sweep') &&
-                  norm(x.game_name || '') === targetNorm
-              );
-              if (alt?.game_uid) {
-                const altUid = alt.game_uid.toLowerCase();
-                const retry = await invokeLaunch(altUid);
+              const nProv = norm(body.providerCode || game.providerCode || game.provider || '');
+              const ex = gameUid.toLowerCase();
+              const BDT_PROVS = new Set([
+                'jili', 'pp', 'pgsoft', 'spribe', 'tada', 'ka', 'qt', 'rubyplay', 'hacksawworld',
+                'hacksawasia', 'habanero', 'evoplayasia', 'evolutionliverow', 'bng', 'boominggames',
+                'creedroomz', 'onlyplay', 'ezugi', 'playson', 'smartsoft', 'fachai', 'inout',
+                'vivo', 'sexy', 'sa', 'dream', 'bti', 'cmd',
+              ]);
+              const altCandidates = arr
+                .filter(
+                  (x) =>
+                    (x.status === undefined || x.status === 1) &&
+                    x.game_uid &&
+                    /^[a-f0-9]{32}$/i.test(x.game_uid) &&
+                    x.game_uid.toLowerCase() !== ex &&
+                    !String(x.provider_name || '').toLowerCase().includes('sweep') &&
+                    norm(x.game_name || '').includes(targetNorm)
+                )
+                .map((x) => {
+                  const nameNorm = norm(x.game_name || '');
+                  const provNorm = norm(x.provider_name || '');
+                  let score = 0;
+                  if (nameNorm === targetNorm) score += 100;
+                  if (BDT_PROVS.has(provNorm)) score += 30;
+                  if (nProv && provNorm.includes(nProv)) score += 20;
+                  return { uid: String(x.game_uid).toLowerCase(), score };
+                })
+                .sort((a, b) => b.score - a.score)
+                .slice(0, 4);
+
+              for (const cand of altCandidates) {
+                const retry = await invokeLaunch(cand.uid);
                 if (retry.resp.status === 'SUCCESS' && retry.resp.game_launch_url) {
                   upstream = retry.upstream;
                   rawText = retry.rawText;
                   resp = retry.resp;
-                  activeUid = altUid;
-                  game.gameCode = altUid;
+                  activeUid = cand.uid;
+                  game.gameCode = cand.uid;
                   gameCodeRepaired = true;
+                  break;
                 }
               }
             }
@@ -2268,7 +2319,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
       return ok({ status: 'FAILED', error: 'EMPTY_PAYLOAD' }, 400);
     }
     const creds = resolveEffectiveGameCloud(db.gameCloudConfig, env);
-    const requireSecret = db.settings.requireGameCloudSecret !== false;
+    const requireSecret = db.settings.requireGameCloudSecret === true;
     const validSecrets = [creds.webhookSecret, creds.secretKey, creds.apiToken].filter(Boolean);
     if (requireSecret && validSecrets.length === 0) {
       db.gameCloudConfig.lastError = '[Webhook 401] WEBHOOK_SECRET_NOT_CONFIGURED';
@@ -2352,9 +2403,20 @@ export async function onRequest(context: CfContext): Promise<Response> {
         ''
     ).trim();
     const playerId = stripPrefix(rawPlayerId, creds.prefixSegment);
-    const rawAction = String(body.action || body.type || body.cmd || 'balance')
+    const explicitAction = String(body.action || body.type || body.cmd || '')
       .trim()
       .toLowerCase();
+    const inferredBetAmt = Number(body.bet_amount ?? 0);
+    const inferredWinAmt = Number(body.win_amount ?? 0);
+    const rawAction =
+      explicitAction ||
+      (inferredBetAmt > 0 && inferredWinAmt > 0
+        ? 'bet_and_win'
+        : inferredBetAmt > 0
+        ? 'bet'
+        : inferredWinAmt > 0
+        ? 'win'
+        : 'balance');
     const action =
       rawAction === 'getbalance' ||
       rawAction === 'get_balance' ||
@@ -2368,7 +2430,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
         ? 'bet'
         : rawAction === 'credit' || rawAction === 'settle' || rawAction === 'payout'
         ? 'win'
-        : rawAction === 'bet_win' || rawAction === 'betwin'
+        : rawAction === 'bet_win' || rawAction === 'betwin' || rawAction === 'bet_and_win'
         ? 'bet_win'
         : rawAction === 'rollback' ||
           rawAction === 'cancel' ||
@@ -2417,8 +2479,10 @@ export async function onRequest(context: CfContext): Promise<Response> {
     }
     const txnId = String(
       body.provider_txn_id ||
+        body.serial_number ||
         body.txn_id ||
         body.transaction_id ||
+        body.proxy_txn_id ||
         body.round_id ||
         body.bet_id ||
         body.reference_id ||
@@ -2469,7 +2533,14 @@ export async function onRequest(context: CfContext): Promise<Response> {
       const betAmt = Number(Math.max(0, Number(body.bet_amount ?? 0)).toFixed(2));
       const winAmt = Number(Math.max(0, Number(body.win_amount ?? 0)).toFixed(2));
       if (user.balance < betAmt) {
-        return ok({ status: 'FAILED', error: 'INSUFFICIENT_FUNDS' }, 400);
+        return ok(
+          {
+            status: 'FAILED',
+            error: 'INSUFFICIENT_FUNDS',
+            balance: Number(user.balance.toFixed(2)),
+          },
+          400
+        );
       }
       user.balance = Number((user.balance - betAmt + winAmt).toFixed(2));
       if (betAmt > 0) {
@@ -2537,7 +2608,14 @@ export async function onRequest(context: CfContext): Promise<Response> {
         });
         if (db.gameCloudLedger.length > 300) db.gameCloudLedger = db.gameCloudLedger.slice(0, 300);
         await saveDb(env, db);
-        return ok({ status: 'FAILED', error: 'INSUFFICIENT_FUNDS' }, 400);
+        return ok(
+          {
+            status: 'FAILED',
+            error: 'INSUFFICIENT_FUNDS',
+            balance: Number(user.balance.toFixed(2)),
+          },
+          400
+        );
       }
 
       user.balance = Number((user.balance - amount).toFixed(2));
@@ -3525,7 +3603,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
       return ok({
         config: {
           ...toPublicGameCloud(db.gameCloudConfig, env),
-          requireWebhookSecret: db.settings.requireGameCloudSecret !== false,
+          requireWebhookSecret: db.settings.requireGameCloudSecret === true,
         },
         ledger: db.gameCloudLedger.slice(0, 60),
         stats: { totalBets, totalWins, totalRefunds, totalTxnCount: db.gameCloudLedger.length },
@@ -3834,13 +3912,13 @@ export async function onRequest(context: CfContext): Promise<Response> {
         admin,
         'GAMECLOUD_CONFIG',
         `reseller:${db.gameCloudConfig.resellerId}`,
-        `enabled=${db.gameCloudConfig.enabled}, prefix=${db.gameCloudConfig.prefixSegment || 'none'}, requireWebhookSecret=${db.settings.requireGameCloudSecret !== false}`
+        `enabled=${db.gameCloudConfig.enabled}, prefix=${db.gameCloudConfig.prefixSegment || 'none'}, requireWebhookSecret=${db.settings.requireGameCloudSecret === true}`
       );
       await saveDb(env, db);
       return ok({
         config: {
           ...toPublicGameCloud(db.gameCloudConfig, env),
-          requireWebhookSecret: db.settings.requireGameCloudSecret !== false,
+          requireWebhookSecret: db.settings.requireGameCloudSecret === true,
         },
       });
     }
@@ -3852,17 +3930,20 @@ export async function onRequest(context: CfContext): Promise<Response> {
         return ok({ ok: false, error: 'Reseller ID কনফিগার করা নেই' }, 400);
       }
       try {
+        const testPayload: Record<string, unknown> = {
+          reseller_id: creds.resellerId,
+          player_id: prefixPlayerId(body.playerId || 'user-1', creds.prefixSegment),
+          game_uid: body.gameUid || 'a04d1f3eb8ccec8a4823bdf18e3f0e84',
+          currency_code: creds.currencyCode,
+          mode: creds.mode,
+          home_url: creds.homeUrl || url.origin,
+        };
+        if (creds.apiToken) testPayload.api_token = creds.apiToken;
+        if (creds.secretKey) testPayload.secret_key = creds.secretKey;
         const upstream = await fetch(creds.launchUrl, {
           method: 'POST',
           headers: buildGameCloudHeaders(creds),
-          body: JSON.stringify({
-            reseller_id: creds.resellerId,
-            player_id: prefixPlayerId(body.playerId || 'user-1', creds.prefixSegment),
-            game_uid: body.gameUid || 'a04d1f3eb8ccec8a4823bdf18e3f0e84',
-            currency_code: creds.currencyCode,
-            mode: creds.mode,
-            home_url: creds.homeUrl || url.origin,
-          }),
+          body: JSON.stringify(testPayload),
         });
         const resp = (await upstream.json().catch(() => ({}))) as {
           status?: string;
@@ -3941,7 +4022,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
         currency: creds.currencyCode || 'BDT',
         config: {
           ...toPublicGameCloud(db.gameCloudConfig, env),
-          requireWebhookSecret: db.settings.requireGameCloudSecret !== false,
+          requireWebhookSecret: db.settings.requireGameCloudSecret === true,
         },
       });
     }

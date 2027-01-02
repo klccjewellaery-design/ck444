@@ -1740,20 +1740,20 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
                         onClick={() =>
                           handleToggleSettingBool(
                             'requireGameCloudSecret',
-                            settingsDraft.requireGameCloudSecret === false
+                            settingsDraft.requireGameCloudSecret !== true
                           )
                         }
                         className={`p-3.5 rounded-xl border text-left transition-all ${
-                          settingsDraft.requireGameCloudSecret !== false
+                          settingsDraft.requireGameCloudSecret === true
                             ? 'bg-emerald-950/50 border-emerald-400 text-emerald-300'
-                            : 'bg-rose-950/50 border-rose-500 text-rose-300'
+                            : 'bg-amber-950/50 border-amber-500 text-amber-300'
                         }`}
                       >
                         <div className="text-xs font-bold">GameCloud Secret Gate</div>
                         <div className="text-sm font-black font-mono mt-1">
-                          {settingsDraft.requireGameCloudSecret !== false
-                            ? 'REQUIRED (SAFE)'
-                            : 'OPTIONAL'}
+                          {settingsDraft.requireGameCloudSecret === true
+                            ? 'REQUIRED (STRICT)'
+                            : 'OPEN (SPEC DEFAULT)'}
                         </div>
                       </button>
 
