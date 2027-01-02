@@ -891,7 +891,12 @@ function stripPrefix(rawPlayerId: string, prefixSegment?: string): string {
   const prefix = sanitizePrefix(prefixSegment);
   if (!prefix) return cleanId;
   const full = `${prefix}_`;
-  if (cleanId.toUpperCase().startsWith(full.toUpperCase())) return cleanId.slice(full.length);
+  const upperId = cleanId.toUpperCase();
+  const upperFull = full.toUpperCase();
+  if (upperId.startsWith(upperFull)) return cleanId.slice(full.length);
+  const nestedToken = `_${upperFull}`;
+  const nestedIdx = upperId.indexOf(nestedToken);
+  if (nestedIdx !== -1) return cleanId.slice(nestedIdx + nestedToken.length);
   return cleanId;
 }
 
@@ -2488,8 +2493,29 @@ export async function onRequest(context: CfContext): Promise<Response> {
     const explicitAction = String(body.action || body.type || body.cmd || '')
       .trim()
       .toLowerCase();
-    const inferredBetAmt = Number(body.bet_amount ?? 0);
-    const inferredWinAmt = Number(body.win_amount ?? 0);
+    const pickNumeric = (keys: string[]): number | undefined => {
+      for (const k of keys) {
+        if (body[k] !== undefined && body[k] !== null && body[k] !== '') {
+          const n = Number(body[k]);
+          if (Number.isFinite(n)) return n;
+        }
+      }
+      return undefined;
+    };
+    const pickNonZeroOrFirst = (keys: string[]): number => {
+      let fallback: number | undefined;
+      for (const k of keys) {
+        if (body[k] !== undefined && body[k] !== null && body[k] !== '') {
+          const n = Number(body[k]);
+          if (!Number.isFinite(n)) return NaN;
+          if (n !== 0) return n;
+          if (fallback === undefined) fallback = n;
+        }
+      }
+      return fallback ?? 0;
+    };
+    const inferredBetAmt = pickNumeric(['bet_amount', 'debit_amount', 'bet', 'stake', 'total_bet']) ?? 0;
+    const inferredWinAmt = pickNumeric(['win_amount', 'credit_amount', 'payout', 'win']) ?? 0;
     const rawAction =
       explicitAction ||
       (inferredBetAmt > 0 && inferredWinAmt > 0
@@ -2561,21 +2587,20 @@ export async function onRequest(context: CfContext): Promise<Response> {
     }
     db.gameCloudConfig.lastCallbackError = undefined;
 
-    const rawAmount =
-      body.amount ??
-      body.bet_amount ??
-      body.debit_amount ??
-      body.bet ??
-      body.stake ??
-      body.total_bet ??
-      body.win_amount ??
-      body.credit_amount;
-    const amount = Number(Number(rawAmount || 0).toFixed(2));
-    if (!Number.isFinite(amount) || amount < 0) {
-      db.gameCloudConfig.lastCallbackError = `INVALID_AMOUNT (${rawAmount})`;
+    const resolvedAmount =
+      action === 'win'
+        ? pickNonZeroOrFirst(['win_amount', 'credit_amount', 'payout', 'win', 'amount', 'transfer_amount', 'money'])
+        : action === 'refund'
+        ? pickNonZeroOrFirst(['refund_amount', 'cancel_amount', 'amount', 'bet_amount', 'debit_amount', 'win_amount', 'credit_amount', 'money'])
+        : action === 'bet'
+        ? pickNonZeroOrFirst(['bet_amount', 'debit_amount', 'amount', 'bet', 'stake', 'total_bet', 'transfer_amount', 'money'])
+        : 0;
+    if (!Number.isFinite(resolvedAmount) || resolvedAmount < 0) {
+      db.gameCloudConfig.lastCallbackError = 'INVALID_AMOUNT';
       await saveDb(env, db);
       return ok({ status: 'FAILED', error: 'INVALID_AMOUNT' }, 400);
     }
+    const amount = Number(resolvedAmount.toFixed(2));
     const txnId = String(
       body.provider_txn_id ||
         body.serial_number ||
@@ -2596,6 +2621,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
     if (action !== 'balance' && idemKey && db.processedGameCloudTxns.includes(idemKey)) {
       return ok({
         status: 'SUCCESS',
+        code: 200,
         balance: Number(user.balance.toFixed(2)),
         currency,
         player_id: rawPlayerId || user.id,
@@ -2623,6 +2649,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
       await saveDb(env, db);
       return ok({
         status: 'SUCCESS',
+        code: 200,
         balance: bal,
         currency,
         player_id: rawPlayerId || user.id,
@@ -2630,8 +2657,10 @@ export async function onRequest(context: CfContext): Promise<Response> {
     }
 
     if (action === 'bet_win') {
-      const betAmt = Number(Math.max(0, Number(body.bet_amount ?? body.amount ?? 0)).toFixed(2));
-      const winAmt = Number(Math.max(0, Number(body.win_amount ?? 0)).toFixed(2));
+      const rawBetBw = pickNumeric(['bet_amount', 'debit_amount', 'bet', 'stake', 'total_bet', 'amount']) ?? 0;
+      const rawWinBw = pickNumeric(['win_amount', 'credit_amount', 'payout', 'win']) ?? 0;
+      const betAmt = Number(Math.max(0, rawBetBw).toFixed(2));
+      const winAmt = Number(Math.max(0, rawWinBw).toFixed(2));
       if (user.balance < betAmt) {
         return ok(
           {
@@ -2654,6 +2683,18 @@ export async function onRequest(context: CfContext): Promise<Response> {
       if (idemKey) db.processedGameCloudTxns.unshift(idemKey);
       if (db.processedGameCloudTxns.length > 5000) {
         db.processedGameCloudTxns = db.processedGameCloudTxns.slice(0, 5000);
+      }
+      if (txnId && betAmt > 0) {
+        db.gameCloudBetIndex = db.gameCloudBetIndex || {};
+        db.gameCloudBetIndex[txnId] = {
+          playerId: user.id,
+          amount: betAmt,
+          gameCode: gameCode || undefined,
+        };
+        const idxKeys = Object.keys(db.gameCloudBetIndex);
+        if (idxKeys.length > 3000) {
+          delete db.gameCloudBetIndex[idxKeys[0]];
+        }
       }
       db.bets.unshift({
         id: `gc-bw-${Date.now()}`,
@@ -2684,6 +2725,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
       await saveDb(env, db);
       return ok({
         status: 'SUCCESS',
+        code: 200,
         balance: Number(user.balance.toFixed(2)),
         currency,
         player_id: rawPlayerId || user.id,
@@ -2709,13 +2751,14 @@ export async function onRequest(context: CfContext): Promise<Response> {
         await saveDb(env, db);
         return ok({
           status: 'SUCCESS',
+          code: 200,
           balance: Number(user.balance.toFixed(2)),
           currency,
           player_id: rawPlayerId || user.id,
         });
       }
       if (amount < 0) {
-        db.gameCloudConfig.lastCallbackError = `INVALID_AMOUNT (${rawAmount})`;
+        db.gameCloudConfig.lastCallbackError = `INVALID_AMOUNT (${amount})`;
         await saveDb(env, db);
         return ok({ status: 'FAILED', error: 'INVALID_AMOUNT' }, 400);
       }
@@ -2857,6 +2900,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
     await saveDb(env, db);
     return ok({
       status: 'SUCCESS',
+      code: 200,
       balance: Number(user.balance.toFixed(2)),
       currency,
       player_id: rawPlayerId || user.id,

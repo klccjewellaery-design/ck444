@@ -115,8 +115,15 @@ export function stripPlayerPrefix(rawPlayerId: string, prefixSegment?: string): 
   const prefix = sanitizePrefixSegment(prefixSegment);
   if (!prefix) return cleanId;
   const fullPrefix = `${prefix}_`;
-  if (cleanId.toUpperCase().startsWith(fullPrefix.toUpperCase())) {
+  const upperId = cleanId.toUpperCase();
+  const upperPrefix = fullPrefix.toUpperCase();
+  if (upperId.startsWith(upperPrefix)) {
     return cleanId.slice(fullPrefix.length);
+  }
+  const nestedToken = `_${upperPrefix}`;
+  const nestedIdx = upperId.indexOf(nestedToken);
+  if (nestedIdx > 0) {
+    return cleanId.slice(nestedIdx + nestedToken.length);
   }
   return cleanId;
 }

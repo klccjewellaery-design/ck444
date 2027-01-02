@@ -483,6 +483,7 @@ export default function App() {
       }
       if (!res.ok) {
         showToastNotification(json.error || (isBangla ? 'বেট সম্পন্ন হয়নি' : 'Bet failed'));
+        void fetchUserState(user.id);
         return;
       }
       if (json.user) setUser(json.user);
@@ -1080,6 +1081,14 @@ export default function App() {
                 userBalance={user.balance}
                 onRefreshBalance={() => fetchUserState(user.id)}
                 onOpenDeposit={() => setShowDeposit(true)}
+                onSwitchToLocalWallet={() => {
+                  setLiveLaunchUrl(null);
+                  showToastNotification(
+                    isBangla
+                      ? `সরাসরি ওয়েবসাইট ওয়ালেট ব্যালেন্স (৳${user.balance.toLocaleString()}) দিয়ে গেম চালু হয়েছে`
+                      : `Switched to Website Wallet Mode (৳${user.balance.toLocaleString()})`
+                  );
+                }}
                 onClose={() => {
                   setLiveLaunchUrl(null);
                   setLaunchedGame(null);

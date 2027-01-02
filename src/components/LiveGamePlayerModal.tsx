@@ -17,6 +17,7 @@ interface LiveGamePlayerProps {
   userBalance: number;
   onRefreshBalance?: () => Promise<void> | void;
   onOpenDeposit?: () => void;
+  onSwitchToLocalWallet?: () => void;
   onClose: () => void;
   isBangla: boolean;
 }
@@ -27,6 +28,7 @@ export const LiveGamePlayerModal: React.FC<LiveGamePlayerProps> = ({
   userBalance,
   onRefreshBalance,
   onOpenDeposit,
+  onSwitchToLocalWallet,
   onClose,
   isBangla,
 }) => {
@@ -129,6 +131,20 @@ export const LiveGamePlayerModal: React.FC<LiveGamePlayerProps> = ({
               </button>
             )}
 
+            {onSwitchToLocalWallet && (
+              <button
+                type="button"
+                onClick={onSwitchToLocalWallet}
+                className="px-2.5 py-1 rounded-lg bg-[#014952] hover:bg-[#08616c] border border-[#23ffc8]/50 text-[#23ffc8] text-[10px] sm:text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                title={isBangla ? 'সরাসরি ওয়েবসাইট ওয়ালেট ব্যালেন্স দিয়ে খেলুন' : 'Play directly with Website Wallet balance'}
+              >
+                <Wallet className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">
+                  {isBangla ? 'ওয়েবসাইট ওয়ালেট মোড' : 'Wallet Mode'}
+                </span>
+              </button>
+            )}
+
             {isSafeUrl && (
               <a
                 href={launchUrl}
@@ -191,7 +207,17 @@ export const LiveGamePlayerModal: React.FC<LiveGamePlayerProps> = ({
                           ? 'গেম লোড হতে সময় নিচ্ছে অথবা ব্রাউজার ইন-ফ্রেম আটকাচ্ছে? নিচের বাটনে চাপ দিয়ে সরাসরি নতুন ট্যাবে খেলুন অথবা রিলোড করুন।'
                           : 'Taking longer than usual or blocked inside iframe? Reload below or launch directly in a full browser tab.'}
                       </p>
-                      <div className="flex items-center justify-center gap-2">
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        {onSwitchToLocalWallet && (
+                          <button
+                            type="button"
+                            onClick={onSwitchToLocalWallet}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black flex items-center gap-1 cursor-pointer"
+                          >
+                            <Wallet className="w-3.5 h-3.5" />
+                            <span>{isBangla ? 'ওয়েবসাইট ব্যালেন্স দিয়ে খেলুন' : 'Play with Website Wallet'}</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {

@@ -3561,8 +3561,29 @@ async function startServer() {
     const explicitAction = String(input.action || input.type || input.cmd || '')
       .trim()
       .toLowerCase();
-    const inferredBetAmt = Number(input.bet_amount ?? 0);
-    const inferredWinAmt = Number(input.win_amount ?? 0);
+    const pickNumeric = (keys: string[]): number | undefined => {
+      for (const k of keys) {
+        if (input[k] !== undefined && input[k] !== null && input[k] !== '') {
+          const n = Number(input[k]);
+          if (Number.isFinite(n)) return n;
+        }
+      }
+      return undefined;
+    };
+    const pickNonZeroOrFirst = (keys: string[]): number => {
+      let fallback: number | undefined;
+      for (const k of keys) {
+        if (input[k] !== undefined && input[k] !== null && input[k] !== '') {
+          const n = Number(input[k]);
+          if (!Number.isFinite(n)) return NaN;
+          if (n !== 0) return n;
+          if (fallback === undefined) fallback = n;
+        }
+      }
+      return fallback ?? 0;
+    };
+    const inferredBetAmt = pickNumeric(['bet_amount', 'debit_amount', 'bet', 'stake', 'total_bet']) ?? 0;
+    const inferredWinAmt = pickNumeric(['win_amount', 'credit_amount', 'payout', 'win']) ?? 0;
     const rawAction =
       explicitAction ||
       (inferredBetAmt > 0 && inferredWinAmt > 0
@@ -3632,16 +3653,14 @@ async function startServer() {
         input.reference_id ||
         ''
     ).trim();
-    const rawAmount =
-      input.amount ??
-      input.bet_amount ??
-      input.debit_amount ??
-      input.bet ??
-      input.stake ??
-      input.total_bet ??
-      input.win_amount ??
-      input.credit_amount;
-    const amount = rawAmount === undefined || rawAmount === null ? 0 : Number(rawAmount);
+    const amount =
+      action === 'win'
+        ? pickNonZeroOrFirst(['win_amount', 'credit_amount', 'payout', 'win', 'amount', 'transfer_amount', 'money'])
+        : action === 'refund'
+        ? pickNonZeroOrFirst(['refund_amount', 'cancel_amount', 'amount', 'bet_amount', 'debit_amount', 'win_amount', 'credit_amount', 'money'])
+        : action === 'bet'
+        ? pickNonZeroOrFirst(['bet_amount', 'debit_amount', 'amount', 'bet', 'stake', 'total_bet', 'transfer_amount', 'money'])
+        : 0;
 
     db.gameCloudConfig.lastCallbackAt = new Date().toISOString();
     db.gameCloudConfig.lastCallbackAction = action;
@@ -3679,6 +3698,11 @@ async function startServer() {
 
     db.gameCloudConfig.lastCallbackError = undefined;
 
+    const matchedGame = gameCode
+      ? db.games.find((g) => String(g.gameCode || '').toLowerCase() === gameCode.toLowerCase())
+      : undefined;
+    const gameLabel = matchedGame?.title || gameCode || 'GameCloud Live';
+
     if (action === 'balance') {
       const bal = Number(user.balance.toFixed(2));
       appendGameCloudLedger({
@@ -3692,6 +3716,7 @@ async function startServer() {
       saveDb(db);
       return res.json({
         status: 'SUCCESS',
+        code: 200,
         balance: bal,
         currency,
         player_id: rawPlayerId || user.id,
@@ -3699,12 +3724,15 @@ async function startServer() {
     }
 
     if (action === 'bet_win') {
-      const betAmt = Number(Math.max(0, Number(input.bet_amount ?? input.amount ?? 0)).toFixed(2));
-      const winAmt = Number(Math.max(0, Number(input.win_amount ?? 0)).toFixed(2));
+      const rawBetBw = pickNumeric(['bet_amount', 'debit_amount', 'bet', 'stake', 'total_bet', 'amount']) ?? 0;
+      const rawWinBw = pickNumeric(['win_amount', 'credit_amount', 'payout', 'win']) ?? 0;
+      const betAmt = Number(Math.max(0, rawBetBw).toFixed(2));
+      const winAmt = Number(Math.max(0, rawWinBw).toFixed(2));
       const idemKey = providerTxnId ? `bet_win:${providerTxnId}` : '';
       if (idemKey && db.processedGameCloudTxns.includes(idemKey)) {
         return res.json({
           status: 'SUCCESS',
+          code: 200,
           balance: Number(user.balance.toFixed(2)),
           currency,
           player_id: rawPlayerId || user.id,
@@ -3732,13 +3760,25 @@ async function startServer() {
         if (db.processedGameCloudTxns.length > 25000) {
           db.processedGameCloudTxns = db.processedGameCloudTxns.slice(0, 25000);
         }
+        if (betAmt > 0) {
+          db.gameCloudBetIndex = db.gameCloudBetIndex || {};
+          db.gameCloudBetIndex[providerTxnId] = {
+            playerId: user.id,
+            amount: betAmt,
+            gameCode: gameCode || undefined,
+          };
+          const idxKeys = Object.keys(db.gameCloudBetIndex);
+          if (idxKeys.length > 5000) {
+            delete db.gameCloudBetIndex[idxKeys[0]];
+          }
+        }
       }
       db.bets.unshift({
         id: `gc-bw-${Date.now()}`,
         userId: user.id,
         username: user.username,
-        gameId: gameCode || 'gamecloud',
-        gameTitle: gameCode || 'GameCloud Live',
+        gameId: matchedGame?.id || gameCode || 'gamecloud',
+        gameTitle: gameLabel,
         betAmount: betAmt,
         payout: winAmt,
         multiplier: betAmt > 0 ? Number((winAmt / betAmt).toFixed(2)) : 0,
@@ -3759,6 +3799,7 @@ async function startServer() {
       saveDb(db);
       return res.json({
         status: 'SUCCESS',
+        code: 200,
         balance: user.balance,
         currency,
         player_id: rawPlayerId || user.id,
@@ -3781,13 +3822,14 @@ async function startServer() {
         saveDb(db);
         return res.json({
           status: 'SUCCESS',
+          code: 200,
           balance: Number(user.balance.toFixed(2)),
           currency,
           player_id: rawPlayerId || user.id,
         });
       }
       if (cleanAmount < 0) {
-        db.gameCloudConfig.lastCallbackError = `INVALID_AMOUNT (${rawAmount})`;
+        db.gameCloudConfig.lastCallbackError = `INVALID_AMOUNT (${amount})`;
         saveDb(db);
         return res.status(400).json({ status: 'FAILED', error: 'INVALID_AMOUNT' });
       }
@@ -3795,6 +3837,7 @@ async function startServer() {
       if (idemKey && db.processedGameCloudTxns.includes(idemKey)) {
         return res.json({
           status: 'SUCCESS',
+          code: 200,
           balance: Number(user.balance.toFixed(2)),
           currency,
           player_id: rawPlayerId || user.id,
@@ -3854,8 +3897,8 @@ async function startServer() {
         id: `gc-bet-${Date.now()}`,
         userId: user.id,
         username: user.username,
-        gameId: gameCode || 'gamecloud',
-        gameTitle: gameCode || 'GameCloud Live',
+        gameId: matchedGame?.id || gameCode || 'gamecloud',
+        gameTitle: gameLabel,
         betAmount: cleanAmount,
         payout: 0,
         multiplier: 0,
@@ -3876,6 +3919,7 @@ async function startServer() {
       saveDb(db);
       return res.json({
         status: 'SUCCESS',
+        code: 200,
         balance: user.balance,
         currency,
         player_id: rawPlayerId || user.id,
@@ -3887,6 +3931,7 @@ async function startServer() {
       if (idemKey && db.processedGameCloudTxns.includes(idemKey)) {
         return res.json({
           status: 'SUCCESS',
+          code: 200,
           balance: Number(user.balance.toFixed(2)),
           currency,
           player_id: rawPlayerId || user.id,
@@ -3906,8 +3951,8 @@ async function startServer() {
           id: `gc-win-${Date.now()}`,
           userId: user.id,
           username: user.username,
-          gameId: gameCode || 'gamecloud',
-          gameTitle: gameCode || 'GameCloud Win',
+          gameId: matchedGame?.id || gameCode || 'gamecloud',
+          gameTitle: `${gameLabel} (Win)`,
           betAmount: 0,
           payout: cleanAmount,
           multiplier: 0,
@@ -3921,7 +3966,7 @@ async function startServer() {
               : `${user.username}***`;
           db.recentWinners.unshift({
             user: maskedName,
-            game: gameCode || 'Live Game',
+            game: gameLabel,
             win: `৳${cleanAmount.toLocaleString()}`,
           });
           if (db.recentWinners.length > 15) db.recentWinners = db.recentWinners.slice(0, 15);
@@ -3941,6 +3986,7 @@ async function startServer() {
       saveDb(db);
       return res.json({
         status: 'SUCCESS',
+        code: 200,
         balance: user.balance,
         currency,
         player_id: rawPlayerId || user.id,
@@ -3958,6 +4004,7 @@ async function startServer() {
       if (db.processedGameCloudTxns.includes(idemKey)) {
         return res.json({
           status: 'SUCCESS',
+          code: 200,
           balance: Number(user.balance.toFixed(2)),
           currency,
           player_id: rawPlayerId || user.id,
@@ -3998,6 +4045,7 @@ async function startServer() {
       saveDb(db);
       return res.json({
         status: 'SUCCESS',
+        code: 200,
         balance: user.balance,
         currency,
         player_id: rawPlayerId || user.id,
