@@ -90,6 +90,7 @@ interface AdminPanelProps {
 }
 
 interface AdminOverview {
+  persistentKv?: boolean;
   stats: {
     totalUsers: number;
     completedDeposits: number;
@@ -522,7 +523,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
     }
   };
 
-  const handleTxAction = async (txId: string, action: 'approve' | 'reject') => {
+  const handleTxAction = async (txId: string, action: 'approve' | 'reject', note?: string) => {
     if (txBusyId) return;
     sound.playClick();
     setTxBusyId(txId);
@@ -530,7 +531,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
       const res = await authFetch(`/api/admin/transactions/${txId}/action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify({ action, ...(note?.trim() ? { note: note.trim() } : {}) }),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -1382,6 +1383,16 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
               </div>
             ) : (
               <>
+                {data.persistentKv === false && (
+                  <div className="p-3 rounded-xl bg-amber-950/60 border border-amber-500/60 text-amber-200 text-xs flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>
+                      {isBangla
+                        ? 'Cloudflare KV স্টোরেজ (NAGODJET_KV) বাইন্ড করা নেই — স্থায়ী ডেটা সংরক্ষণের জন্য Cloudflare Pages Settings থেকে NAGODJET_KV যুক্ত করুন।'
+                        : 'Persistent KV storage (NAGODJET_KV) is not bound on this deployment — attach NAGODJET_KV in Cloudflare Pages Settings to persist changes across edge isolates.'}
+                    </span>
+                  </div>
+                )}
                 {/* 1. OVERVIEW */}
               {tab === 'overview' && (
                 <div className="space-y-5">

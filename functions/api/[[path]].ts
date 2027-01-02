@@ -67,8 +67,10 @@ import {
   buildAdminOverviewGames,
   buildBootstrapGamesPayload,
   classifyGameCloudLaunchError,
+  doesRowSupportCurrency,
   enrichGamesWithVerifiedLogos,
   type GameCloudCatalogRow,
+  isKnownNonBdtProvider,
   isPlaceholderImageUrl,
   mergeGameCloudCatalogChunk,
   normalizeCatalogProviders,
@@ -150,6 +152,7 @@ interface EdgeDb {
   processedGameCloudTxns: string[];
   gameCloudBetIndex?: Record<string, { playerId: string; amount: number; gameCode?: string }>;
   gamesVersion?: number;
+  gamesCdnVersion?: number;
   gamesSplit?: boolean;
   auditLogs: AdminAuditLog[];
 }
@@ -157,7 +160,7 @@ interface EdgeDb {
 const KV_DB_KEY = 'nagodjet_db_v1';
 const KV_GAMES_KEY = 'nagodjet_games_v1';
 const SESSION_COOKIE_NAME = 'nj_session';
-const EDGE_SCHEMA_VERSION = 14;
+const EDGE_SCHEMA_VERSION = 15;
 const DEFAULT_GAMECLOUD_LAUNCH_URL = 'https://api.gamecloudapi.com/api/v1/game/launch';
 const DEFAULT_GAMECLOUD_RESELLER_ID = 375;
 const DEFAULT_GAMECLOUD_PREFIX = 'RS_NAGODJE';
@@ -236,6 +239,7 @@ function createInitialDb(): EdgeDb {
   const today = todayKey();
   return {
     schemaVersion: EDGE_SCHEMA_VERSION,
+    gamesCdnVersion: VERIFIED_CDN_VERSION,
     settings: { ...DEFAULT_SITE_SETTINGS },
     banners: [...DEFAULT_BANNERS],
     announcements: [...DEFAULT_ANNOUNCEMENTS],
@@ -411,10 +415,10 @@ function createInitialDb(): EdgeDb {
   };
 }
 
-function mergeAndNormalizeGamesOnce(rawGames: GameItem[] | undefined): GameItem[] {
+function mergeAndNormalizeGamesOnce(rawGames: GameItem[] | undefined, bdtOnly = true): GameItem[] {
   const merged = mergeCatalogGames(rawGames, DEFAULT_GAMES);
   const norm = normalizeCatalogProviders(merged.games);
-  return enrichGamesWithVerifiedLogos(norm.games, DEFAULT_GAMES).games;
+  return repairCatalogHealth(norm.games, DEFAULT_GAMES, { bdtOnly }).games;
 }
 
 async function loadDb(env: CfEnv): Promise<EdgeDb> {
@@ -423,11 +427,17 @@ async function loadDb(env: CfEnv): Promise<EdgeDb> {
       const stored = (await env.NAGODJET_KV.get(KV_DB_KEY, 'json')) as Partial<EdgeDb> | null;
       if (stored && Array.isArray(stored.users) && stored.settings) {
         const seed = createInitialDb();
+        const storedSchema = Number(stored.schemaVersion || 0);
+        const needsSchemaUpgrade = storedSchema < EDGE_SCHEMA_VERSION;
         const storedVersion =
           typeof stored.gamesVersion === 'number' ? stored.gamesVersion : 0;
+        const storedCdnVersion =
+          typeof stored.gamesCdnVersion === 'number' ? stored.gamesCdnVersion : 0;
+        const needsCdnRepair = needsSchemaUpgrade || storedCdnVersion !== VERIFIED_CDN_VERSION;
         let games: GameItem[];
 
         if (
+          !needsSchemaUpgrade &&
           cachedGames &&
           cachedGames.length > 0 &&
           cachedGamesVersion === storedVersion &&
@@ -440,13 +450,13 @@ async function loadDb(env: CfEnv): Promise<EdgeDb> {
         } else if (stored.gamesSplit === true) {
           const kvGames = (await env.NAGODJET_KV.get(KV_GAMES_KEY, 'json')) as GameItem[] | null;
           if (Array.isArray(kvGames) && kvGames.length > 0) {
-            games = mergeAndNormalizeGamesOnce(kvGames);
+            games = needsCdnRepair ? mergeAndNormalizeGamesOnce(kvGames, true) : kvGames;
             gamesPersistedSeparately = true;
           } else if (Array.isArray(stored.games) && stored.games.length > 0) {
-            games = mergeAndNormalizeGamesOnce(stored.games);
+            games = needsCdnRepair ? mergeAndNormalizeGamesOnce(stored.games, true) : stored.games;
             gamesPersistedSeparately = false;
           } else {
-            games = mergeAndNormalizeGamesOnce(cachedGames || DEFAULT_GAMES);
+            games = mergeAndNormalizeGamesOnce(cachedGames || DEFAULT_GAMES, true);
             gamesPersistedSeparately = false;
           }
           cachedGames = games;
@@ -457,21 +467,20 @@ async function loadDb(env: CfEnv): Promise<EdgeDb> {
           const rawGames = Array.isArray(stored.games) && stored.games.length > 0
             ? stored.games
             : DEFAULT_GAMES;
-          games = mergeAndNormalizeGamesOnce(rawGames);
+          games = needsCdnRepair ? mergeAndNormalizeGamesOnce(rawGames, true) : rawGames;
           cachedGames = games;
           cachedGamesVersion = storedVersion;
           cachedGamesCdnVersion = VERIFIED_CDN_VERSION;
           gamesPersistedSeparately = false;
         }
 
-        const storedSchema = Number(stored.schemaVersion || 0);
-        const needsSchemaUpgrade = storedSchema < EDGE_SCHEMA_VERSION;
         memoryDb = {
           ...seed,
           ...stored,
           schemaVersion: EDGE_SCHEMA_VERSION,
           games,
           gamesVersion: storedVersion,
+          gamesCdnVersion: VERIFIED_CDN_VERSION,
           gamesSplit: gamesPersistedSeparately,
           settings: { ...seed.settings, ...stored.settings },
           gameCloudConfig: { ...seed.gameCloudConfig, ...(stored.gameCloudConfig || {}) },
@@ -507,7 +516,7 @@ async function loadDb(env: CfEnv): Promise<EdgeDb> {
           rootKv.role = 'super_admin';
           rootKv.permissions = getDefaultPermissionsForRole('super_admin');
         }
-        if (needsSchemaUpgrade) {
+        if (needsCdnRepair) {
           await saveDb(env, memoryDb, { saveGames: true });
         }
         return memoryDb;
@@ -520,11 +529,12 @@ async function loadDb(env: CfEnv): Promise<EdgeDb> {
     memoryDb = createInitialDb();
   }
   if (!cachedGames || cachedGames.length === 0 || cachedGamesCdnVersion !== VERIFIED_CDN_VERSION) {
-    cachedGames = mergeAndNormalizeGamesOnce(memoryDb.games);
+    cachedGames = mergeAndNormalizeGamesOnce(memoryDb.games, true);
     cachedGamesVersion = memoryDb.gamesVersion || 0;
     cachedGamesCdnVersion = VERIFIED_CDN_VERSION;
   }
   memoryDb.games = cachedGames;
+  memoryDb.gamesCdnVersion = VERIFIED_CDN_VERSION;
   if (resolveEffectiveGameCloud(memoryDb.gameCloudConfig, env).hasEnvCreds) {
     memoryDb.gameCloudConfig.enabled = true;
   }
@@ -541,6 +551,7 @@ async function saveDb(
   db: EdgeDb,
   options: { saveGames?: boolean } = {}
 ): Promise<void> {
+  db.gamesCdnVersion = db.gamesCdnVersion || VERIFIED_CDN_VERSION;
   memoryDb = db;
   const shouldSaveGames = Boolean(options.saveGames) || !gamesPersistedSeparately;
 
@@ -548,9 +559,11 @@ async function saveDb(
     db.gamesVersion = Date.now();
     cachedGames = db.games;
     cachedGamesVersion = db.gamesVersion;
+    cachedGamesCdnVersion = db.gamesCdnVersion;
   } else if (!cachedGames) {
     cachedGames = db.games;
     cachedGamesVersion = db.gamesVersion || 0;
+    cachedGamesCdnVersion = db.gamesCdnVersion;
   }
 
   if (env.NAGODJET_KV) {
@@ -562,6 +575,7 @@ async function saveDb(
         splitReady = true;
         cachedGames = db.games;
         cachedGamesVersion = db.gamesVersion || 0;
+        cachedGamesCdnVersion = db.gamesCdnVersion;
       } catch {
         // Never strip legacy stored.games if separate KV write failed
         splitReady = false;
@@ -578,6 +592,7 @@ async function saveDb(
             games: [],
             gamesSplit: true,
             gamesVersion: db.gamesVersion || 0,
+            gamesCdnVersion: db.gamesCdnVersion || VERIFIED_CDN_VERSION,
           })
         );
       } else {
@@ -2098,7 +2113,10 @@ export async function onRequest(context: CfContext): Promise<Response> {
     }
     let gameUid = (body.gameCode || game?.gameCode || '').trim();
     let gameCodeRepaired = false;
-    if (!/^[a-f0-9]{32}$/i.test(gameUid) && game?.title) {
+    const isNonBdtGame =
+      creds.currencyCode === 'BDT' &&
+      Boolean(game && isKnownNonBdtProvider(game.provider, game.providerCode));
+    if ((!/^[a-f0-9]{32}$/i.test(gameUid) || isNonBdtGame) && game?.title) {
       try {
         const baseOrigin = new URL(creds.launchUrl).origin;
         const cleanTitle = game.title.replace(/\(.*?\)/g, '').trim();
@@ -2108,17 +2126,28 @@ export async function onRequest(context: CfContext): Promise<Response> {
         );
         if (listRes.ok) {
           const listJson = (await listRes.json()) as {
-            data?: Array<{ game_name?: string; game_uid?: string; provider_name?: string; status?: number }>;
+            data?: Array<{
+              game_name?: string;
+              game_uid?: string;
+              provider_name?: string;
+              currency?: string | string[];
+              currencies?: string | string[];
+              status?: number;
+            }>;
           };
           const arr = Array.isArray(listJson.data) ? listJson.data : [];
           const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
           const pick = arr.find(
             (x) =>
-              x.status === 1 &&
+              (x.status === undefined || x.status === 1) &&
+              x.game_uid &&
+              /^[a-f0-9]{32}$/i.test(x.game_uid) &&
               !String(x.provider_name || '').toLowerCase().includes('sweep') &&
+              !(creds.currencyCode === 'BDT' && isKnownNonBdtProvider(x.provider_name)) &&
+              doesRowSupportCurrency(x, creds.currencyCode) &&
               norm(x.game_name || '').includes(norm(cleanTitle))
           );
-          if (pick?.game_uid && /^[a-f0-9]{32}$/i.test(pick.game_uid)) {
+          if (pick?.game_uid) {
             gameUid = pick.game_uid.toLowerCase();
             game.gameCode = gameUid;
             gameCodeRepaired = true;
@@ -2185,7 +2214,14 @@ export async function onRequest(context: CfContext): Promise<Response> {
             );
             if (listRes.ok) {
               const listJson = (await listRes.json()) as {
-                data?: Array<{ game_name?: string; game_uid?: string; provider_name?: string; status?: number }>;
+                data?: Array<{
+                  game_name?: string;
+                  game_uid?: string;
+                  provider_name?: string;
+                  currency?: string | string[];
+                  currencies?: string | string[];
+                  status?: number;
+                }>;
               };
               const arr = Array.isArray(listJson.data) ? listJson.data : [];
               const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -2193,10 +2229,11 @@ export async function onRequest(context: CfContext): Promise<Response> {
               const nProv = norm(body.providerCode || game.providerCode || game.provider || '');
               const ex = gameUid.toLowerCase();
               const BDT_PROVS = new Set([
-                'jili', 'pp', 'pgsoft', 'spribe', 'tada', 'ka', 'qt', 'rubyplay', 'hacksawworld',
-                'hacksawasia', 'habanero', 'evoplayasia', 'evolutionliverow', 'bng', 'boominggames',
-                'creedroomz', 'onlyplay', 'ezugi', 'playson', 'smartsoft', 'fachai', 'inout',
-                'vivo', 'sexy', 'sa', 'dream', 'bti', 'cmd',
+                'jili', 'pp', 'pgsoft', 'spribe', 'ka', 'qt', 'rubyplay',
+                'hacksawasia', 'habanero', 'evoplayasia', 'evolutionliveasia', 'playtechasia',
+                'bng', 'boominggames', 'creedroomz', 'onlyplay', 'ezugi', 'smartsoft',
+                'fachai', 'inout', 'vivo', 'sexy', 'sa', 'dream', 'bti', 'jdb', 'cq9',
+                'betsoft', 'sbo', 'bgaming', 'mg', 'amigo', 'turbo', 'galaxsys', 'avatarux',
               ]);
               const altCandidates = arr
                 .filter(
@@ -2206,6 +2243,8 @@ export async function onRequest(context: CfContext): Promise<Response> {
                     /^[a-f0-9]{32}$/i.test(x.game_uid) &&
                     x.game_uid.toLowerCase() !== ex &&
                     !String(x.provider_name || '').toLowerCase().includes('sweep') &&
+                    !(creds.currencyCode === 'BDT' && isKnownNonBdtProvider(x.provider_name)) &&
+                    doesRowSupportCurrency(x, creds.currencyCode) &&
                     norm(x.game_name || '').includes(targetNorm)
                 )
                 .map((x) => {
@@ -2248,6 +2287,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
           gameCodeRepaired || Boolean(db.gameCloudConfig.lastError) || Date.now() - prevTs > 60_000;
         db.gameCloudConfig.lastLaunchAt = nowIso;
         db.gameCloudConfig.lastError = undefined;
+        db.gameCloudConfig.lastErrorAt = undefined;
         if (shouldSave) {
           await saveDb(env, db, { saveGames: gameCodeRepaired });
         }
@@ -2322,8 +2362,6 @@ export async function onRequest(context: CfContext): Promise<Response> {
     const requireSecret = db.settings.requireGameCloudSecret === true;
     const validSecrets = [creds.webhookSecret, creds.secretKey, creds.apiToken].filter(Boolean);
     if (requireSecret && validSecrets.length === 0) {
-      db.gameCloudConfig.lastError = '[Webhook 401] WEBHOOK_SECRET_NOT_CONFIGURED';
-      db.gameCloudConfig.lastErrorAt = new Date().toISOString();
       db.gameCloudConfig.lastCallbackAt = new Date().toISOString();
       db.gameCloudConfig.lastCallbackError = 'WEBHOOK_SECRET_NOT_CONFIGURED';
       await saveDb(env, db);
@@ -2384,8 +2422,6 @@ export async function onRequest(context: CfContext): Promise<Response> {
       }
       if (!validSecrets.includes(provided) && !hmacMatch) {
         const hint = provided ? 'signature mismatch' : 'no secret header sent';
-        db.gameCloudConfig.lastError = `[Webhook 401] INVALID_SIGNATURE (${hint})`;
-        db.gameCloudConfig.lastErrorAt = new Date().toISOString();
         db.gameCloudConfig.lastCallbackAt = new Date().toISOString();
         db.gameCloudConfig.lastCallbackError = `INVALID_SIGNATURE (${hint})`;
         await saveDb(env, db);
@@ -2456,8 +2492,6 @@ export async function onRequest(context: CfContext): Promise<Response> {
     db.gameCloudConfig.lastCallbackPlayer = rawPlayerId || playerId || 'unknown';
 
     if (!playerId) {
-      db.gameCloudConfig.lastError = '[Webhook 400] MISSING_PLAYER_ID';
-      db.gameCloudConfig.lastErrorAt = new Date().toISOString();
       db.gameCloudConfig.lastCallbackError = 'MISSING_PLAYER_ID';
       await saveDb(env, db);
       return ok({ status: 'FAILED', error: 'MISSING_PLAYER_ID' }, 400);
@@ -2470,8 +2504,6 @@ export async function onRequest(context: CfContext): Promise<Response> {
         u.username.toLowerCase() === rawPlayerId.toLowerCase()
     );
     if (!user) {
-      db.gameCloudConfig.lastError = `[Webhook 400] PLAYER_NOT_FOUND (${rawPlayerId})`;
-      db.gameCloudConfig.lastErrorAt = new Date().toISOString();
       db.gameCloudConfig.lastCallbackError = `PLAYER_NOT_FOUND (${rawPlayerId})`;
       await saveDb(env, db);
       return ok({ status: 'FAILED', error: 'PLAYER_NOT_FOUND' }, 400);
@@ -2848,6 +2880,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
         ? buildAdminOverviewGames(db.games)
         : { games: [], totalGamesCount: 0 };
       return ok({
+        persistentKv: Boolean(env.NAGODJET_KV),
         currentStaff: {
           id: admin.id,
           username: admin.username,
@@ -3794,15 +3827,18 @@ export async function onRequest(context: CfContext): Promise<Response> {
     }
 
     if (method === 'POST' && rawPath === '/admin/gamecloud/activate-all') {
-      const repaired = repairCatalogHealth(db.games || [], DEFAULT_GAMES);
+      const body = await readJson<{ bdtOnly?: boolean }>(req).catch(() => ({} as { bdtOnly?: boolean }));
+      const bdtOnly = body?.bdtOnly !== false;
+      const repaired = repairCatalogHealth(db.games || [], DEFAULT_GAMES, { bdtOnly });
       if (repaired.changed) {
         db.games = repaired.games;
+        db.gamesCdnVersion = VERIFIED_CDN_VERSION;
         recordAuditLog(
           db,
           admin,
           'GAMES_REPAIR_ACTIVATE_ALL',
           `activated:${repaired.activatedCount}`,
-          `activated=${repaired.activatedCount}, dupesRemoved=${repaired.duplicatesRemoved}, providersFixed=${repaired.providersNormalized}, categoriesFixed=${repaired.categoriesRepaired}, imagesInherited=${repaired.imagesInherited}, placeholdersStripped=${repaired.placeholdersStripped}`
+          `bdtOnly=${bdtOnly}, activated=${repaired.activatedCount}, dupesRemoved=${repaired.duplicatesRemoved}, providersFixed=${repaired.providersNormalized}, categoriesFixed=${repaired.categoriesRepaired}, imagesInherited=${repaired.imagesInherited}, placeholdersStripped=${repaired.placeholdersStripped}`
         );
         await saveDb(env, db, { saveGames: true });
       }
@@ -3826,6 +3862,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
         search?: string;
         activeOnly?: boolean;
         skipSweeps?: boolean;
+        bdtOnly?: boolean;
         reactivateExisting?: boolean;
       }>(req);
       const creds = resolveEffectiveGameCloud(db.gameCloudConfig, env);
@@ -3875,10 +3912,13 @@ export async function onRequest(context: CfContext): Promise<Response> {
         const hasMore =
           rows.length >= limit && (typeof lastPage !== 'number' || page < lastPage);
 
+        const bdtOnly = body.bdtOnly !== false;
         const merged = mergeGameCloudCatalogChunk(db.games, rows, {
           providerFilter: body.providerFilter,
           activeOnly: body.activeOnly !== false,
           skipSweeps: body.skipSweeps !== false,
+          bdtOnly,
+          currencyCode: creds.currencyCode || 'BDT',
           reactivateExisting: body.reactivateExisting !== false,
           baseOrigin,
         });
@@ -3897,6 +3937,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
 
         if (merged.changed) {
           db.games = merged.games;
+          db.gamesCdnVersion = VERIFIED_CDN_VERSION;
           recordAuditLog(
             db,
             admin,
@@ -3940,8 +3981,20 @@ export async function onRequest(context: CfContext): Promise<Response> {
 
     if (method === 'PUT' && rawPath === '/admin/gamecloud/config') {
       const body = await readJson<
-        Partial<GameCloudServerConfig> & { requireWebhookSecret?: boolean }
+        Partial<GameCloudServerConfig> & { requireWebhookSecret?: boolean; clearDiagnostics?: boolean }
       >(req);
+      if (body.clearDiagnostics) {
+        delete db.gameCloudConfig.lastError;
+        delete db.gameCloudConfig.lastErrorAt;
+        delete db.gameCloudConfig.lastCallbackError;
+        await saveDb(env, db);
+        return ok({
+          config: {
+            ...toPublicGameCloud(db.gameCloudConfig, env),
+            requireWebhookSecret: db.settings.requireGameCloudSecret === true,
+          },
+        });
+      }
       db.gameCloudConfig = {
         ...db.gameCloudConfig,
         ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled } : {}),

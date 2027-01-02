@@ -59,6 +59,8 @@ export interface GameCloudCatalogRow {
   images?: unknown;
   media?: unknown;
   assets?: unknown;
+  currency?: string | string[];
+  currencies?: string | string[];
   status?: number | boolean | string;
 }
 
@@ -66,6 +68,8 @@ export interface CatalogSyncChunkOptions {
   providerFilter?: string;
   activeOnly?: boolean;
   skipSweeps?: boolean;
+  bdtOnly?: boolean;
+  currencyCode?: string;
   reactivateExisting?: boolean;
   maxCatalogGames?: number;
   baseOrigin?: string;
@@ -317,6 +321,114 @@ export function pickHttpsImage(row: GameCloudCatalogRow, baseOrigin?: string): s
   return '';
 }
 
+// Providers confirmed on live GameCloud /api/v1/game/games to have 0 BDT games globally
+export const ZERO_BDT_RAW_PROVIDERS = new Set<string>([
+  'titi gaming',
+  'mac88',
+  'tada',
+  'jilisweep',
+  'ygr',
+  "play'n go",
+  'bng(3oks)',
+  'aura gaming',
+  'skywind',
+  'hacksaw latam',
+  'hacksaw world',
+  'gameart',
+  'barbara bang',
+  'playson',
+  't1',
+  '9wicket',
+  'sg',
+  'bt',
+  'gamingsoft-wow',
+  '9game',
+  'ag',
+  'evoplay eu',
+  'spirit',
+  'evolution-nlc asia',
+  'playtech eu',
+  '100hpsweep',
+  'relax',
+  'imaginelive',
+  'koolbet',
+  'wg',
+  'ws168',
+  'v8',
+  'aviator',
+  'cyberbetx',
+  'wintoslot',
+  'cmd',
+  'odin',
+  'dpessports',
+  'dpsports',
+  'wm',
+  'evolution-btg row',
+  'evolution-netent row',
+  'aog',
+  'wynso sports',
+]);
+
+// Normalized provider codes whose entire studio has 0 BDT support
+export const ZERO_BDT_NORMALIZED_CODES = new Set<string>([
+  'BARBARA_BANG',
+  'PLAYNGO',
+  'TADA',
+  'JILISWEEP',
+  'NOLIMITCITY',
+  'SKYWIND',
+  'PLAYSON',
+  'RELAX',
+  'GAMEART',
+  'SPADEGAMING',
+  'YGR',
+  'AG',
+  'MAC88',
+  'TITI_GAMING',
+  'GAMINGSOFT_WOW',
+  'WS168',
+  'V8',
+  'IMAGINELIVE',
+  '100HPSWEEP',
+  'AURA_GAMING',
+  'WINTOSLOT',
+  'CYBERBETX',
+  'KOOLBET',
+  '568WIN',
+]);
+
+export function isKnownNonBdtProvider(providerName?: string, providerCode?: string): boolean {
+  const rawLower = String(providerName || '').trim().toLowerCase();
+  if (rawLower && ZERO_BDT_RAW_PROVIDERS.has(rawLower)) return true;
+  const normCode = String(providerCode || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_');
+  if (normCode && ZERO_BDT_NORMALIZED_CODES.has(normCode)) return true;
+  const fromName = String(providerName || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_');
+  return Boolean(fromName && ZERO_BDT_NORMALIZED_CODES.has(fromName));
+}
+
+export function doesRowSupportCurrency(row: GameCloudCatalogRow, targetCurrency = 'BDT'): boolean {
+  const target = String(targetCurrency || 'BDT').trim().toUpperCase();
+  if (!target || target === 'ALL') return true;
+  const rawCur = row.currency ?? row.currencies;
+  if (rawCur === undefined || rawCur === null || rawCur === '') {
+    // Fall back to provider list only when currency metadata isn't returned
+    const rawProv = String(row.provider_name || row.provider || '');
+    return target !== 'BDT' || !isKnownNonBdtProvider(rawProv, row.provider_code);
+  }
+  const tokens = Array.isArray(rawCur)
+    ? rawCur.map((c) => String(c || '').trim().toUpperCase())
+    : String(rawCur)
+        .toUpperCase()
+        .split(/[\s,;|/]+/);
+  return tokens.includes(target);
+}
+
 export function mergeGameCloudCatalogChunk(
   existing: GameItem[] | undefined,
   rows: GameCloudCatalogRow[],
@@ -325,6 +437,8 @@ export function mergeGameCloudCatalogChunk(
   const base = Array.isArray(existing) ? existing.map((g) => ({ ...g })) : [];
   const activeOnly = options.activeOnly !== false;
   const skipSweeps = options.skipSweeps !== false;
+  const bdtOnly = options.bdtOnly !== false;
+  const targetCurrency = String(options.currencyCode || (bdtOnly ? 'BDT' : 'ALL')).toUpperCase();
   const reactivateExisting = options.reactivateExisting !== false;
   const maxCatalogGames = options.maxCatalogGames ?? 18000;
   const baseOrigin = options.baseOrigin;
@@ -381,6 +495,18 @@ export function mergeGameCloudCatalogChunk(
     }
 
     const existingGame = byMd5.get(uid);
+    const currencySupported = !bdtOnly || targetCurrency === 'ALL' || doesRowSupportCurrency(row, targetCurrency);
+    if (!currencySupported) {
+      if (existingGame && existingGame.active !== false) {
+        existingGame.active = false;
+        updatedCount += 1;
+        changed = true;
+      } else {
+        skippedCount += 1;
+      }
+      continue;
+    }
+
     const title = String(row.game_name || row.name || `${provInfo.provider} Game`).trim();
     const img =
       pickHttpsImage(row, baseOrigin) ||
@@ -556,15 +682,16 @@ export interface CatalogHealthRepairResult {
   placeholdersStripped: number;
 }
 
+// Upgrade non-BDT legacy UIDs -> verified BDT UIDs (never downgrade BDT back to Row/Latam)
 const LEGACY_GAMECLOUD_UID_MAP: Record<string, string> = {
-  ad2a575c900b7215317cb10ac5d0bf1b: '2964fa4754bf32be5ba6ae3a7bd37bc1',
-  e4a0d6047814fe0fca50112a4f8eb146: '0a70b975abf56fd9aca336bfc06e037f',
-  a64f8dd3a43b182af99a5c808e50281f: '4a858d6b74c05260d3ea2762838798c7',
-  f4518e68c2850dca9192d50a51545363: '7f50a6fbfcd9257299303b5757d43525',
-  '8cb8868012fe084a9faa8f72b8f4478f': '3b43390eebe1f1a84b15f1251a253b24',
-  '5a3b314ddbff34a180a3ccd0b29f400c': 'a8d52f6fa06dafce786d70d190c25cbe',
-  c87da5e03ca594bbb1527be612a9adb7: '624db9f6b362baf19796f281dfdee1ab',
-  d7dd9fb0cd485b97757c9b4d627ead9e: '9b25f8d744859c6840d16ff6103dc5a6',
+  ad2a575c900b7215317cb10ac5d0bf1b: '2964fa4754bf32be5ba6ae3a7bd37bc1', // Toshi Ways -> Hacksaw Asia (BDT)
+  e4a0d6047814fe0fca50112a4f8eb146: '0a70b975abf56fd9aca336bfc06e037f', // Army of Ares -> Hacksaw Asia (BDT)
+  '4a858d6b74c05260d3ea2762838798c7': 'a64f8dd3a43b182af99a5c808e50281f', // Lightning Roulette -> Evolution-live Asia (BDT)
+  '7f50a6fbfcd9257299303b5757d43525': 'f4518e68c2850dca9192d50a51545363', // Dream Catcher -> Evolution-live Asia (BDT)
+  '3b43390eebe1f1a84b15f1251a253b24': '8cb8868012fe084a9faa8f72b8f4478f', // Immersive Roulette -> Evolution-live Asia (BDT)
+  a8d52f6fa06dafce786d70d190c25cbe: '5a3b314ddbff34a180a3ccd0b29f400c', // Gold Vault Roulette -> Evolution-live Asia (BDT)
+  '624db9f6b362baf19796f281dfdee1ab': 'c87da5e03ca594bbb1527be612a9adb7', // Imperial Quest -> Evolution-live Asia (BDT)
+  '9b25f8d744859c6840d16ff6103dc5a6': 'd7dd9fb0cd485b97757c9b4d627ead9e', // Bac Bo -> Evolution-live Asia (BDT)
 };
 
 export function enrichGamesWithVerifiedLogos(
@@ -575,9 +702,10 @@ export function enrichGamesWithVerifiedLogos(
     return { games: [], enrichedCount: 0, placeholdersStripped: 0 };
   }
 
+  // Only inherit logos within the exact same normalized provider + title (never cross-provider)
   const verifiedByProvTitle = new Map<string, string>();
-  const verifiedByTitle = new Map<string, string>();
   const registerVerified = (item: GameItem) => {
+    if (item.id.startsWith('my-')) return;
     const img = typeof item.image === 'string' ? item.image.trim() : '';
     if (!isUsableGameImageUrl(img)) return;
     const tKey = normalizeTitleKey(item.title);
@@ -586,13 +714,29 @@ export function enrichGamesWithVerifiedLogos(
     if (pKey && !verifiedByProvTitle.has(`${pKey}::${tKey}`)) {
       verifiedByProvTitle.set(`${pKey}::${tKey}`, img);
     }
-    if (tKey.length >= 6 && !verifiedByTitle.has(tKey)) {
-      verifiedByTitle.set(tKey, img);
-    }
   };
-  for (const g of games) registerVerified(g);
   if (Array.isArray(verifiedSourceGames)) {
     for (const vg of verifiedSourceGames) registerVerified(vg);
+  }
+  for (const g of games) registerVerified(g);
+
+  // Track already-used image URLs (flagship items claim first) to eliminate duplicate thumbnails across cards
+  const usedImages = new Set<string>();
+  const flagshipFirst = games.slice().sort((a, b) => {
+    const aRank = (!a.id.startsWith('nxs-sync-') ? 4 : 0) + (a.isHot ? 2 : 0) + (a.active !== false ? 1 : 0);
+    const bRank = (!b.id.startsWith('nxs-sync-') ? 4 : 0) + (b.isHot ? 2 : 0) + (b.active !== false ? 1 : 0);
+    return bRank - aRank;
+  });
+  const duplicateImageIds = new Set<string>();
+  for (const g of flagshipFirst) {
+    if (g.id.startsWith('my-')) continue;
+    const img = typeof g.image === 'string' ? g.image.trim() : '';
+    if (!isUsableGameImageUrl(img)) continue;
+    if (usedImages.has(img)) {
+      duplicateImageIds.add(g.id);
+    } else {
+      usedImages.add(img);
+    }
   }
 
   let enrichedCount = 0;
@@ -608,22 +752,24 @@ export function enrichGamesWithVerifiedLogos(
       cloned = true;
       enrichedCount += 1;
     }
-    if (isPlaceholderImageUrl(g.image)) {
-      if (!cloned) g = { ...g };
-      delete g.image;
-      cloned = true;
-      placeholdersStripped += 1;
+    if (isPlaceholderImageUrl(g.image) || duplicateImageIds.has(g.id)) {
+      if (g.image) {
+        if (!cloned) g = { ...g };
+        delete g.image;
+        cloned = true;
+        placeholdersStripped += 1;
+      }
     }
-    if (!isUsableGameImageUrl(g.image)) {
+    if (!g.id.startsWith('my-') && !isUsableGameImageUrl(g.image)) {
       const tKey = normalizeTitleKey(g.title);
       const gProv = String(g.providerCode || g.provider || '').trim().toUpperCase();
       const matchedImg =
         (gProv ? verifiedByProvTitle.get(`${gProv}::${tKey}`) : undefined) ||
-        (tKey.length >= 6 ? verifiedByTitle.get(tKey) : undefined) ||
         resolveVerifiedCdnLogo(gProv || g.provider, g.title);
-      if (matchedImg) {
+      if (matchedImg && !usedImages.has(matchedImg)) {
         if (!cloned) g = { ...g };
         g.image = matchedImg;
+        usedImages.add(matchedImg);
         enrichedCount += 1;
       }
     }
@@ -635,16 +781,18 @@ export function enrichGamesWithVerifiedLogos(
 
 /**
  * Full one-click catalog repair:
- * - Activates all inactive/off games
- * - Strips placeholder text-only image URLs (e.g. images.placeholders.dev)
+ * - Upgrades non-BDT legacy UIDs and deactivates zero-BDT synced providers when bdtOnly=true
+ * - Activates valid BDT games (leaving non-BDT inactive so players never hit currency errors)
+ * - Strips placeholder text-only image URLs & duplicate images across cards
  * - Removes duplicate MD5 gameCode entries (keeping the richest record)
  * - Unifies split provider short-codes (PP, PGS, PG, SG, BG, KA, MG, QT)
  * - Re-classifies generic synced games whose title clearly indicates fishing/live/crash/sports/lottery/poker
- * - Attaches verified CDN logos from bundled flagship games and verified studio CDNs
+ * - Attaches same-provider verified CDN logos (no cross-provider logo stealing)
  */
 export function repairCatalogHealth(
   games: GameItem[] | undefined,
-  verifiedSourceGames?: GameItem[]
+  verifiedSourceGames?: GameItem[],
+  options: { bdtOnly?: boolean } = {}
 ): CatalogHealthRepairResult {
   if (!Array.isArray(games) || games.length === 0) {
     return {
@@ -659,6 +807,7 @@ export function repairCatalogHealth(
     };
   }
 
+  const bdtOnly = options.bdtOnly !== false;
   let activatedCount = 0;
   let duplicatesRemoved = 0;
   let providersNormalized = 0;
@@ -666,9 +815,10 @@ export function repairCatalogHealth(
   let imagesInherited = 0;
   let placeholdersStripped = 0;
 
+  // Same-provider verified logos only (no cross-provider verifiedByTitle)
   const verifiedByProvTitle = new Map<string, string>();
-  const verifiedByTitle = new Map<string, string>();
   const registerVerified = (item: GameItem) => {
+    if (item.id.startsWith('my-')) return;
     const img = typeof item.image === 'string' ? item.image.trim() : '';
     if (!isUsableGameImageUrl(img)) return;
     const tKey = normalizeTitleKey(item.title);
@@ -677,28 +827,41 @@ export function repairCatalogHealth(
     if (pKey && !verifiedByProvTitle.has(`${pKey}::${tKey}`)) {
       verifiedByProvTitle.set(`${pKey}::${tKey}`, img);
     }
-    if (!verifiedByTitle.has(tKey)) {
-      verifiedByTitle.set(tKey, img);
-    }
   };
-  for (const g of games) registerVerified(g);
   if (Array.isArray(verifiedSourceGames)) {
     for (const vg of verifiedSourceGames) registerVerified(vg);
   }
+  for (const g of games) registerVerified(g);
 
   const deduped: GameItem[] = [];
   const md5Index = new Map<string, number>();
+  const usedImages = new Set<string>();
+
+  // Reserve flagship images first so synced cards never steal flagship covers
+  for (const item of games) {
+    if (!item.id.startsWith('nxs-sync-') && !item.id.startsWith('my-') && isUsableGameImageUrl(item.image)) {
+      const url = String(item.image).trim();
+      if (!usedImages.has(url)) usedImages.add(url);
+    }
+  }
+  const seenFlagshipImages = new Set<string>();
 
   for (const raw of games) {
     const g: GameItem = { ...raw };
-    if (g.active === false) {
-      g.active = true;
-      activatedCount += 1;
-    }
 
-    if (isPlaceholderImageUrl(g.image)) {
-      delete g.image;
-      placeholdersStripped += 1;
+// Explicit legacy non-BDT gameCodes that must stay disabled when bdtOnly is active
+const KNOWN_NON_BDT_LEGACY_UIDS = new Set<string>([
+  'd1e15cc0efc88208b2fcfb9250c0acf8', // Nolimit Blood & Shadow 2 (NLC Asia - non-BDT)
+  '5a53cd7f6213c82d6da44453f32ae963', // Red Tiger 777 Strike (non-BDT)
+  'be54f1ba28574321430177d62d58bb96', // GAMINGSOFT-WOW Blackjack (non-BDT)
+  '171ffc7c5df076a4a4aedf892cd43212', // 568win Sportsbook (PHP-only)
+  'ne.arabian',
+  'piggyblitzcasinogold',
+]);
+
+    const rawCode = String(g.gameCode || '').trim().toLowerCase();
+    if (rawCode && LEGACY_GAMECLOUD_UID_MAP[rawCode]) {
+      g.gameCode = LEGACY_GAMECLOUD_UID_MAP[rawCode];
     }
 
     const pKey = String(g.provider || '').trim().toUpperCase();
@@ -710,6 +873,44 @@ export function repairCatalogHealth(
       providersNormalized += 1;
     }
 
+    const updatedCode = String(g.gameCode || '').trim().toLowerCase();
+    const isNonBdt =
+      bdtOnly &&
+      (KNOWN_NON_BDT_LEGACY_UIDS.has(updatedCode) ||
+        (g.id.startsWith('nxs-sync-') && isKnownNonBdtProvider(g.provider, g.providerCode)));
+    if (isNonBdt) {
+      if (g.active !== false) {
+        g.active = false;
+        providersNormalized += 1;
+      }
+    } else if (g.active === false) {
+      g.active = true;
+      activatedCount += 1;
+    }
+
+    if (isPlaceholderImageUrl(g.image)) {
+      delete g.image;
+      placeholdersStripped += 1;
+    } else if (isUsableGameImageUrl(g.image)) {
+      const imgUrl = String(g.image).trim();
+      if (g.id.startsWith('my-')) {
+        delete g.image;
+        placeholdersStripped += 1;
+      } else if (!g.id.startsWith('nxs-sync-')) {
+        if (seenFlagshipImages.has(imgUrl)) {
+          delete g.image;
+          placeholdersStripped += 1;
+        } else {
+          seenFlagshipImages.add(imgUrl);
+        }
+      } else if (usedImages.has(imgUrl)) {
+        delete g.image;
+        placeholdersStripped += 1;
+      } else {
+        usedImages.add(imgUrl);
+      }
+    }
+
     // Re-detect category only for synced games currently stuck in slots
     if (g.id.startsWith('nxs-sync-') && g.category === 'slots') {
       const detected = detectGameCloudCategory(g.title, g.provider);
@@ -719,16 +920,16 @@ export function repairCatalogHealth(
       }
     }
 
-    // Inherit verified CDN image if this game lacks a usable image
-    if (!isUsableGameImageUrl(g.image)) {
+    // Inherit same-provider verified CDN image if this game lacks a usable image (and URL is unique)
+    if (!g.id.startsWith('my-') && !isUsableGameImageUrl(g.image)) {
       const tKey = normalizeTitleKey(g.title);
       const gProv = String(g.providerCode || g.provider || '').trim().toUpperCase();
       const matchedImg =
         (gProv ? verifiedByProvTitle.get(`${gProv}::${tKey}`) : undefined) ||
-        (tKey.length >= 6 ? verifiedByTitle.get(tKey) : undefined) ||
         resolveVerifiedCdnLogo(gProv || g.provider, g.title);
-      if (matchedImg) {
+      if (matchedImg && !usedImages.has(matchedImg)) {
         g.image = matchedImg;
+        usedImages.add(matchedImg);
         imagesInherited += 1;
       }
     }

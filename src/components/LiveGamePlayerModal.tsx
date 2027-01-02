@@ -34,9 +34,19 @@ export const LiveGamePlayerModal: React.FC<LiveGamePlayerProps> = ({
   const [reloadNonce, setReloadNonce] = useState(0);
   const [syncingBal, setSyncingBal] = useState(false);
   const [frameLoaded, setFrameLoaded] = useState(false);
+  const [slowLoad, setSlowLoad] = useState(false);
 
   // Security check: only allow https/http game launch URLs in iframe
   const isSafeUrl = /^https?:\/\//i.test(launchUrl);
+
+  useEffect(() => {
+    if (frameLoaded) {
+      setSlowLoad(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlowLoad(true), 6000);
+    return () => window.clearTimeout(timer);
+  }, [frameLoaded, launchUrl, reloadNonce]);
 
   // Sync account balance immediately on mount, every 3s while playing, and on window focus
   useEffect(() => {
@@ -135,6 +145,7 @@ export const LiveGamePlayerModal: React.FC<LiveGamePlayerProps> = ({
               type="button"
               onClick={() => {
                 setFrameLoaded(false);
+                setSlowLoad(false);
                 setReloadNonce((n) => n + 1);
               }}
               className="p-1.5 rounded-lg bg-[#013941] text-[#23ffc8] hover:text-white cursor-pointer"
@@ -166,13 +177,45 @@ export const LiveGamePlayerModal: React.FC<LiveGamePlayerProps> = ({
           {isSafeUrl ? (
             <>
               {!frameLoaded && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#00141a]/95 z-10 pointer-events-none gap-2 text-center px-4">
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#00141a]/95 z-10 gap-3 text-center px-4">
                   <div className="w-9 h-9 rounded-full border-2 border-[#23ffc8] border-t-transparent animate-spin" />
                   <p className="text-xs font-bold text-[#23ffc8]">
                     {isBangla
                       ? `${game.title} লোড হচ্ছে — আপনার অ্যাকাউন্ট ব্যালেন্স (৳${userBalance.toLocaleString()}) যুক্ত করা হয়েছে`
                       : `Loading ${game.title} with your live wallet balance (৳${userBalance.toLocaleString()})...`}
                   </p>
+                  {slowLoad && (
+                    <div className="mt-2 p-3 rounded-xl bg-[#013941] border border-[#0b5d66] max-w-sm space-y-2.5">
+                      <p className="text-[11px] text-amber-200 leading-relaxed">
+                        {isBangla
+                          ? 'গেম লোড হতে সময় নিচ্ছে অথবা ব্রাউজার ইন-ফ্রেম আটকাচ্ছে? নিচের বাটনে চাপ দিয়ে সরাসরি নতুন ট্যাবে খেলুন অথবা রিলোড করুন।'
+                          : 'Taking longer than usual or blocked inside iframe? Reload below or launch directly in a full browser tab.'}
+                      </p>
+                      <div className="flex items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFrameLoaded(false);
+                            setSlowLoad(false);
+                            setReloadNonce((n) => n + 1);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-[#002632] hover:bg-[#05444d] border border-[#23ffc8]/50 text-[#23ffc8] text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <RotateCw className="w-3.5 h-3.5" />
+                          <span>{isBangla ? 'আবার লোড করুন' : 'Reload Game'}</span>
+                        </button>
+                        <a
+                          href={launchUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-3 py-1.5 rounded-lg bg-[#ffe600] hover:bg-[#fff04d] text-[#2a1200] text-[11px] font-black flex items-center gap-1"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>{isBangla ? 'নতুন ট্যাবে খুলুন' : 'Open Full Tab'}</span>
+                        </a>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
               <iframe

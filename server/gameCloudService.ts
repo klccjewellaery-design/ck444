@@ -1,6 +1,10 @@
 import crypto from 'crypto';
 import type { GameCloudConfigPublic, GameItem } from '../src/types';
 import { isPlaceholderImageUrl } from '../src/utils/catalogMerge';
+import {
+  doesRowSupportCurrency,
+  isKnownNonBdtProvider,
+} from '../src/utils/gameCloudCatalogMapper';
 
 export interface GameCloudServerConfig {
   enabled: boolean;
@@ -256,18 +260,27 @@ export async function lookupGameCloudUidCandidatesByTitle(
     const res = await fetch(listUrl, { headers });
     if (!res.ok) return [];
     const json = (await res.json()) as {
-      data?: Array<{ game_name?: string; game_uid?: string; provider_name?: string; status?: number }>;
+      data?: Array<{
+        game_name?: string;
+        game_uid?: string;
+        provider_name?: string;
+        currency?: string | string[];
+        currencies?: string | string[];
+        status?: number;
+      }>;
     };
     const arr = Array.isArray(json.data) ? json.data : [];
     const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
     const nTitle = norm(cleanTitle);
     const nProv = norm(providerHint || '');
     const ex = String(excludeUid || '').trim().toLowerCase();
+    const targetCurrency = String(effective.currencyCode || 'BDT').toUpperCase();
     const BDT_PREFERRED_PROVS = new Set([
-      'jili', 'pp', 'pgsoft', 'spribe', 'tada', 'ka', 'qt', 'rubyplay', 'hacksawworld',
-      'hacksawasia', 'habanero', 'evoplayasia', 'evolutionliverow', 'bng', 'boominggames',
-      'creedroomz', 'onlyplay', 'ezugi', 'playson', 'smartsoft', 'fachai', 'inout',
-      'vivo', 'sexy', 'sa', 'dream', 'bti', 'cmd',
+      'jili', 'pp', 'pgsoft', 'spribe', 'ka', 'qt', 'rubyplay',
+      'hacksawasia', 'habanero', 'evoplayasia', 'evolutionliveasia', 'playtechasia',
+      'bng', 'boominggames', 'creedroomz', 'onlyplay', 'ezugi', 'smartsoft',
+      'fachai', 'inout', 'vivo', 'sexy', 'sa', 'dream', 'bti', 'jdb', 'cq9',
+      'betsoft', 'sbo', 'bgaming', 'mg', 'amigo', 'turbo', 'galaxsys', 'avatarux',
     ]);
 
     const scored = arr
@@ -277,6 +290,8 @@ export async function lookupGameCloudUidCandidatesByTitle(
         if (ex && uid === ex) return false;
         if (x.status !== undefined && x.status !== 1) return false;
         if (String(x.provider_name || '').toLowerCase().includes('sweep')) return false;
+        if (targetCurrency === 'BDT' && isKnownNonBdtProvider(x.provider_name)) return false;
+        if (!doesRowSupportCurrency(x, targetCurrency)) return false;
         return norm(x.game_name || '').includes(nTitle);
       })
       .map((x) => {

@@ -88,6 +88,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
   const [syncProviderFilter, setSyncProviderFilter] = useState('');
   const [syncMaxPages, setSyncMaxPages] = useState<number>(0); // 0 = All pages
   const [syncSkipSweeps, setSyncSkipSweeps] = useState(true);
+  const [syncBdtOnly, setSyncBdtOnly] = useState(true);
   const [syncReactivate, setSyncReactivate] = useState(true);
   const [syncProgress, setSyncProgress] = useState<{
     running: boolean;
@@ -170,7 +171,11 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
     setBusy('activate_all');
     sound.playClick();
     try {
-      const res = await authFetch('/api/admin/gamecloud/activate-all', { method: 'POST' });
+      const res = await authFetch('/api/admin/gamecloud/activate-all', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bdtOnly: syncBdtOnly }),
+      });
       const json = await res.json();
       if (!res.ok || !json.ok) {
         showStatus(false, json.error || 'Could not activate games');
@@ -235,6 +240,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
             providerFilter: syncProviderFilter.trim() || undefined,
             activeOnly: true,
             skipSweeps: syncSkipSweeps,
+            bdtOnly: syncBdtOnly,
             reactivateExisting: syncReactivate,
           }),
         });
@@ -310,6 +316,27 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
   const showStatus = (ok: boolean, text: string) => {
     setStatusBanner({ ok, text });
     if (ok) notify(text);
+  };
+
+  const handleClearDiagnostics = async () => {
+    setBusy('clear_diag');
+    sound.playClick();
+    try {
+      const res = await authFetch('/api/admin/gamecloud/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clearDiagnostics: true }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.config) {
+        setConfig(json.config);
+        showStatus(true, 'Diagnostic history cleared');
+      }
+    } catch {
+      showStatus(false, 'Network error clearing diagnostics');
+    } finally {
+      setBusy(null);
+    }
   };
 
   const handleSaveConfig = async (e: React.FormEvent) => {
@@ -499,24 +526,34 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
         </div>
 
         {config?.lastError && (
-          <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/60 text-rose-200 text-[11px] flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
-            <div className="min-w-0 space-y-1">
-              <span className="font-bold text-rose-300 block">
-                Last Launch Diagnostic{' '}
-                {config.lastErrorAt
-                  ? `(${new Date(config.lastErrorAt).toLocaleString()})`
-                  : ''}
-              </span>
-              <span className="font-mono break-all block">{config.lastError}</span>
-              {/ggr\s*fund|below\s*minimum|auto-suspended|recharge\s*to\s*resume/i.test(
-                config.lastError
-              ) && (
-                <span className="block text-amber-300 font-semibold">
-                  GameCloud রিসেলার অ্যাকাউন্টের GGR ফান্ড ব্যালেন্স ২৫০-এর নিচে থাকায় লাইভ গেম সাসপেন্ড রয়েছে। GameCloud ড্যাশবোর্ডে GGR ব্যালেন্স রিচার্জ করলেই লাইভ গেম সাথে সাথে চালু হয়ে যাবে।
+          <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/60 text-rose-200 text-[11px] flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+              <div className="min-w-0 space-y-1">
+                <span className="font-bold text-rose-300 block">
+                  Last Launch Diagnostic{' '}
+                  {config.lastErrorAt
+                    ? `(${new Date(config.lastErrorAt).toLocaleString()})`
+                    : ''}
                 </span>
-              )}
+                <span className="font-mono break-all block">{config.lastError}</span>
+                {/ggr\s*fund|below\s*minimum|auto-suspended|recharge\s*to\s*resume/i.test(
+                  config.lastError
+                ) && (
+                  <span className="block text-amber-300 font-semibold">
+                    GameCloud রিসেলার অ্যাকাউন্টের GGR ফান্ড ব্যালেন্স ২৫০-এর নিচে থাকায় লাইভ গেম সাসপেন্ড রয়েছে। GameCloud ড্যাশবোর্ডে GGR ব্যালেন্স রিচার্জ করলেই লাইভ গেম সাথে সাথে চালু হয়ে যাবে।
+                  </span>
+                )}
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={() => void handleClearDiagnostics()}
+              disabled={busy !== null}
+              className="px-2.5 py-1 rounded-lg bg-rose-900/60 hover:bg-rose-800/80 border border-rose-400/40 text-rose-100 text-[10px] font-bold shrink-0 cursor-pointer"
+            >
+              Dismiss
+            </button>
           </div>
         )}
 
@@ -667,6 +704,21 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
             <strong className="text-white">refund</strong> with duplicate{' '}
             <code className="text-[#23ffc8]">provider_txn_id</code> protection.
           </span>
+          {config?.lastCallbackError && (
+            <div className="pt-1 border-t border-[#075a51]/60 flex flex-wrap items-center justify-between gap-2 text-[10px]">
+              <span className="text-amber-300 font-mono break-all">
+                Last Webhook Event ({config.lastCallbackAction || 'callback'}): {config.lastCallbackError}
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleClearDiagnostics()}
+                disabled={busy !== null}
+                className="px-2 py-0.5 rounded bg-[#05444d] hover:bg-[#095964] text-slate-200 font-bold cursor-pointer shrink-0"
+              >
+                Clear
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -949,6 +1001,16 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
                 <label className="flex items-center gap-1.5 cursor-pointer">
                   <input
                     type="checkbox"
+                    checked={syncBdtOnly}
+                    onChange={(e) => setSyncBdtOnly(e.target.checked)}
+                    disabled={Boolean(syncProgress?.running)}
+                    className="accent-[#23ffc8]"
+                  />
+                  <span>BDT Games Only (Non-BDT Auto-Hide)</span>
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
                     checked={syncSkipSweeps}
                     onChange={(e) => setSyncSkipSweeps(e.target.checked)}
                     disabled={Boolean(syncProgress?.running)}
@@ -964,7 +1026,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
                     disabled={Boolean(syncProgress?.running)}
                     className="accent-[#ffe600]"
                   />
-                  <span>Auto-activate matching inactive games</span>
+                  <span>Auto-activate matching BDT games</span>
                 </label>
               </div>
               <div className="flex gap-2">

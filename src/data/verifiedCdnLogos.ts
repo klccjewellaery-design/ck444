@@ -1,7 +1,7 @@
 // Auto-generated from live HTTP 200 (image/*) verified CDN checks (8703 games).
 // Prefixes: w: = https://cdn-img.wkuytxcg8.com/img/ | s: = https://cdn.softswiss.net/i/s3/ | s2: = https://cdn.softswiss.net/i/s2/
 
-export const VERIFIED_CDN_VERSION = 8704;
+export const VERIFIED_CDN_VERSION = 8705;
 
 const COMPACT_VERIFIED_CDN_LOGOS: Record<string, string> = {
   "AG::aceheist": "s:asiagaming/AceHeist.png",
@@ -8826,7 +8826,7 @@ function resolveProviderAliasKeys(raw?: string): string[] {
   } else if (upper === "QT" || norm === "QTECH") {
     out.push("QT");
   } else if (norm === "NAGODJET_ORIGINALS" || norm === "NAGODJETORIGINALS") {
-    out.push("NAGODJETORIGINALS", "EZUGI", "SPRIBE");
+    out.push("NAGODJETORIGINALS");
   }
   return Array.from(new Set(out));
 }
@@ -8849,12 +8849,6 @@ export function resolveVerifiedCdnLogo(
     "santasjackpots",
     "lovethejackpot",
     "scorethejackpot",
-    "holdandwin",
-    "hitthebonus",
-    "cashinfinity",
-    "exclusive",
-    "bonusbuy",
-    "jp",
   ];
   for (const sfx of suffixStrips) {
     if (tKey.endsWith(sfx) && tKey.length > sfx.length + 3) {
@@ -8867,12 +8861,6 @@ export function resolveVerifiedCdnLogo(
     for (const pk of provKeys) {
       const exact = EXPANDED_BY_PROV_TITLE.get(pk + "::" + tv);
       if (exact) return exact;
-    }
-  }
-  for (const tv of titleVariants) {
-    if (tv.length >= 6) {
-      const fallback = EXPANDED_BY_TITLE.get(tv);
-      if (fallback) return fallback;
     }
   }
   return undefined;

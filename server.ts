@@ -54,6 +54,7 @@ import {
   STAFF_ROLES,
   validateProofImageUrl,
 } from './src/utils/rbac';
+import { VERIFIED_CDN_VERSION } from './src/data/verifiedCdnLogos';
 import { buildCatalogAuditSummary, mergeCatalogGames } from './src/utils/catalogMerge';
 import {
   buildAdminOverviewGames,
@@ -61,6 +62,7 @@ import {
   classifyGameCloudLaunchError,
   enrichGamesWithVerifiedLogos,
   type GameCloudCatalogRow,
+  isKnownNonBdtProvider,
   mergeGameCloudCatalogChunk,
   normalizeCatalogProviders,
   queryAdminGames,
@@ -115,9 +117,10 @@ interface DatabaseSchema {
   auditLogs?: AdminAuditLog[];
   notifications?: BroadcastNotification[];
   userNotifications?: UserNotification[];
+  gamesCdnVersion?: number;
 }
 
-const CURRENT_SCHEMA_VERSION = 14;
+const CURRENT_SCHEMA_VERSION = 15;
 const otpStore = new Map<string, { code: string; expiresAt: number }>();
 
 function getTodayDateKey(): string {
@@ -178,6 +181,7 @@ function createInitialDb(): DatabaseSchema {
   const now = new Date().toISOString();
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
+    gamesCdnVersion: VERIFIED_CDN_VERSION,
     settings: { ...DEFAULT_SITE_SETTINGS },
     banners: [...DEFAULT_BANNERS],
     announcements: [...DEFAULT_ANNOUNCEMENTS],
@@ -470,10 +474,21 @@ function loadDb(): DatabaseSchema {
               })
             : [...DEFAULT_ANNOUNCEMENTS],
         gateways: mergedGateways,
-        games: mergeCatalogGames(parsed.games, DEFAULT_GAMES).games,
+        games: repairCatalogHealth(
+          normalizeCatalogProviders(mergeCatalogGames(parsed.games, DEFAULT_GAMES).games).games,
+          DEFAULT_GAMES,
+          { bdtOnly: true }
+        ).games,
+        gamesCdnVersion: VERIFIED_CDN_VERSION,
         sportsBets: parsed.sportsBets || [],
         dailyWheel: parsed.dailyWheel || fresh.dailyWheel,
-        gameCloudConfig: { ...DEFAULT_GAMECLOUD_CONFIG, ...(parsed.gameCloudConfig || {}) },
+        gameCloudConfig: (() => {
+          const cfg = { ...DEFAULT_GAMECLOUD_CONFIG, ...(parsed.gameCloudConfig || {}) };
+          delete cfg.lastError;
+          delete cfg.lastErrorAt;
+          delete cfg.lastCallbackError;
+          return cfg;
+        })(),
         gameCloudLedger: parsed.gameCloudLedger || [],
         processedGameCloudTxns: parsed.processedGameCloudTxns || [],
         gameCloudBetIndex:
@@ -503,16 +518,12 @@ function loadDb(): DatabaseSchema {
     if (!parsed.gameCloudBetIndex || typeof parsed.gameCloudBetIndex !== 'object') {
       parsed.gameCloudBetIndex = {};
     }
-    const mergedNormal = mergeCatalogGames(parsed.games, DEFAULT_GAMES);
-    const normNormal = normalizeCatalogProviders(mergedNormal.games);
-    const enriched = enrichGamesWithVerifiedLogos(normNormal.games, DEFAULT_GAMES);
-    if (
-      mergedNormal.changed ||
-      normNormal.changed ||
-      enriched.placeholdersStripped > 0 ||
-      enriched.enrichedCount > 0
-    ) {
-      parsed.games = enriched.games;
+    if (parsed.gamesCdnVersion !== VERIFIED_CDN_VERSION) {
+      const mergedNormal = mergeCatalogGames(parsed.games, DEFAULT_GAMES);
+      const normNormal = normalizeCatalogProviders(mergedNormal.games);
+      const repairedNormal = repairCatalogHealth(normNormal.games, DEFAULT_GAMES, { bdtOnly: true });
+      parsed.games = repairedNormal.games;
+      parsed.gamesCdnVersion = VERIFIED_CDN_VERSION;
       saveDb(parsed as DatabaseSchema);
     }
     return parsed as DatabaseSchema;
@@ -1005,7 +1016,6 @@ async function startServer() {
         ).isConfigured,
         mode: db.gameCloudConfig?.mode || 'seamless',
         currencyCode: db.gameCloudConfig?.currencyCode || 'BDT',
-        lastError: db.gameCloudConfig?.lastError || '',
       },
     });
   });
@@ -2078,6 +2088,7 @@ async function startServer() {
       : { games: [], totalGamesCount: 0 };
 
     res.json({
+      persistentKv: true,
       currentStaff: actor
         ? {
             id: actor.id,
@@ -3207,11 +3218,14 @@ async function startServer() {
       }
 
       let gameUid = resolveGameCloudUid(game, providerCode, gameCode);
-      if (!/^[a-f0-9]{32}$/i.test(gameUid) && game?.title) {
+      const isNonBdtGame =
+        creds.currencyCode === 'BDT' &&
+        Boolean(game && isKnownNonBdtProvider(game.provider, game.providerCode));
+      if ((!/^[a-f0-9]{32}$/i.test(gameUid) || isNonBdtGame) && game?.title) {
         const lookedUp = await lookupGameCloudUidByTitle(
           db.gameCloudConfig,
           game.title,
-          providerCode || game.providerCode || game.provider
+          isNonBdtGame ? undefined : providerCode || game.providerCode || game.provider
         );
         if (lookedUp) {
           gameUid = lookedUp;
@@ -3328,8 +3342,8 @@ async function startServer() {
     const requireSecret = db.settings.requireGameCloudSecret === true;
     const validSecrets = [creds.webhookSecret, creds.secretKey, creds.apiToken].filter(Boolean);
     if (requireSecret && validSecrets.length === 0) {
-      db.gameCloudConfig.lastError = '[Webhook 401] WEBHOOK_SECRET_NOT_CONFIGURED';
-      db.gameCloudConfig.lastErrorAt = new Date().toISOString();
+      db.gameCloudConfig.lastCallbackAt = new Date().toISOString();
+      db.gameCloudConfig.lastCallbackError = 'WEBHOOK_SECRET_NOT_CONFIGURED';
       saveDb(db);
       return res.status(401).json({ status: 'FAILED', error: 'WEBHOOK_SECRET_NOT_CONFIGURED' });
     }
@@ -3380,8 +3394,6 @@ async function startServer() {
       const directMatch = validSecrets.some((s) => timingSafeGameCloudMatch(provided, s));
       if (!directMatch && !rawHmacMatches) {
         const hint = provided ? 'signature mismatch' : 'no secret header sent';
-        db.gameCloudConfig.lastError = `[Webhook 401] INVALID_SIGNATURE (${hint})`;
-        db.gameCloudConfig.lastErrorAt = new Date().toISOString();
         db.gameCloudConfig.lastCallbackAt = new Date().toISOString();
         db.gameCloudConfig.lastCallbackError = `INVALID_SIGNATURE (${hint})`;
         saveDb(db);
@@ -3479,8 +3491,6 @@ async function startServer() {
     db.gameCloudConfig.lastCallbackPlayer = rawPlayerId || playerId || 'unknown';
 
     if (!playerId) {
-      db.gameCloudConfig.lastError = '[Webhook 400] MISSING_PLAYER_ID';
-      db.gameCloudConfig.lastErrorAt = new Date().toISOString();
       db.gameCloudConfig.lastCallbackError = 'MISSING_PLAYER_ID';
       saveDb(db);
       return res.status(400).json({ status: 'FAILED', error: 'MISSING_PLAYER_ID' });
@@ -3500,8 +3510,6 @@ async function startServer() {
         u.username.toLowerCase() === rawPlayerId.toLowerCase()
     );
     if (!user) {
-      db.gameCloudConfig.lastError = `[Webhook 400] PLAYER_NOT_FOUND (${rawPlayerId})`;
-      db.gameCloudConfig.lastErrorAt = new Date().toISOString();
       db.gameCloudConfig.lastCallbackError = `PLAYER_NOT_FOUND (${rawPlayerId})`;
       saveDb(db);
       return res.status(400).json({ status: 'FAILED', error: 'PLAYER_NOT_FOUND' });
@@ -3895,14 +3903,17 @@ async function startServer() {
 
   app.post('/api/admin/gamecloud/activate-all', (req, res) => {
     const actor = getReqUser(req);
-    const repaired = repairCatalogHealth(db.games || [], DEFAULT_GAMES);
+    const body = (req.body || {}) as { bdtOnly?: boolean };
+    const bdtOnly = body.bdtOnly !== false;
+    const repaired = repairCatalogHealth(db.games || [], DEFAULT_GAMES, { bdtOnly });
     if (repaired.changed) {
       db.games = repaired.games;
+      db.gamesCdnVersion = VERIFIED_CDN_VERSION;
       recordAuditLog(
         actor,
         'GAMES_REPAIR_ACTIVATE_ALL',
         `activated:${repaired.activatedCount}`,
-        `activated=${repaired.activatedCount}, dupesRemoved=${repaired.duplicatesRemoved}, providersFixed=${repaired.providersNormalized}, categoriesFixed=${repaired.categoriesRepaired}, imagesInherited=${repaired.imagesInherited}, placeholdersStripped=${repaired.placeholdersStripped}`
+        `bdtOnly=${bdtOnly}, activated=${repaired.activatedCount}, dupesRemoved=${repaired.duplicatesRemoved}, providersFixed=${repaired.providersNormalized}, categoriesFixed=${repaired.categoriesRepaired}, imagesInherited=${repaired.imagesInherited}, placeholdersStripped=${repaired.placeholdersStripped}`
       );
       saveDb(db);
     }
@@ -3928,6 +3939,7 @@ async function startServer() {
       search?: string;
       activeOnly?: boolean;
       skipSweeps?: boolean;
+      bdtOnly?: boolean;
       reactivateExisting?: boolean;
     };
     const page = Math.max(1, Math.floor(Number(body.page) || 1));
@@ -3947,14 +3959,15 @@ async function startServer() {
       });
     }
 
+    const creds = resolveEffectiveGameCloudCreds(db.gameCloudConfig);
     let baseOrigin: string | undefined;
     try {
-      const creds = resolveEffectiveGameCloudCreds(db.gameCloudConfig);
       baseOrigin = new URL(creds.launchUrl).origin;
     } catch {
       baseOrigin = undefined;
     }
 
+    const bdtOnly = body.bdtOnly !== false;
     const merged = mergeGameCloudCatalogChunk(
       db.games,
       pageRes.rows as GameCloudCatalogRow[],
@@ -3962,6 +3975,8 @@ async function startServer() {
         providerFilter: body.providerFilter,
         activeOnly: body.activeOnly !== false,
         skipSweeps: body.skipSweeps !== false,
+        bdtOnly,
+        currencyCode: creds.currencyCode || 'BDT',
         reactivateExisting: body.reactivateExisting !== false,
         baseOrigin,
       }
@@ -4030,7 +4045,21 @@ async function startServer() {
         homeUrl?: string;
         webhookSecret?: string;
         requireWebhookSecret?: boolean;
+        clearDiagnostics?: boolean;
       };
+
+      if (body.clearDiagnostics) {
+        delete db.gameCloudConfig.lastError;
+        delete db.gameCloudConfig.lastErrorAt;
+        delete db.gameCloudConfig.lastCallbackError;
+        saveDb(db);
+        return res.json({
+          config: {
+            ...toPublicGameCloudConfig(db.gameCloudConfig),
+            requireWebhookSecret: db.settings.requireGameCloudSecret === true,
+          },
+        });
+      }
 
       const nextLaunchUrl = body.launchUrl
         ? validateHttpsApiUrl(body.launchUrl)
