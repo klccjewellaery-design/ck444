@@ -452,6 +452,10 @@ export const GenericGameModal: React.FC<GameModalProps> = ({
               <img
                 src={game.image}
                 alt={game.title}
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                }}
                 className="w-8 h-8 rounded-lg object-cover border border-[#ffe600]/60 shrink-0"
               />
             ) : (

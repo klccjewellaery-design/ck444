@@ -55,11 +55,14 @@ import {
 } from './src/utils/rbac';
 import { buildCatalogAuditSummary, mergeCatalogGames } from './src/utils/catalogMerge';
 import {
+  buildAdminOverviewGames,
   buildBootstrapGamesPayload,
+  classifyGameCloudLaunchError,
   enrichGamesWithVerifiedLogos,
   type GameCloudCatalogRow,
   mergeGameCloudCatalogChunk,
   normalizeCatalogProviders,
+  queryAdminGames,
   queryPaginatedGames,
   repairCatalogHealth,
 } from './src/utils/gameCloudCatalogMapper';
@@ -800,6 +803,7 @@ function pickWeightedSpinIndex(): number {
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
 
   const allowedCorsOrigins = new Set(
     String(process.env.ALLOWED_CORS_ORIGINS || '')
@@ -1841,15 +1845,21 @@ async function startServer() {
     // Derive odds strictly from server match data (ignore client-supplied odds)
     const cleanPick = String(pick || '').trim();
     const pickLower = cleanPick.toLowerCase();
+    const team1Lower = String(match.team1 || '').trim().toLowerCase();
+    const team2Lower = String(match.team2 || '').trim().toLowerCase();
     let verifiedOdds = Number(match.odds1);
     if (pickLower === 'draw' || pickLower === 'x') {
       if (!match.oddsDraw || match.oddsDraw <= 1) {
         return res.status(400).json({ error: 'এই ম্যাচে ড্র অপশন নেই।' });
       }
       verifiedOdds = Number(match.oddsDraw);
-    } else if (pickLower === '2' || cleanPick === match.team2 || pickLower.includes(match.team2.toLowerCase())) {
+    } else if (pickLower === '1' || pickLower === 'home' || (team1Lower && pickLower === team1Lower)) {
+      verifiedOdds = Number(match.odds1);
+    } else if (pickLower === '2' || pickLower === 'away' || (team2Lower && pickLower === team2Lower)) {
       verifiedOdds = Number(match.odds2);
-    } else if (pickLower === '1' || cleanPick === match.team1 || pickLower.includes(match.team1.toLowerCase())) {
+    } else if (team2Lower && pickLower.includes(team2Lower)) {
+      verifiedOdds = Number(match.odds2);
+    } else if (team1Lower && pickLower.includes(team1Lower)) {
       verifiedOdds = Number(match.odds1);
     } else {
       return res.status(400).json({ error: 'অবৈধ বেট অপশন!' });
@@ -2061,6 +2071,9 @@ async function startServer() {
     const enrichedUsers = canSeeUsers
       ? enrichUsersWithFinancials(db.users.map(sanitizeUser), db.transactions, db.bets)
       : [];
+    const adminGamesSlice = canSeeGames
+      ? buildAdminOverviewGames(db.games)
+      : { games: [], totalGamesCount: 0 };
 
     res.json({
       currentStaff: actor
@@ -2086,7 +2099,8 @@ async function startServer() {
         ? [...(db.announcements || [])].sort((a, b) => (a.order ?? 99) - (b.order ?? 99))
         : [],
       gateways: canSeeGateways ? db.gateways : [],
-      games: canSeeGames ? db.games : [],
+      games: adminGamesSlice.games,
+      totalGamesCount: adminGamesSlice.totalGamesCount,
       promotions: isAdminTier(actor?.role) ? db.promotions : [],
       missions: isAdminTier(actor?.role) ? db.missions : [],
       sportsMatches: isAdminTier(actor?.role) ? db.sportsMatches : [],
@@ -2608,6 +2622,21 @@ async function startServer() {
     recordAuditLog(actor, 'USER_ADJUSTED', user.username, changes.join(' · ') || 'No changes');
     saveDb(db);
     res.json({ user: sanitizeUser(user) });
+  });
+
+  app.get('/api/admin/games', (req, res) => {
+    const statusRaw = String(req.query.status || '');
+    const status =
+      statusRaw === 'active' || statusRaw === 'inactive' ? statusRaw : 'all';
+    res.json(
+      queryAdminGames(db.games, {
+        page: Number(req.query.page || 1),
+        limit: Number(req.query.limit || 20),
+        provider: String(req.query.provider || 'ALL'),
+        search: String(req.query.search || ''),
+        status,
+      })
+    );
   });
 
   app.post('/api/admin/games', (req, res) => {
@@ -3188,11 +3217,37 @@ async function startServer() {
           saveDb(db);
         }
       }
-      const resp = await launchGameCloudGame(db.gameCloudConfig, {
+      let resp = await launchGameCloudGame(db.gameCloudConfig, {
         playerId: user.id,
         gameUid,
         homeUrl,
       });
+
+      if (!(resp.status === 'SUCCESS' && resp.game_launch_url)) {
+        const firstErr =
+          resp.message || resp.error || resp.msg || resp.detail || '';
+        const firstClass = classifyGameCloudLaunchError(firstErr, creds.currencyCode);
+        if (firstClass.errorCode === 'disabled' && game?.title) {
+          const altUid = await lookupGameCloudUidByTitle(
+            db.gameCloudConfig,
+            game.title,
+            providerCode || game.providerCode || game.provider
+          );
+          if (altUid && altUid.toLowerCase() !== gameUid.toLowerCase()) {
+            const retryResp = await launchGameCloudGame(db.gameCloudConfig, {
+              playerId: user.id,
+              gameUid: altUid,
+              homeUrl,
+            });
+            if (retryResp.status === 'SUCCESS' && retryResp.game_launch_url) {
+              resp = retryResp;
+              gameUid = altUid;
+              game.gameCode = altUid;
+              saveDb(db);
+            }
+          }
+        }
+      }
 
       if (resp.status === 'SUCCESS' && resp.game_launch_url) {
         db.gameCloudConfig.lastLaunchAt = new Date().toISOString();
@@ -3217,27 +3272,25 @@ async function startServer() {
         resp.msg ||
         resp.detail ||
         'Unable to retrieve GameCloud launch URL';
-      const errReason = /currency is not supported|please use \[/i.test(rawErr)
-        ? `এই গেমের প্রোভাইডারটি বর্তমানে ${creds.currencyCode} কারেন্সিতে সাপোর্টেড নয় (${rawErr})`
-        : rawErr;
+      const classified = classifyGameCloudLaunchError(rawErr, creds.currencyCode);
       db.gameCloudConfig.lastError = `[${gameUid}] ${rawErr}`;
       db.gameCloudConfig.lastErrorAt = new Date().toISOString();
       saveDb(db);
       return res.json({
         launched: false,
-        reason: errReason,
+        errorCode: classified.errorCode,
+        reason: classified.reason,
       });
     } catch (err) {
       const rawErr = err instanceof Error ? err.message : 'GameCloud launch failed';
-      const errReason = /currency is not supported|please use \[/i.test(rawErr)
-        ? `এই গেমের প্রোভাইডারটি বর্তমানে BDT কারেন্সিতে সাপোর্টেড নয় (${rawErr})`
-        : rawErr;
+      const classified = classifyGameCloudLaunchError(rawErr, db.gameCloudConfig?.currencyCode || 'BDT');
       db.gameCloudConfig.lastError = rawErr;
       db.gameCloudConfig.lastErrorAt = new Date().toISOString();
       saveDb(db);
       return res.json({
         launched: false,
-        reason: errReason,
+        errorCode: classified.errorCode,
+        reason: classified.reason,
       });
     }
   });
@@ -3973,24 +4026,28 @@ async function startServer() {
         });
       }
       const errMsg = resp.message || resp.error || `GameCloud returned status: ${resp.status}`;
+      const classified = classifyGameCloudLaunchError(errMsg, db.gameCloudConfig?.currencyCode || 'BDT');
       db.gameCloudConfig.lastError = `[TEST ${guid}] ${errMsg}`;
       db.gameCloudConfig.lastErrorAt = new Date().toISOString();
       recordAuditLog(actor, 'GAMECLOUD_TEST_FAIL', guid, errMsg);
       saveDb(db);
       return res.status(400).json({
         ok: false,
-        error: errMsg,
+        errorCode: classified.errorCode,
+        error: classified.reason,
         config: toPublicGameCloudConfig(db.gameCloudConfig),
       });
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : 'GameCloud test launch failed';
+      const classified = classifyGameCloudLaunchError(errMsg, db.gameCloudConfig?.currencyCode || 'BDT');
       db.gameCloudConfig.lastError = `[TEST] ${errMsg}`;
       db.gameCloudConfig.lastErrorAt = new Date().toISOString();
       recordAuditLog(actor, 'GAMECLOUD_TEST_FAIL', 'test-launch', errMsg);
       saveDb(db);
       return res.status(400).json({
         ok: false,
-        error: errMsg,
+        errorCode: classified.errorCode,
+        error: classified.reason,
         config: toPublicGameCloudConfig(db.gameCloudConfig),
       });
     }

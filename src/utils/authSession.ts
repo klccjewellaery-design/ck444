@@ -1,7 +1,22 @@
-// In-memory session token helper (never persisted in localStorage/sessionStorage).
+// Session token helper using in-memory cache + per-tab sessionStorage fallback
+// so browser refreshes or /admin navigation stay authenticated inside iframes.
 // Never mutates window.fetch (which is read-only/getter-only in sandboxed iframes).
 
-let inMemoryToken: string | null = null;
+const SESSION_TOKEN_STORAGE_KEY = 'ck44_session_token';
+
+function readStoredSessionToken(): string | null {
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      const val = window.sessionStorage.getItem(SESSION_TOKEN_STORAGE_KEY);
+      if (val && val.trim()) return val.trim();
+    }
+  } catch {
+    // Ignore restricted iframe storage errors
+  }
+  return null;
+}
+
+let inMemoryToken: string | null = readStoredSessionToken();
 
 const RAW_API_BASE = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
 
@@ -18,15 +33,37 @@ export function resolveApiUrl(input: RequestInfo | URL): RequestInfo | URL {
 }
 
 export function setSessionToken(token: string | null | undefined): void {
-  inMemoryToken = token && token.trim() ? token.trim() : null;
+  const clean = token && token.trim() ? token.trim() : null;
+  inMemoryToken = clean;
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      if (clean) {
+        window.sessionStorage.setItem(SESSION_TOKEN_STORAGE_KEY, clean);
+      } else {
+        window.sessionStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
+      }
+    }
+  } catch {
+    // Ignore restricted iframe storage errors
+  }
 }
 
 export function getSessionToken(): string | null {
+  if (!inMemoryToken) {
+    inMemoryToken = readStoredSessionToken();
+  }
   return inMemoryToken;
 }
 
 export function clearSessionToken(): void {
   inMemoryToken = null;
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore restricted iframe storage errors
+  }
 }
 
 export function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {

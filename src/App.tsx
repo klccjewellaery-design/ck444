@@ -672,6 +672,7 @@ export default function App() {
           launched?: boolean;
           launchUrl?: string;
           playerBalance?: number;
+          errorCode?: 'ggr_low' | 'disabled' | 'currency' | 'other';
           reason?: string;
           error?: string;
           message?: string;
@@ -718,11 +719,31 @@ export default function App() {
           );
           return;
         }
-        showToastNotification(
-          isBangla
-            ? 'লাইভ প্রোভাইডারটি বর্তমানে BDT-তে অস্থায়ীভাবে বন্ধ — রিয়েল-ব্যালেন্স গেম মোড চালু হয়েছে'
-            : 'Live provider unavailable in BDT — opening real-balance game mode'
-        );
+        if (json.errorCode === 'ggr_low') {
+          showToastNotification(
+            isBangla
+              ? 'লাইভ API সাময়িকভাবে GGR ব্যালেন্সের কারণে বিরতিতে — রিয়েল-ব্যালেন্স গেম মোড চালু হয়েছে'
+              : 'Live API paused pending GGR recharge — opening real-balance game mode'
+          );
+        } else if (json.errorCode === 'disabled') {
+          showToastNotification(
+            isBangla
+              ? 'প্রোভাইডারে গেমটি বন্ধ রয়েছে — রিয়েল-ব্যালেন্স গেম মোড চালু হয়েছে'
+              : 'Game disabled on upstream provider — opening real-balance game mode'
+          );
+        } else if (json.errorCode === 'currency') {
+          showToastNotification(
+            isBangla
+              ? 'লাইভ প্রোভাইডারটি বর্তমানে BDT-তে অস্থায়ীভাবে বন্ধ — রিয়েল-ব্যালেন্স গেম মোড চালু হয়েছে'
+              : 'Live provider unavailable in BDT — opening real-balance game mode'
+          );
+        } else {
+          showToastNotification(
+            isBangla
+              ? `${failReason} — রিয়েল-ব্যালেন্স গেম মোড চালু হয়েছে`
+              : `${failReason} — opening real-balance game mode`
+          );
+        }
       } catch {
         if (gameCloudStatus.strictLiveMode) {
           showToastNotification(
@@ -765,6 +786,11 @@ export default function App() {
             <AdminPanelModal
               onClose={closeAdminRoute}
               onSyncFrontend={handleSyncFrontend}
+              onAuthExpired={() => {
+                clearSessionToken();
+                localStorage.removeItem('ck44_user_id');
+                setUser(null);
+              }}
               isBangla={isBangla}
             />
           ) : (
@@ -1270,6 +1296,11 @@ export default function App() {
           <AdminPanelModal
             onClose={closeAdminRoute}
             onSyncFrontend={handleSyncFrontend}
+            onAuthExpired={() => {
+              clearSessionToken();
+              localStorage.removeItem('ck44_user_id');
+              setUser(null);
+            }}
             isBangla={isBangla}
           />
         ) : (

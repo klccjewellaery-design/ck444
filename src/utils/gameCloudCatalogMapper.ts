@@ -84,12 +84,15 @@ export interface CatalogSyncChunkResult {
 
 const PROVIDER_MAP: Array<{ match: RegExp; provider: string; code: string; short: string }> = [
   { match: /^jili/i, provider: 'JILI', code: 'JILI', short: 'JL' },
-  { match: /^(pgs|pg\s*soft|pgsoft|pocket\s*games|\bpg\b)$/i, provider: 'PG Soft', code: 'PGSOFT', short: 'PG' },
+  { match: /^tada/i, provider: 'TaDa Gaming', code: 'TADA', short: 'TD' },
+  { match: /^(pgs|pegasus)$/i, provider: 'Pegasus', code: 'PGS', short: 'PX' },
+  { match: /^(pg\s*soft|pgsoft|pocket\s*games|\bpg\b)$/i, provider: 'PG Soft', code: 'PGSOFT', short: 'PG' },
   { match: /^(pg\s*soft|pgsoft|pocket\s*games)/i, provider: 'PG Soft', code: 'PGSOFT', short: 'PG' },
   { match: /pragmatic.*live|pp\s*live|pplive/i, provider: 'Pragmatic Play Live', code: 'PP_LIVE_PRO', short: 'PL' },
   { match: /^(pp|pragmatic)(\s|$)/i, provider: 'Pragmatic Play', code: 'PRAGMATIC', short: 'PP' },
   { match: /^spribe/i, provider: 'Spribe', code: 'SPRIBE', short: 'SP' },
   { match: /^evolution|evolive/i, provider: 'Evolution', code: 'EVOLUTION', short: 'EV' },
+  { match: /^evoplay/i, provider: 'Evoplay', code: 'EVOPLAY_ASIA', short: 'EP' },
   { match: /in\s*out/i, provider: 'InOut', code: 'INOUT', short: 'IO' },
   { match: /fa\s*chai|fachai/i, provider: 'FaChai', code: 'FACHAI', short: 'FC' },
   { match: /hacksaw/i, provider: 'Hacksaw Gaming', code: 'HACKSAW', short: 'HS' },
@@ -102,14 +105,14 @@ const PROVIDER_MAP: Array<{ match: RegExp; provider: string; code: string; short
   { match: /net\s*ent/i, provider: 'NetEnt', code: 'NETENT', short: 'NE' },
   { match: /red\s*tiger/i, provider: 'Red Tiger', code: 'REDTIGER', short: 'RT' },
   { match: /play'?n\s*go|playngo/i, provider: "Play'n GO", code: 'PLAYNGO', short: 'PN' },
+  { match: /^playtech/i, provider: 'Playtech', code: 'PLAYTECH_ASIA', short: 'PT' },
   { match: /dream\s*gaming|\bdg\b/i, provider: 'DreamGaming', code: 'DREAMGAMING', short: 'DG' },
   { match: /^on\s*gaming|ongaming/i, provider: 'ON Gaming', code: 'ONGAMING', short: 'ON' },
   { match: /568\s*win/i, provider: '568Win', code: '568WIN', short: '56' },
   { match: /9\s*wickets|wickets\s*9/i, provider: '9Wickets', code: 'WICKETS9', short: '9W' },
   { match: /^saba/i, provider: 'SABA', code: 'SABA', short: 'SB' },
   { match: /^jdb/i, provider: 'JDB', code: 'JDB', short: 'JD' },
-  { match: /^bng|booongo/i, provider: 'BNG', code: 'BNG', short: 'BN' },
-  { match: /^tada/i, provider: 'TaDa Gaming', code: 'TADA', short: 'TD' },
+  { match: /^bng|booongo|3\s*oks/i, provider: 'BNG', code: 'BNG', short: 'BN' },
   { match: /ae\s*sexy|sexy\s*baccarat|awcm/i, provider: 'AE Sexy', code: 'AESEXY', short: 'AE' },
   { match: /^(bg|bgaming)$/i, provider: 'BGaming', code: 'BGAMING', short: 'BG' },
   { match: /^(mg|microgaming)$/i, provider: 'Microgaming', code: 'MG', short: 'MG' },
@@ -118,6 +121,27 @@ const PROVIDER_MAP: Array<{ match: RegExp; provider: string; code: string; short
   { match: /turbo/i, provider: 'Turbo Games', code: 'TURBO', short: 'TB' },
   { match: /smartsoft/i, provider: 'SmartSoft', code: 'SMARTSOFT', short: 'SS' },
   { match: /ezugi/i, provider: 'Ezugi', code: 'EZUGI', short: 'EZ' },
+  { match: /^endorphina/i, provider: 'Endorphina', code: 'ENDORPHINA', short: 'EN' },
+  { match: /^ruby\s*play/i, provider: 'RubyPlay', code: 'RUBYPLAY', short: 'RP' },
+  { match: /^booming/i, provider: 'Booming Games', code: 'BOOMING_GAMES', short: 'BM' },
+  { match: /^amigo/i, provider: 'Amigo Gaming', code: 'AMIGO', short: 'AM' },
+  { match: /^onlyplay/i, provider: 'Onlyplay', code: 'ONLYPLAY', short: 'OP' },
+  { match: /^penguinking/i, provider: 'PenguinKing', code: 'PENGUINKING', short: 'PK' },
+  { match: /^skywind/i, provider: 'Skywind', code: 'SKYWIND', short: 'SW' },
+  { match: /^barbara\s*bang/i, provider: 'Barbara Bang', code: 'BARBARA_BANG', short: 'BB' },
+  { match: /^game\s*art/i, provider: 'GameArt', code: 'GAMEART', short: 'GA' },
+  { match: /^avatar\s*ux/i, provider: 'AvatarUX', code: 'AVATARUX', short: 'AX' },
+  { match: /^bet\s*soft/i, provider: 'Betsoft', code: 'BETSOFT', short: 'BS' },
+  { match: /^galaxsys/i, provider: 'Galaxsys', code: 'GALAXSYS', short: 'GX' },
+  { match: /^playson/i, provider: 'Playson', code: 'PLAYSON', short: 'PS' },
+  { match: /^relax/i, provider: 'Relax Gaming', code: 'RELAX', short: 'RX' },
+  { match: /^creedroomz/i, provider: 'CreedRoomz', code: 'CREEDROOMZ', short: 'CR' },
+  { match: /^dragon\s*gaming/i, provider: 'Dragon Gaming', code: 'DRAGON_GAMING', short: 'DR' },
+  { match: /^dragoon\s*soft/i, provider: 'Dragoon Soft', code: 'DRAGOON_SOFT', short: 'DS' },
+  { match: /^ygr/i, provider: 'YGR', code: 'YGR', short: 'YG' },
+  { match: /^next\s*spin|nextspin/i, provider: 'NextSpin', code: 'NEXTSPIN', short: 'NS' },
+  { match: /^evo888h5/i, provider: 'EVO888H5', code: 'EVO888H5', short: 'E8' },
+  { match: /^ag$/i, provider: 'Asia Gaming', code: 'AG', short: 'AG' },
 ];
 
 export function normalizeGameCloudProvider(
@@ -463,13 +487,33 @@ export function mergeGameCloudCatalogChunk(
 // Known exact short-code provider aliases returned by GameCloud /api/v1/game/games
 const EXACT_ALIAS_MAP: Record<string, { provider: string; code: string; short: string }> = {
   PP: { provider: 'Pragmatic Play', code: 'PRAGMATIC', short: 'PP' },
-  PGS: { provider: 'PG Soft', code: 'PGSOFT', short: 'PG' },
+  'PP LIVE': { provider: 'Pragmatic Play Live', code: 'PP_LIVE_PRO', short: 'PL' },
+  PGS: { provider: 'Pegasus', code: 'PGS', short: 'PX' },
   PG: { provider: 'PG Soft', code: 'PGSOFT', short: 'PG' },
   SG: { provider: 'Spadegaming', code: 'SPADEGAMING', short: 'SG' },
   BG: { provider: 'BGaming', code: 'BGAMING', short: 'BG' },
   KA: { provider: 'KA Gaming', code: 'KA', short: 'KA' },
   MG: { provider: 'Microgaming', code: 'MG', short: 'MG' },
   QT: { provider: 'QTech', code: 'QT', short: 'QT' },
+  TADA: { provider: 'TaDa Gaming', code: 'TADA', short: 'TD' },
+  TADA_GAMING: { provider: 'TaDa Gaming', code: 'TADA', short: 'TD' },
+  'BNG(3OKS)': { provider: 'BNG', code: 'BNG', short: 'BN' },
+  'PLAY\'N GO': { provider: "Play'n GO", code: 'PLAYNGO', short: 'PN' },
+  'HACKSAW ASIA': { provider: 'Hacksaw Gaming', code: 'HACKSAW', short: 'HS' },
+  'HACKSAW LATAM': { provider: 'Hacksaw Gaming', code: 'HACKSAW', short: 'HS' },
+  'HACKSAW WORLD': { provider: 'Hacksaw Gaming', code: 'HACKSAW', short: 'HS' },
+  'EVOPLAY ASIA': { provider: 'Evoplay', code: 'EVOPLAY_ASIA', short: 'EP' },
+  'EVOPLAY EU': { provider: 'Evoplay', code: 'EVOPLAY_ASIA', short: 'EP' },
+  'PLAYTECH ASIA': { provider: 'Playtech', code: 'PLAYTECH_ASIA', short: 'PT' },
+  'PLAYTECH EU': { provider: 'Playtech', code: 'PLAYTECH_ASIA', short: 'PT' },
+  'TURBO ASIA': { provider: 'Turbo Games', code: 'TURBO', short: 'TB' },
+  'TURBO EU': { provider: 'Turbo Games', code: 'TURBO', short: 'TB' },
+  'EVOLUTION-RED TIGER ASIA': { provider: 'Evolution', code: 'EVOLUTION', short: 'EV' },
+  'EVOLUTION-NETENT ASIA': { provider: 'Evolution', code: 'EVOLUTION', short: 'EV' },
+  'EVOLUTION-NLC ASIA': { provider: 'Evolution', code: 'EVOLUTION', short: 'EV' },
+  'EVOLUTION-BTG ASIA': { provider: 'Evolution', code: 'EVOLUTION', short: 'EV' },
+  'EVOLUTION LIVE ROW': { provider: 'Evolution', code: 'EVOLUTION', short: 'EV' },
+  'EVOLUTION-LIVE ASIA': { provider: 'Evolution', code: 'EVOLUTION', short: 'EV' },
 };
 
 /**
@@ -877,3 +921,151 @@ export function queryPaginatedGames(allGames: GameItem[] | undefined, params: Ga
     providers,
   };
 }
+
+/**
+ * Returns a fast, bounded game slice for /api/admin/overview so 16k+ synced games
+ * never cause multi-megabyte overview hangs while still keeping 100% of selected Hot Games.
+ */
+export function buildAdminOverviewGames(allGames: GameItem[] | undefined): {
+  games: GameItem[];
+  totalGamesCount: number;
+} {
+  const list = Array.isArray(allGames) ? allGames : [];
+  const totalGamesCount = list.length;
+  if (totalGamesCount <= 260) {
+    return {
+      games: list.map(sanitizeGameForPublic),
+      totalGamesCount,
+    };
+  }
+
+  const out: GameItem[] = [];
+  const seen = new Set<string>();
+  const push = (g: GameItem) => {
+    if (seen.has(g.id)) return;
+    seen.add(g.id);
+    out.push(sanitizeGameForPublic(g));
+  };
+
+  // Always include every Hot game first so AdminHotGamesPicker ordering works cleanly
+  const hotList = list
+    .filter((g) => g.isHot)
+    .sort((a, b) => (a.hotOrder ?? 9999) - (b.hotOrder ?? 9999));
+  for (const g of hotList) push(g);
+
+  // Include local/flagship/custom games next
+  for (const g of list) {
+    if (out.length >= 240) break;
+    if (!g.id.startsWith('nxs-sync-')) push(g);
+  }
+
+  // Fill remaining slots up to 240 with synced games that have verified images
+  for (const g of list) {
+    if (out.length >= 240) break;
+    if (isUsableGameImageUrl(g.image)) push(g);
+  }
+  for (const g of list) {
+    if (out.length >= 240) break;
+    push(g);
+  }
+
+  return { games: out, totalGamesCount };
+}
+
+export interface AdminGamesQueryParams {
+  page?: number;
+  limit?: number;
+  provider?: string;
+  search?: string;
+  status?: 'all' | 'active' | 'inactive';
+}
+
+export function queryAdminGames(allGames: GameItem[] | undefined, params: AdminGamesQueryParams) {
+  const list = Array.isArray(allGames) ? allGames : [];
+  const page = Math.max(1, Math.floor(Number(params.page) || 1));
+  const limit = Math.max(1, Math.min(100, Math.floor(Number(params.limit) || 24)));
+  const provider = String(params.provider || 'ALL').trim();
+  const provUpper = provider.toUpperCase();
+  const search = String(params.search || '').trim().toLowerCase();
+  const status = params.status || 'all';
+
+  const provMap = new Map<string, number>();
+  for (const g of list) {
+    const p = String(g.provider || g.providerCode || '').trim();
+    if (!p) continue;
+    provMap.set(p, (provMap.get(p) || 0) + 1);
+  }
+  const providers = Array.from(provMap.entries())
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+
+  const filtered = list.filter((g) => {
+    if (status === 'active' && g.active === false) return false;
+    if (status === 'inactive' && g.active !== false) return false;
+    if (provider && provUpper !== 'ALL') {
+      const pName = String(g.provider || '').trim().toUpperCase();
+      const pCode = String(g.providerCode || '').trim().toUpperCase();
+      if (pName !== provUpper && pCode !== provUpper) return false;
+    }
+    if (search) {
+      return (
+        g.title.toLowerCase().includes(search) ||
+        g.titleBn.toLowerCase().includes(search) ||
+        g.provider.toLowerCase().includes(search) ||
+        (g.providerCode || '').toLowerCase().includes(search) ||
+        (g.gameCode || '').toLowerCase().includes(search) ||
+        g.id.toLowerCase().includes(search)
+      );
+    }
+    return true;
+  });
+
+  const sorted = filtered.slice().sort((a, b) => {
+    const aScore = (a.isHot ? 4 : 0) + (isUsableGameImageUrl(a.image) ? 2 : 0) + (!a.id.startsWith('nxs-sync-') ? 1 : 0);
+    const bScore = (b.isHot ? 4 : 0) + (isUsableGameImageUrl(b.image) ? 2 : 0) + (!b.id.startsWith('nxs-sync-') ? 1 : 0);
+    if (bScore !== aScore) return bScore - aScore;
+    return a.title.localeCompare(b.title);
+  });
+
+  const total = sorted.length;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const safePage = Math.min(page, totalPages);
+  const start = (safePage - 1) * limit;
+
+  return {
+    games: sorted.slice(start, start + limit).map(sanitizeGameForPublic),
+    total,
+    totalCatalog: list.length,
+    page: safePage,
+    limit,
+    totalPages,
+    providers,
+  };
+}
+
+export function classifyGameCloudLaunchError(
+  rawErr: string,
+  currencyCode: string
+): { errorCode: 'ggr_low' | 'disabled' | 'currency' | 'other'; reason: string } {
+  const clean = String(rawErr || '').trim() || 'GameCloud launch failed';
+  if (/ggr\s*fund|below\s*minimum|auto-suspended|insufficient.*fund|recharge\s*to\s*resume/i.test(clean)) {
+    return {
+      errorCode: 'ggr_low',
+      reason: `GameCloud রিসেলার GGR ফান্ড ব্যালেন্স কম আছে (ন্যূনতম ২৫০ রিচার্জ প্রয়োজন): ${clean}`,
+    };
+  }
+  if (/currently\s*disabled|game\s*is\s*disabled|not\s*found|invalid\s*game/i.test(clean)) {
+    return {
+      errorCode: 'disabled',
+      reason: `এই গেমটি বর্তমানে প্রোভাইডার API-তে বন্ধ আছে (${clean})`,
+    };
+  }
+  if (/currency\s*is\s*not\s*supported|please\s*use\s*\[/i.test(clean)) {
+    return {
+      errorCode: 'currency',
+      reason: `এই গেমের প্রোভাইডারটি বর্তমানে ${currencyCode} কারেন্সিতে সাপোর্টেড নয় (${clean})`,
+    };
+  }
+  return { errorCode: 'other', reason: clean };
+}
+

@@ -31,6 +31,7 @@ import type {
   BetRecord,
   BroadcastNotification,
   CategoryId,
+  CategoryMenuItem,
   DailyWheelState,
   GameCloudConfigPublic,
   GameCloudLedgerEntry,
@@ -49,6 +50,7 @@ import type {
   UserNotification,
   UserRole,
 } from '../../src/types';
+import { VERIFIED_CDN_VERSION } from '../../src/data/verifiedCdnLogos';
 import {
   enrichUsersWithFinancials,
   getDefaultPermissionsForRole,
@@ -62,12 +64,15 @@ import {
 } from '../../src/utils/rbac';
 import { buildCatalogAuditSummary, mergeCatalogGames } from '../../src/utils/catalogMerge';
 import {
+  buildAdminOverviewGames,
   buildBootstrapGamesPayload,
+  classifyGameCloudLaunchError,
   enrichGamesWithVerifiedLogos,
   type GameCloudCatalogRow,
   isPlaceholderImageUrl,
   mergeGameCloudCatalogChunk,
   normalizeCatalogProviders,
+  queryAdminGames,
   queryPaginatedGames,
   repairCatalogHealth,
 } from '../../src/utils/gameCloudCatalogMapper';
@@ -161,7 +166,25 @@ const otpStore = new Map<string, { code: string; expiresAt: number }>();
 let memoryDb: EdgeDb | null = null;
 let cachedGames: GameItem[] | null = null;
 let cachedGamesVersion: number | null = null;
+let cachedGamesCdnVersion: number | null = null;
 let gamesPersistedSeparately = false;
+
+function sanitizeCategoryMenu(raw: unknown): CategoryMenuItem[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const cleaned: CategoryMenuItem[] = [];
+  const seen = new Set<string>();
+  for (const row of raw) {
+    if (!row || typeof row !== 'object') continue;
+    const id = String((row as CategoryMenuItem).id || '').trim() as CategoryId;
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const labelBn = String((row as CategoryMenuItem).labelBn || id).trim().slice(0, 40);
+    const labelEn = String((row as CategoryMenuItem).labelEn || id).trim().slice(0, 40);
+    const enabled = (row as CategoryMenuItem).enabled !== false;
+    cleaned.push({ id, labelBn, labelEn, enabled });
+  }
+  return cleaned.length > 0 ? cleaned : undefined;
+}
 
 function todayKey(): string {
   return new Date().toISOString().slice(0, 10);
@@ -403,7 +426,12 @@ async function loadDb(env: CfEnv): Promise<EdgeDb> {
           typeof stored.gamesVersion === 'number' ? stored.gamesVersion : 0;
         let games: GameItem[];
 
-        if (cachedGames && cachedGames.length > 0 && cachedGamesVersion === storedVersion) {
+        if (
+          cachedGames &&
+          cachedGames.length > 0 &&
+          cachedGamesVersion === storedVersion &&
+          cachedGamesCdnVersion === VERIFIED_CDN_VERSION
+        ) {
           games = cachedGames;
           if (stored.gamesSplit === true) {
             gamesPersistedSeparately = true;
@@ -422,6 +450,7 @@ async function loadDb(env: CfEnv): Promise<EdgeDb> {
           }
           cachedGames = games;
           cachedGamesVersion = storedVersion;
+          cachedGamesCdnVersion = VERIFIED_CDN_VERSION;
         } else {
           // Legacy single-key KV blob: migrate lazily on next saveDb without losing a single game
           const rawGames = Array.isArray(stored.games) && stored.games.length > 0
@@ -430,6 +459,7 @@ async function loadDb(env: CfEnv): Promise<EdgeDb> {
           games = mergeAndNormalizeGamesOnce(rawGames);
           cachedGames = games;
           cachedGamesVersion = storedVersion;
+          cachedGamesCdnVersion = VERIFIED_CDN_VERSION;
           gamesPersistedSeparately = false;
         }
 
@@ -464,9 +494,10 @@ async function loadDb(env: CfEnv): Promise<EdgeDb> {
   if (!memoryDb) {
     memoryDb = createInitialDb();
   }
-  if (!cachedGames || cachedGames.length === 0) {
+  if (!cachedGames || cachedGames.length === 0 || cachedGamesCdnVersion !== VERIFIED_CDN_VERSION) {
     cachedGames = mergeAndNormalizeGamesOnce(memoryDb.games);
     cachedGamesVersion = memoryDb.gamesVersion || 0;
+    cachedGamesCdnVersion = VERIFIED_CDN_VERSION;
   }
   memoryDb.games = cachedGames;
   if (resolveEffectiveGameCloud(memoryDb.gameCloudConfig, env).hasEnvCreds) {
@@ -759,12 +790,12 @@ async function getAuthenticatedUser(
       username: payload.username,
       phone: payload.phone,
       role: payload.role,
-      balance: payload.role === 'admin' ? 50000 : Number(db.settings.signupBonus ?? 88),
-      bonusBalance: payload.role === 'admin' ? 0 : Number(db.settings.signupBonus ?? 88),
+      balance: isAdminTier(payload.role) ? 50000 : Number(db.settings.signupBonus ?? 88),
+      bonusBalance: isAdminTier(payload.role) ? 0 : Number(db.settings.signupBonus ?? 88),
       turnover: 0,
       requiredTurnover: 0,
       rebateClaimable: 0,
-      vipLevel: payload.role === 'admin' ? 8 : 0,
+      vipLevel: isAdminTier(payload.role) ? 8 : 0,
       vipPoints: 0,
       favorites: [],
       claimedMissions: [],
@@ -1300,6 +1331,9 @@ export async function onRequest(context: CfContext): Promise<Response> {
           id: f.id,
           username: f.username,
           phone: f.phone.slice(0, 4) + '****' + f.phone.slice(-3),
+          vipLevel: f.vipLevel ?? 0,
+          turnover: Number(f.turnover || 0),
+          createdAt: f.createdAt,
           joinedAt: f.createdAt,
           totalDeposit: getCompletedDepositTotal(db, f.id),
         })),
@@ -1905,6 +1939,8 @@ export async function onRequest(context: CfContext): Promise<Response> {
 
     const rawPick = String(body.pick || body.selection || '').trim();
     const pickLower = rawPick.toLowerCase();
+    const team1Lower = String(match.team1 || '').trim().toLowerCase();
+    const team2Lower = String(match.team2 || '').trim().toLowerCase();
     let verifiedOdds = Number(match.odds1);
     let teamLabel = rawPick || match.team1;
 
@@ -1914,22 +1950,18 @@ export async function onRequest(context: CfContext): Promise<Response> {
       }
       verifiedOdds = Number(match.oddsDraw);
       teamLabel = 'Draw';
-    } else if (
-      pickLower === 'away' ||
-      pickLower === '2' ||
-      rawPick === match.team2 ||
-      (match.team2 && pickLower.includes(match.team2.toLowerCase()))
-    ) {
-      verifiedOdds = Number(match.odds2);
-      teamLabel = rawPick && pickLower !== 'away' ? rawPick : match.team2;
-    } else if (
-      pickLower === 'home' ||
-      pickLower === '1' ||
-      rawPick === match.team1 ||
-      (match.team1 && pickLower.includes(match.team1.toLowerCase()))
-    ) {
+    } else if (pickLower === 'home' || pickLower === '1' || (team1Lower && pickLower === team1Lower)) {
       verifiedOdds = Number(match.odds1);
-      teamLabel = rawPick && pickLower !== 'home' ? rawPick : match.team1;
+      teamLabel = rawPick && pickLower !== 'home' && pickLower !== '1' ? rawPick : match.team1;
+    } else if (pickLower === 'away' || pickLower === '2' || (team2Lower && pickLower === team2Lower)) {
+      verifiedOdds = Number(match.odds2);
+      teamLabel = rawPick && pickLower !== 'away' && pickLower !== '2' ? rawPick : match.team2;
+    } else if (team2Lower && pickLower.includes(team2Lower)) {
+      verifiedOdds = Number(match.odds2);
+      teamLabel = rawPick;
+    } else if (team1Lower && pickLower.includes(team1Lower)) {
+      verifiedOdds = Number(match.odds1);
+      teamLabel = rawPick;
     } else {
       return ok({ error: 'অবৈধ বেট অপশন!' }, 400);
     }
@@ -2075,32 +2107,87 @@ export async function onRequest(context: CfContext): Promise<Response> {
       gameUid = `${String(body.providerCode || game?.provider || 'jili').toLowerCase()}_${game?.id || 'game'}`;
     }
     try {
-      const upstream = await fetch(creds.launchUrl, {
-        method: 'POST',
-        headers: buildGameCloudHeaders(creds),
-        body: JSON.stringify({
-          reseller_id: creds.resellerId,
-          player_id: prefixPlayerId(auth.id, creds.prefixSegment),
-          game_uid: gameUid,
-          currency_code: creds.currencyCode,
-          mode: creds.mode,
-          home_url: body.homeUrl || creds.homeUrl || url.origin,
-        }),
-      });
-      const rawText = await upstream.text();
-      let resp: {
-        status?: string;
-        game_launch_url?: string;
-        message?: string;
-        error?: string;
-        msg?: string;
-        detail?: string;
-      } = {};
-      try {
-        resp = rawText ? JSON.parse(rawText) : {};
-      } catch {
-        resp = {};
+      const invokeLaunch = async (targetUid: string) => {
+        const upstream = await fetch(creds.launchUrl, {
+          method: 'POST',
+          headers: buildGameCloudHeaders(creds),
+          body: JSON.stringify({
+            reseller_id: creds.resellerId,
+            player_id: prefixPlayerId(auth.id, creds.prefixSegment),
+            game_uid: targetUid,
+            currency_code: creds.currencyCode,
+            mode: creds.mode,
+            home_url: body.homeUrl || creds.homeUrl || url.origin,
+          }),
+        });
+        const rawText = await upstream.text();
+        let resp: {
+          status?: string;
+          game_launch_url?: string;
+          message?: string;
+          error?: string;
+          msg?: string;
+          detail?: string;
+        } = {};
+        try {
+          resp = rawText ? JSON.parse(rawText) : {};
+        } catch {
+          resp = {};
+        }
+        return { upstream, rawText, resp };
+      };
+
+      let { upstream, rawText, resp } = await invokeLaunch(gameUid);
+      let activeUid = gameUid;
+
+      if (!(resp.status === 'SUCCESS' && resp.game_launch_url)) {
+        const firstRawErr =
+          resp.message || resp.error || resp.msg || resp.detail || '';
+        const firstClass = classifyGameCloudLaunchError(firstRawErr, creds.currencyCode);
+        // Only try alternate UID lookup if this specific game UID is disabled (skip if account GGR balance is low)
+        if (firstClass.errorCode === 'disabled' && game?.title) {
+          try {
+            const baseOrigin = new URL(creds.launchUrl).origin;
+            const cleanTitle = game.title.replace(/\(.*?\)/g, '').trim();
+            const listRes = await fetch(
+              `${baseOrigin}/api/v1/game/games?limit=40&search=${encodeURIComponent(cleanTitle)}`,
+              { headers: buildGameCloudHeaders(creds) }
+            );
+            if (listRes.ok) {
+              const listJson = (await listRes.json()) as {
+                data?: Array<{ game_name?: string; game_uid?: string; provider_name?: string; status?: number }>;
+              };
+              const arr = Array.isArray(listJson.data) ? listJson.data : [];
+              const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+              const targetNorm = norm(cleanTitle);
+              const alt = arr.find(
+                (x) =>
+                  (x.status === undefined || x.status === 1) &&
+                  x.game_uid &&
+                  /^[a-f0-9]{32}$/i.test(x.game_uid) &&
+                  x.game_uid.toLowerCase() !== gameUid.toLowerCase() &&
+                  !String(x.provider_name || '').toLowerCase().includes('sweep') &&
+                  norm(x.game_name || '') === targetNorm
+              );
+              if (alt?.game_uid) {
+                const altUid = alt.game_uid.toLowerCase();
+                const retry = await invokeLaunch(altUid);
+                if (retry.resp.status === 'SUCCESS' && retry.resp.game_launch_url) {
+                  upstream = retry.upstream;
+                  rawText = retry.rawText;
+                  resp = retry.resp;
+                  activeUid = altUid;
+                  game.gameCode = altUid;
+                  gameCodeRepaired = true;
+                }
+              }
+            }
+          } catch {
+            // Keep original error if alternate UID lookup fails
+          }
+        }
       }
+
       if (resp.status === 'SUCCESS' && resp.game_launch_url) {
         const nowIso = new Date().toISOString();
         const prevTs = db.gameCloudConfig.lastLaunchAt
@@ -2116,7 +2203,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
         return ok({
           launched: true,
           launchUrl: resp.game_launch_url,
-          gameUid,
+          gameUid: activeUid,
           provider: 'gamecloud',
           playerBalance: Number(auth.balance.toFixed(2)),
           mode: creds.mode,
@@ -2132,24 +2219,23 @@ export async function onRequest(context: CfContext): Promise<Response> {
         resp.msg ||
         resp.detail ||
         `HTTP ${upstream.status}: ${rawSnippet || 'Launch unavailable'}`;
-      const errReason = /currency is not supported|please use \[/i.test(rawErr)
-        ? `এই গেমের প্রোভাইডারটি বর্তমানে ${creds.currencyCode} কারেন্সিতে সাপোর্টেড নয় (${rawErr})`
-        : rawErr;
-      const nextErr = `[${gameUid}] ${rawErr}`;
+      const classified = classifyGameCloudLaunchError(rawErr, creds.currencyCode);
+      const nextErr = `[${activeUid}] ${rawErr}`;
       if (gameCodeRepaired || db.gameCloudConfig.lastError !== nextErr) {
         db.gameCloudConfig.lastError = nextErr;
         db.gameCloudConfig.lastErrorAt = new Date().toISOString();
         await saveDb(env, db, { saveGames: gameCodeRepaired });
       }
-      return ok({ launched: false, reason: errReason });
+      return ok({ launched: false, errorCode: classified.errorCode, reason: classified.reason });
     } catch (err) {
-      const errReason = err instanceof Error ? err.message : 'GameCloud request failed';
-      if (gameCodeRepaired || db.gameCloudConfig.lastError !== errReason) {
-        db.gameCloudConfig.lastError = errReason;
+      const rawErr = err instanceof Error ? err.message : 'GameCloud request failed';
+      const classified = classifyGameCloudLaunchError(rawErr, creds.currencyCode);
+      if (gameCodeRepaired || db.gameCloudConfig.lastError !== rawErr) {
+        db.gameCloudConfig.lastError = rawErr;
         db.gameCloudConfig.lastErrorAt = new Date().toISOString();
         await saveDb(env, db, { saveGames: gameCodeRepaired });
       }
-      return ok({ launched: false, reason: errReason });
+      return ok({ launched: false, errorCode: classified.errorCode, reason: classified.reason });
     }
   }
 
@@ -2624,6 +2710,9 @@ export async function onRequest(context: CfContext): Promise<Response> {
       const enrichedUsers = canSeeUsers
         ? enrichUsersWithFinancials(db.users.map(sanitizeUser), db.transactions, db.bets)
         : [];
+      const adminGamesSlice = canSeeGames
+        ? buildAdminOverviewGames(db.games)
+        : { games: [], totalGamesCount: 0 };
       return ok({
         currentStaff: {
           id: admin.id,
@@ -2646,7 +2735,8 @@ export async function onRequest(context: CfContext): Promise<Response> {
           ? [...(db.announcements || [])].sort((a, b) => (a.order ?? 99) - (b.order ?? 99))
           : [],
         gateways: canSeeGateways ? db.gateways : [],
-        games: canSeeGames ? db.games : [],
+        games: adminGamesSlice.games,
+        totalGamesCount: adminGamesSlice.totalGamesCount,
         promotions: isAdminTier(admin.role) ? db.promotions : [],
         missions: isAdminTier(admin.role) ? db.missions : [],
         sportsMatches: isAdminTier(admin.role) ? db.sportsMatches : [],
@@ -2814,11 +2904,57 @@ export async function onRequest(context: CfContext): Promise<Response> {
 
     if (method === 'PUT' && rawPath === '/admin/settings') {
       const body = await readJson<Partial<SiteSettings>>(req);
-      const nextSettings: SiteSettings = { ...db.settings, ...body };
-      if (typeof nextSettings.globalGameRtp === 'number') {
-        nextSettings.globalGameRtp = Math.max(50, Math.min(99, Number(nextSettings.globalGameRtp.toFixed(1))));
+      if (!body || typeof body !== 'object') {
+        return ok({ error: 'Invalid settings payload' }, 400);
       }
-      db.settings = nextSettings;
+      const allowedNumeric: Array<keyof SiteSettings> = [
+        'signupBonus',
+        'referralBonus',
+        'affiliateCommissionPercent',
+        'rebatePercent',
+        'minRebateClaim',
+        'lossCashbackPercent',
+        'lossCashbackMinClaim',
+        'vipMinTurnoverForWeekly',
+        'spinCooldownHours',
+        'spinMinDeposit',
+        'appBonusAmount',
+        'appBonusMinDeposit',
+        'defaultTurnoverMultiplier',
+        'promoSignupBonus',
+        'promoTurnoverMultiplier',
+        'dailyLoginBonusAmount',
+        'jackpotPool',
+        'maxLocalGamePayoutMultiplier',
+        'globalGameRtp',
+      ];
+      const sanitizedPatch: Record<string, unknown> = {};
+      for (const [key, val] of Object.entries(body)) {
+        if (
+          !(key in DEFAULT_SITE_SETTINGS) &&
+          key !== 'siteLogoUrl' &&
+          key !== 'requireGameCloudSecret' &&
+          key !== 'globalGameRtp' &&
+          key !== 'categoryMenu'
+        ) {
+          continue;
+        }
+        if (key === 'categoryMenu') {
+          const cleanedMenu = sanitizeCategoryMenu(val);
+          if (cleanedMenu) sanitizedPatch[key] = cleanedMenu;
+        } else if (allowedNumeric.includes(key as keyof SiteSettings)) {
+          const num = Number(val);
+          if (Number.isFinite(num) && num >= 0) {
+            sanitizedPatch[key] =
+              key === 'globalGameRtp'
+                ? Math.max(50, Math.min(99, Number(num.toFixed(1))))
+                : Number(num.toFixed(2));
+          }
+        } else {
+          sanitizedPatch[key] = val;
+        }
+      }
+      db.settings = { ...db.settings, ...sanitizedPatch } as SiteSettings;
       recordAuditLog(db, admin, 'SETTINGS_UPDATED', 'site_settings', 'Updated site configuration');
       await saveDb(env, db);
       return ok({ settings: db.settings });
@@ -2928,6 +3064,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
         status?: 'active' | 'banned';
         role?: UserRole;
         notes?: string;
+        note?: string;
         newPassword?: string;
       }>(req);
       if (typeof body.balanceDelta === 'number' && Number.isFinite(body.balanceDelta)) {
@@ -2963,13 +3100,29 @@ export async function onRequest(context: CfContext): Promise<Response> {
           }
         }
       }
-      if (typeof body.notes === 'string') user.notes = body.notes.trim().slice(0, 300);
+      const rawNote = body.notes ?? body.note;
+      if (typeof rawNote === 'string') user.notes = rawNote.trim().slice(0, 300);
       if (typeof body.newPassword === 'string' && body.newPassword.trim().length >= 4) {
         user.password = await hashPassword(body.newPassword.trim());
       }
       recordAuditLog(db, admin, 'USER_ADJUSTED', user.username, 'Updated user settings/balance/turnover');
       await saveDb(env, db);
       return ok({ user: sanitizeUser(user) });
+    }
+
+    if (method === 'GET' && rawPath === '/admin/games') {
+      const statusRaw = url.searchParams.get('status');
+      const status =
+        statusRaw === 'active' || statusRaw === 'inactive' ? statusRaw : 'all';
+      return ok(
+        queryAdminGames(db.games, {
+          page: Number(url.searchParams.get('page') || 1),
+          limit: Number(url.searchParams.get('limit') || 20),
+          provider: url.searchParams.get('provider') || 'ALL',
+          search: url.searchParams.get('search') || '',
+          status,
+        })
+      );
     }
 
     if (method === 'POST' && rawPath === '/admin/games') {
@@ -3281,20 +3434,24 @@ export async function onRequest(context: CfContext): Promise<Response> {
       match.status = 'FINISHED';
       match.winner = winnerLabel;
       let settled = 0;
+      let totalPaid = 0;
       for (const b of db.sportsBets) {
         if (b.matchId === match.id && b.status === 'pending') {
           settled++;
-          if (b.pick === winnerLabel) {
+          if (b.pick === winnerLabel || b.pick.toLowerCase() === winnerLabel.toLowerCase()) {
             b.status = 'won';
             const u = db.users.find((x) => x.id === b.userId);
-            if (u) u.balance = Number((u.balance + b.potentialPayout).toFixed(2));
+            if (u) {
+              u.balance = Number((u.balance + b.potentialPayout).toFixed(2));
+              totalPaid = Number((totalPaid + b.potentialPayout).toFixed(2));
+            }
           } else {
             b.status = 'lost';
           }
         }
       }
       await saveDb(env, db);
-      return ok({ match, settled });
+      return ok({ match, settled, settledCount: settled, totalPaid });
     }
     const sportsIdMatch = matchPath('/admin/sports/:id', rawPath);
     if (method === 'PUT' && sportsIdMatch) {
@@ -3732,12 +3889,14 @@ export async function onRequest(context: CfContext): Promise<Response> {
           });
         }
         const errMsg = resp.message || resp.error || `HTTP ${upstream.status}: Game launch failed`;
+        const classified = classifyGameCloudLaunchError(errMsg, creds.currencyCode);
         db.gameCloudConfig.lastError = `[${body.gameUid || 'a04d1f3eb8ccec8a4823bdf18e3f0e84'}] ${errMsg}`;
         db.gameCloudConfig.lastErrorAt = new Date().toISOString();
         await saveDb(env, db);
         return ok({
           ok: false,
-          error: errMsg,
+          errorCode: classified.errorCode,
+          error: classified.reason,
           config: toPublicGameCloud(db.gameCloudConfig, env),
         });
       } catch (err) {

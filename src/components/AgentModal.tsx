@@ -15,9 +15,10 @@ import { sound } from '../utils/soundEffects';
 
 export interface ReferredFriend {
   username: string;
-  vipLevel: number;
-  turnover: number;
-  createdAt: string;
+  vipLevel?: number;
+  turnover?: number;
+  createdAt?: string;
+  joinedAt?: string;
 }
 
 interface AgentProps {
@@ -255,24 +256,27 @@ export const AgentModal: React.FC<AgentProps> = ({
               </div>
             ) : (
               <div className="divide-y divide-[#075a51] border border-[#075a51] rounded-2xl overflow-hidden bg-[#001f26]">
-                {referredFriends.map((f, idx) => (
-                  <div key={idx} className="p-3 flex items-center justify-between text-xs">
-                    <div>
-                      <span className="font-bold text-white block">{f.username}</span>
-                      <span className="text-[10px] text-slate-400 font-mono">
-                        Joined {new Date(f.createdAt).toLocaleDateString()}
-                      </span>
-                    </div>
-                    <div className="text-right font-mono">
-                      <span className="px-2 py-0.5 rounded bg-amber-500/20 text-[#ffe600] text-[10px] font-bold">
-                        VIP {f.vipLevel}
-                      </span>
-                      <div className="text-[11px] text-[#23ffc8] mt-0.5">
-                        Turnover: ৳{f.turnover.toLocaleString()}
+                {referredFriends.map((f, idx) => {
+                  const dateVal = f.createdAt || f.joinedAt;
+                  return (
+                    <div key={idx} className="p-3 flex items-center justify-between text-xs">
+                      <div>
+                        <span className="font-bold text-white block">{f.username}</span>
+                        <span className="text-[10px] text-slate-400 font-mono">
+                          Joined {dateVal ? new Date(dateVal).toLocaleDateString() : '—'}
+                        </span>
+                      </div>
+                      <div className="text-right font-mono">
+                        <span className="px-2 py-0.5 rounded bg-amber-500/20 text-[#ffe600] text-[10px] font-bold">
+                          VIP {f.vipLevel ?? 0}
+                        </span>
+                        <div className="text-[11px] text-[#23ffc8] mt-0.5">
+                          Turnover: ৳{(f.turnover ?? 0).toLocaleString()}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

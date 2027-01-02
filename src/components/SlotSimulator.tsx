@@ -405,6 +405,10 @@ export const SlotSimulator: React.FC<SlotProps> = ({
               <img
                 src={game.image}
                 alt={game.title}
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                }}
                 className="w-9 h-9 rounded-lg object-cover border border-[#ffe600]/60 shrink-0"
               />
             ) : (

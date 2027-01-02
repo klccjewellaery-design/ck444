@@ -501,14 +501,21 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
         {config?.lastError && (
           <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/60 text-rose-200 text-[11px] flex items-start gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
-            <div className="min-w-0">
+            <div className="min-w-0 space-y-1">
               <span className="font-bold text-rose-300 block">
                 Last Launch Diagnostic{' '}
                 {config.lastErrorAt
                   ? `(${new Date(config.lastErrorAt).toLocaleString()})`
                   : ''}
               </span>
-              <span className="font-mono break-all">{config.lastError}</span>
+              <span className="font-mono break-all block">{config.lastError}</span>
+              {/ggr\s*fund|below\s*minimum|auto-suspended|recharge\s*to\s*resume/i.test(
+                config.lastError
+              ) && (
+                <span className="block text-amber-300 font-semibold">
+                  GameCloud রিসেলার অ্যাকাউন্টের GGR ফান্ড ব্যালেন্স ২৫০-এর নিচে থাকায় লাইভ গেম সাসপেন্ড রয়েছে। GameCloud ড্যাশবোর্ডে GGR ব্যালেন্স রিচার্জ করলেই লাইভ গেম সাথে সাথে চালু হয়ে যাবে।
+                </span>
+              )}
             </div>
           </div>
         )}
@@ -875,7 +882,7 @@ export const GameCloudAdminSection: React.FC<GameCloudAdminSectionProps> = ({
                     {config.lastSyncImagesFound ?? 0}
                   </span>
                   {(config.lastSyncImagesFound ?? 0) === 0
-                    ? ' (API returns placeholder text banners for unlisted titles — NagodJet themed covers are shown instead)'
+                    ? ' (Catalog API text payloads are enriched automatically with 8,700+ verified official CDN artwork + NagodJet covers)'
                     : ''}
                 </p>
               )}

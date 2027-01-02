@@ -1,5 +1,5 @@
 import { authFetch } from '../utils/authSession';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   X,
   ShieldCheck,
@@ -69,7 +69,7 @@ import {
 } from '../types';
 import { DEFAULT_CATEGORY_MENU } from '../data/mockData';
 import { sound } from '../utils/soundEffects';
-import { isAdminTier } from '../utils/rbac';
+import { isAdminTier, isStaffRole } from '../utils/rbac';
 import { PaymentLogo } from './PaymentLogo';
 import { GameCloudAdminSection } from './GameCloudAdminSection';
 import { AdminAnnouncementsSection } from './AdminAnnouncementsSection';
@@ -85,6 +85,7 @@ import { AdminFirebaseSyncSection } from './AdminFirebaseSyncSection';
 interface AdminPanelProps {
   onClose: () => void;
   onSyncFrontend: () => void;
+  onAuthExpired?: () => void;
   isBangla: boolean;
 }
 
@@ -103,6 +104,7 @@ interface AdminOverview {
   announcements?: AnnouncementItem[];
   gateways: PaymentGateway[];
   games: GameItem[];
+  totalGamesCount?: number;
   promotions: Promotion[];
   missions: MissionItem[];
   sportsMatches: SportsMatch[];
@@ -183,12 +185,14 @@ const GAME_PRESET_IMAGES = [
 export const AdminPanelModal: React.FC<AdminPanelProps> = ({
   onClose,
   onSyncFrontend,
+  onAuthExpired,
   isBangla,
 }) => {
   const [tab, setTab] = useState<AdminTab>('overview');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [data, setData] = useState<AdminOverview | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [liveSync, setLiveSync] = useState(true);
   const [toast, setToast] = useState('');
   const [txBusyId, setTxBusyId] = useState<string | null>(null);
@@ -217,6 +221,29 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
   const [rtpBulkBusy, setRtpBulkBusy] = useState(false);
   const [menuSaving, setMenuSaving] = useState(false);
 
+  // Paginated Admin Games List state (prevents 16k-card DOM freeze)
+  const [adminGamePage, setAdminGamePage] = useState(1);
+  const [adminGameSearch, setAdminGameSearch] = useState('');
+  const [adminGameProvider, setAdminGameProvider] = useState('ALL');
+  const [adminGameStatus, setAdminGameStatus] = useState<'all' | 'active' | 'inactive'>('all');
+  const [pagedGamesState, setPagedGamesState] = useState<{
+    games: GameItem[];
+    total: number;
+    totalCatalog: number;
+    page: number;
+    totalPages: number;
+    providers: Array<{ name: string; count: number }>;
+    loading: boolean;
+  }>({
+    games: [],
+    total: 0,
+    totalCatalog: 0,
+    page: 1,
+    totalPages: 1,
+    providers: [],
+    loading: false,
+  });
+
   // New sports match form
   const [newMatchTournament, setNewMatchTournament] = useState('Bangladesh Premier League');
   const [newMatchTeam1, setNewMatchTeam1] = useState('');
@@ -236,6 +263,12 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
   const [newMissionTarget, setNewMissionTarget] = useState(5000);
   const [newMissionReward, setNewMissionReward] = useState(188);
 
+  const settingsDraftRef = useRef<SiteSettings | null>(null);
+  settingsDraftRef.current = settingsDraft;
+  const selectedChatUserIdRef = useRef<string>('');
+  selectedChatUserIdRef.current = selectedChatUserId;
+  const overviewInFlightRef = useRef(false);
+
   const notify = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(''), 2800);
@@ -243,21 +276,40 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
 
   const fetchOverview = useCallback(
     async (syncDraft = false) => {
+      if (overviewInFlightRef.current && !syncDraft) return;
+      overviewInFlightRef.current = true;
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 15000);
       try {
-        const res = await authFetch('/api/admin/overview');
+        const res = await authFetch('/api/admin/overview', {
+          signal: controller.signal,
+        });
         const json = (await res.json().catch(() => ({}))) as Partial<AdminOverview> & { error?: string };
-        if (!res.ok || !Array.isArray(json.users)) {
-          notify(
+        if (res.status === 401 || res.status === 403) {
+          const msg =
             json.error ||
-              (res.status === 405
-                ? 'Admin API unreachable (HTTP 405)'
-                : `Failed to load admin overview (HTTP ${res.status})`)
-          );
+            (isBangla
+              ? 'অ্যাডমিন সেশন মেয়াদোত্তীর্ণ হয়েছে। পুনরায় লগইন করুন।'
+              : 'Admin session expired or unauthorized. Please sign in again.');
+          setLoadError(msg);
+          notify(msg);
+          onAuthExpired?.();
+          return;
+        }
+        if (!res.ok || !Array.isArray(json.users)) {
+          const msg =
+            json.error ||
+            (res.status === 405
+              ? 'Admin API unreachable (HTTP 405)'
+              : `Failed to load admin overview (HTTP ${res.status})`);
+          setLoadError(msg);
+          notify(msg);
           return;
         }
         const overview = json as AdminOverview;
+        setLoadError('');
         setData(overview);
-        if (syncDraft || !settingsDraft) {
+        if (syncDraft || !settingsDraftRef.current) {
           setSettingsDraft(overview.settings);
           setGlobalRtpStr(String(overview.settings?.globalGameRtp ?? 94));
         }
@@ -274,30 +326,88 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
             setTab('dw_desk');
           }
         }
-        if (!selectedChatUserId && overview.users.length > 0) {
+        if (!selectedChatUserIdRef.current && overview.users.length > 0) {
           const firstNonAdmin = overview.users.find((u) => !isAdminTier(u.role)) || overview.users[0];
           setSelectedChatUserId(firstNonAdmin.id);
         }
       } catch (err) {
         console.error('Admin overview failed:', err);
+        const isTimeout = err instanceof Error && err.name === 'AbortError';
+        setLoadError(
+          isTimeout
+            ? isBangla
+              ? 'সার্ভার রেসপন্স করতে বেশি সময় নিচ্ছে। অনুগ্রহ করে Retry চাপুন।'
+              : 'Admin database took too long to respond. Please click Retry.'
+            : isBangla
+            ? 'সার্ভারে সংযোগ করা যায়নি। পুনরায় চেষ্টা করুন।'
+            : 'Unable to reach admin API. Please retry.'
+        );
       } finally {
+        clearTimeout(timeoutId);
+        overviewInFlightRef.current = false;
         setLoading(false);
       }
     },
-    [selectedChatUserId, settingsDraft]
+    [isBangla, onAuthExpired]
   );
 
   useEffect(() => {
     void fetchOverview(true);
-  }, []);
+  }, [fetchOverview]);
 
   useEffect(() => {
     if (!liveSync) return;
     const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       void fetchOverview(false);
-    }, 5000);
+    }, 10000);
     return () => clearInterval(timer);
   }, [liveSync, fetchOverview]);
+
+  const fetchPagedAdminGames = useCallback(async () => {
+    setPagedGamesState((prev) => ({ ...prev, loading: true }));
+    try {
+      const qs = new URLSearchParams({
+        page: String(adminGamePage),
+        limit: '20',
+        provider: adminGameProvider,
+        search: adminGameSearch.trim(),
+        status: adminGameStatus,
+      });
+      const res = await authFetch(`/api/admin/games?${qs.toString()}`);
+      const json = (await res.json().catch(() => ({}))) as {
+        games?: GameItem[];
+        total?: number;
+        totalCatalog?: number;
+        page?: number;
+        totalPages?: number;
+        providers?: Array<{ name: string; count: number }>;
+      };
+      if (res.ok && Array.isArray(json.games)) {
+        setPagedGamesState({
+          games: json.games,
+          total: Number(json.total ?? json.games.length),
+          totalCatalog: Number(json.totalCatalog ?? json.total ?? json.games.length),
+          page: Number(json.page ?? adminGamePage),
+          totalPages: Number(json.totalPages ?? 1),
+          providers: Array.isArray(json.providers) ? json.providers : [],
+          loading: false,
+        });
+        return;
+      }
+    } catch {
+      // Fallback gracefully on transient error
+    }
+    setPagedGamesState((prev) => ({ ...prev, loading: false }));
+  }, [adminGamePage, adminGameProvider, adminGameSearch, adminGameStatus]);
+
+  useEffect(() => {
+    if (tab !== 'games') return;
+    const timer = setTimeout(() => {
+      void fetchPagedAdminGames();
+    }, adminGameSearch ? 220 : 0);
+    return () => clearTimeout(timer);
+  }, [tab, adminGameSearch, fetchPagedAdminGames]);
 
   const handleUploadImageFile = (
     file: File | undefined,
@@ -473,7 +583,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
       requiredTurnover?: number;
       vipLevel?: number;
       status?: 'active' | 'banned';
-      role?: 'user' | 'admin';
+      role?: UserRole;
       newPassword?: string;
       note?: string;
     }
@@ -517,7 +627,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
         return;
       }
       notify('Game updated live!');
-      await fetchOverview(false);
+      await Promise.all([fetchOverview(false), fetchPagedAdminGames()]);
       onSyncFrontend();
     } catch {
       notify('Network error updating game');
@@ -551,7 +661,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
       setNewGameTitle('');
       setNewGameCode('');
       notify('New game published to catalog!');
-      await fetchOverview(false);
+      await Promise.all([fetchOverview(false), fetchPagedAdminGames()]);
       onSyncFrontend();
     } catch {
       notify('Network error adding game');
@@ -566,7 +676,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
       return;
     }
     notify('Game removed');
-    await fetchOverview(false);
+    await Promise.all([fetchOverview(false), fetchPagedAdminGames()]);
     onSyncFrontend();
   };
 
@@ -1229,8 +1339,46 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
           {/* Main Independently Scrollable Content Area */}
           <div className="flex-1 min-w-0 overflow-y-auto p-3 sm:p-5 lg:p-6 space-y-5">
             {loading || !data || !settingsDraft ? (
-              <div className="h-full flex items-center justify-center text-sm text-[#23ffc8]">
-                Loading live database...
+              <div className="h-full flex flex-col items-center justify-center gap-3 text-center px-4">
+                {loadError ? (
+                  <>
+                    <p className="text-sm font-bold text-rose-400">{loadError}</p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLoading(true);
+                          setLoadError('');
+                          void fetchOverview(true);
+                        }}
+                        className="px-4 py-2 rounded-xl bg-[#013941] hover:bg-[#054c56] border border-[#23ffc8]/50 text-xs font-bold text-[#23ffc8] cursor-pointer"
+                      >
+                        {isBangla ? 'পুনরায় লোড করুন' : 'Retry'}
+                      </button>
+                      {onAuthExpired && (
+                        <button
+                          type="button"
+                          onClick={onAuthExpired}
+                          className="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-600 text-xs font-bold text-white cursor-pointer"
+                        >
+                          {isBangla ? 'আবার লগইন করুন' : 'Re-Login'}
+                        </button>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex flex-col items-center gap-3">
+                    <div className="w-8 h-8 rounded-full border-2 border-[#23ffc8]/30 border-t-[#23ffc8] animate-spin" />
+                    <div className="text-sm text-[#23ffc8]">Loading live database...</div>
+                    <button
+                      type="button"
+                      onClick={() => void fetchOverview(true)}
+                      className="px-3 py-1.5 rounded-lg bg-[#013941] hover:bg-[#054c56] border border-[#0b5d66] text-[11px] font-bold text-slate-300"
+                    >
+                      {isBangla ? 'রিলোড করুন' : 'Retry Now'}
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
               <>
@@ -2211,9 +2359,9 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
                               <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono text-[10px]">
                                 Ref: {u.referralCode} ({u.referredCount})
                               </span>
-                              {u.role === 'admin' && (
+                              {isStaffRole(u.role) && (
                                 <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold">
-                                  ADMIN
+                                  {u.role.replace(/_/g, ' ').toUpperCase()}
                                 </span>
                               )}
                               {u.status === 'banned' && (
@@ -2380,7 +2528,10 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
                   {/* Admin-Selectable & Orderable Hot Games Manager */}
                   <AdminHotGamesPicker
                     dbGames={data.games}
-                    onRefresh={() => fetchOverview(false)}
+                    totalGamesCount={data.totalGamesCount ?? data.stats.activeGames}
+                    onRefresh={async () => {
+                      await Promise.all([fetchOverview(false), fetchPagedAdminGames()]);
+                    }}
                     onSyncFrontend={onSyncFrontend}
                     notify={notify}
                   />
@@ -2666,91 +2817,207 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
                     </div>
                   </form>
 
-                  {/* Games List */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {data.games.map((g) => (
-                      <div
-                        key={g.id}
-                        className="p-3 rounded-xl bg-[#013941] border border-[#0b5d66] flex flex-col gap-2"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            {g.image ? (
-                              <img
-                                src={g.image}
-                                alt={g.title}
-                                className="w-10 h-12 rounded-lg object-cover border border-[#0b5d66] shrink-0"
-                              />
-                            ) : (
-                              <span className="text-2xl">{g.coverEmoji}</span>
-                            )}
-                            <div className="min-w-0">
-                              <div className="text-xs font-bold text-white truncate">{g.title}</div>
-                              <div className="text-[10px] text-[#23ffc8] font-mono">
-                                {g.provider} · {g.category} · Min ৳{g.minBet}
+                  {/* Paginated Games Catalog Manager (20 per page) */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-[#002a33] border border-[#0b5d66] space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-[#ffe600]">
+                          {isBangla ? 'গেম ক্যাটালগ ও RTP ম্যানেজার' : 'Game Catalog & UID Manager'}
+                        </h3>
+                        <p className="text-[11px] text-slate-300">
+                          {pagedGamesState.totalCatalog > 0
+                            ? `${pagedGamesState.total.toLocaleString()} / ${pagedGamesState.totalCatalog.toLocaleString()} games · Page ${pagedGamesState.page} of ${pagedGamesState.totalPages}`
+                            : `${(data.totalGamesCount ?? data.games.length).toLocaleString()} games`}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="text"
+                          value={adminGameSearch}
+                          onChange={(e) => {
+                            setAdminGameSearch(e.target.value);
+                            setAdminGamePage(1);
+                          }}
+                          placeholder={isBangla ? 'গেম বা UID খুঁজুন...' : 'Search game or UID...'}
+                          className="px-3 py-1.5 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-white w-44 sm:w-52"
+                        />
+                        <select
+                          value={adminGameProvider}
+                          onChange={(e) => {
+                            setAdminGameProvider(e.target.value);
+                            setAdminGamePage(1);
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-[#23ffc8] font-bold"
+                        >
+                          <option value="ALL">All Providers</option>
+                          {pagedGamesState.providers.map((p) => (
+                            <option key={p.name} value={p.name}>
+                              {p.name} ({p.count})
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={adminGameStatus}
+                          onChange={(e) => {
+                            setAdminGameStatus(e.target.value as 'all' | 'active' | 'inactive');
+                            setAdminGamePage(1);
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#001f26] border border-[#0b5d66] text-xs text-white"
+                        >
+                          <option value="all">All Status</option>
+                          <option value="active">Active</option>
+                          <option value="inactive">Hidden</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {pagedGamesState.totalCatalog > 0 && !pagedGamesState.loading && pagedGamesState.games.length === 0 ? (
+                      <div className="p-6 rounded-xl bg-[#001f26] border border-[#0b5d66] text-center text-xs text-slate-300">
+                        {isBangla ? 'কোনো ম্যাচিং গেম পাওয়া যায়নি' : 'No games match your search or filter.'}
+                      </div>
+                    ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {(pagedGamesState.totalCatalog > 0 ? pagedGamesState.games : data.games.slice(0, 20)).map((g) => (
+                        <div
+                          key={g.id}
+                          className="p-3 rounded-xl bg-[#013941] border border-[#0b5d66] flex flex-col gap-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              {g.image ? (
+                                <img
+                                  src={g.image}
+                                  alt={g.title}
+                                  referrerPolicy="no-referrer"
+                                  onError={(e) => {
+                                    e.currentTarget.style.display = 'none';
+                                  }}
+                                  className="w-10 h-12 rounded-lg object-cover border border-[#0b5d66] shrink-0"
+                                />
+                              ) : (
+                                <span className="text-2xl shrink-0">{g.coverEmoji}</span>
+                              )}
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-white truncate">{g.title}</div>
+                                <div className="text-[10px] text-[#23ffc8] font-mono">
+                                  {g.provider} · {g.category} · Min ৳{g.minBet}
+                                </div>
                               </div>
                             </div>
-                          </div>
 
-                          <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <input
+                                key={`${g.id}-rtp-${g.rtp}`}
+                                type="text"
+                                inputMode="decimal"
+                                defaultValue={String(g.rtp)}
+                                onBlur={(e) => {
+                                  const parsed = parseFloat(e.target.value);
+                                  const nextRtp = Number.isFinite(parsed)
+                                    ? Math.max(50, Math.min(99, parsed))
+                                    : g.rtp;
+                                  if (nextRtp !== g.rtp) {
+                                    void handleUpdateGame(g.id, { rtp: nextRtp });
+                                  }
+                                }}
+                                className="w-14 px-1.5 py-1 rounded bg-[#001f26] border border-[#0b5d66] text-[11px] font-mono text-[#ffe600] text-center"
+                                title="RTP % (50-99)"
+                              />
+                              <button
+                                onClick={() => void handleUpdateGame(g.id, { isHot: !g.isHot })}
+                                className={`px-2 py-1 rounded text-[10px] font-bold ${
+                                  g.isHot ? 'bg-red-600 text-white' : 'bg-slate-800 text-slate-400'
+                                }`}
+                              >
+                                HOT
+                              </button>
+                              <button
+                                onClick={() => void handleUpdateGame(g.id, { active: !g.active })}
+                                className={`px-2 py-1 rounded text-[10px] font-bold ${
+                                  g.active ? 'bg-emerald-600 text-white' : 'bg-slate-700 text-slate-300'
+                                }`}
+                              >
+                                {g.active ? 'ON' : 'OFF'}
+                              </button>
+                              <button
+                                onClick={() => void handleDeleteGame(g.id)}
+                                className="p-1.5 text-rose-400 hover:text-rose-300"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 pt-1.5 border-t border-[#075a51]/60 text-[10px]">
+                            <span className="text-slate-400 shrink-0 font-mono">game_uid:</span>
                             <input
+                              key={`${g.id}-uid-${g.gameCode || ''}`}
                               type="text"
-                              inputMode="decimal"
-                              defaultValue={String(g.rtp)}
+                              defaultValue={g.gameCode || ''}
+                              placeholder={`${String(g.provider || '').toLowerCase().replace(/[^a-z0-9]/g, '')}_${g.id.replace(/[^a-z0-9_]/gi, '_')}`}
                               onBlur={(e) => {
-                                const parsed = parseFloat(e.target.value);
-                                const nextRtp = Number.isFinite(parsed)
-                                  ? Math.max(50, Math.min(99, parsed))
-                                  : g.rtp;
-                                if (nextRtp !== g.rtp) {
-                                  void handleUpdateGame(g.id, { rtp: nextRtp });
+                                const nextVal = e.target.value.trim();
+                                if (nextVal !== (g.gameCode || '')) {
+                                  void handleUpdateGame(g.id, { gameCode: nextVal });
                                 }
                               }}
-                              className="w-14 px-1.5 py-1 rounded bg-[#001f26] border border-[#0b5d66] text-[11px] font-mono text-[#ffe600] text-center"
-                              title="RTP % (50-99)"
+                              className="flex-1 min-w-0 px-2 py-1 rounded bg-[#001f26] border border-[#0b5d66] font-mono text-[#23ffc8]"
+                              title="Exact GameCloud API game_uid (saved on blur)"
                             />
-                            <button
-                              onClick={() => void handleUpdateGame(g.id, { isHot: !g.isHot })}
-                              className={`px-2 py-1 rounded text-[10px] font-bold ${
-                                g.isHot ? 'bg-red-600 text-white' : 'bg-slate-800 text-slate-400'
-                              }`}
-                            >
-                              HOT
-                            </button>
-                          <button
-                            onClick={() => void handleUpdateGame(g.id, { active: !g.active })}
-                            className={`px-2 py-1 rounded text-[10px] font-bold ${
-                              g.active ? 'bg-emerald-600 text-white' : 'bg-slate-700 text-slate-300'
-                            }`}
-                          >
-                            {g.active ? 'ON' : 'OFF'}
-                          </button>
-                          <button
-                            onClick={() => void handleDeleteGame(g.id)}
-                            className="p-1.5 text-rose-400 hover:text-rose-300"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          </div>
                         </div>
+                      ))}
+                    </div>
+                    )}
+
+                    {pagedGamesState.totalPages > 1 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#075a51]/60 text-xs">
+                        <button
+                          type="button"
+                          disabled={pagedGamesState.page <= 1 || pagedGamesState.loading}
+                          onClick={() => setAdminGamePage((p) => Math.max(1, p - 1))}
+                          className="px-3 py-1.5 rounded-lg bg-[#013941] border border-[#0b5d66] text-[#23ffc8] font-bold disabled:opacity-40"
+                        >
+                          Prev
+                        </button>
+                        <div className="flex items-center gap-1 flex-wrap justify-center">
+                          {Array.from(
+                            { length: Math.min(7, pagedGamesState.totalPages) },
+                            (_, idx) => {
+                              const half = 3;
+                              let start = Math.max(1, pagedGamesState.page - half);
+                              const end = Math.min(pagedGamesState.totalPages, start + 6);
+                              start = Math.max(1, end - 6);
+                              return start + idx;
+                            }
+                          )
+                            .filter((p) => p <= pagedGamesState.totalPages)
+                            .map((p) => (
+                              <button
+                                key={p}
+                                type="button"
+                                onClick={() => setAdminGamePage(p)}
+                                className={`min-w-[30px] h-7 px-2 rounded-lg font-mono font-bold ${
+                                  p === pagedGamesState.page
+                                    ? 'bg-[#ffe600] text-[#3d1700]'
+                                    : 'bg-[#001f26] border border-[#0b5d66] text-slate-300'
+                                }`}
+                              >
+                                {p}
+                              </button>
+                            ))}
                         </div>
-                        <div className="flex items-center gap-2 pt-1.5 border-t border-[#075a51]/60 text-[10px]">
-                          <span className="text-slate-400 shrink-0 font-mono">game_uid:</span>
-                          <input
-                            type="text"
-                            defaultValue={g.gameCode || ''}
-                            placeholder={`${String(g.provider || '').toLowerCase().replace(/[^a-z0-9]/g, '')}_${g.id.replace(/[^a-z0-9_]/gi, '_')}`}
-                            onBlur={(e) => {
-                              const nextVal = e.target.value.trim();
-                              if (nextVal !== (g.gameCode || '')) {
-                                void handleUpdateGame(g.id, { gameCode: nextVal });
-                              }
-                            }}
-                            className="flex-1 min-w-0 px-2 py-1 rounded bg-[#001f26] border border-[#0b5d66] font-mono text-[#23ffc8]"
-                            title="Exact GameCloud API game_uid (saved on blur)"
-                          />
-                        </div>
+                        <button
+                          type="button"
+                          disabled={pagedGamesState.page >= pagedGamesState.totalPages || pagedGamesState.loading}
+                          onClick={() =>
+                            setAdminGamePage((p) => Math.min(pagedGamesState.totalPages, p + 1))
+                          }
+                          className="px-3 py-1.5 rounded-lg bg-[#013941] border border-[#0b5d66] text-[#23ffc8] font-bold disabled:opacity-40"
+                        >
+                          Next
+                        </button>
                       </div>
-                    ))}
+                    )}
                   </div>
 
                   {/* Live Sports Fixtures & Match Settler */}

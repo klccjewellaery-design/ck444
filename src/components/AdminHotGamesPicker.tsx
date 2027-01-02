@@ -1,11 +1,12 @@
 import { authFetch } from '../utils/authSession';
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { Flame, Search, Plus, X, RefreshCw, ArrowUp, ArrowDown } from 'lucide-react';
 import { GameItem } from '../types';
 import { sound } from '../utils/soundEffects';
 
 interface AdminHotGamesPickerProps {
   dbGames: GameItem[];
+  totalGamesCount?: number;
   onRefresh: () => Promise<void>;
   onSyncFrontend: () => void;
   notify: (msg: string) => void;
@@ -13,6 +14,7 @@ interface AdminHotGamesPickerProps {
 
 export const AdminHotGamesPicker: React.FC<AdminHotGamesPickerProps> = ({
   dbGames,
+  totalGamesCount,
   onRefresh,
   onSyncFrontend,
   notify,
@@ -21,6 +23,8 @@ export const AdminHotGamesPicker: React.FC<AdminHotGamesPickerProps> = ({
   const [providerFilter, setProviderFilter] = useState('ALL');
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [reordering, setReordering] = useState(false);
+  const [remoteMatches, setRemoteMatches] = useState<GameItem[] | null>(null);
+  const [remoteProviders, setRemoteProviders] = useState<string[]>([]);
 
   const hotGames = useMemo(
     () =>
@@ -62,15 +66,57 @@ export const AdminHotGamesPicker: React.FC<AdminHotGamesPickerProps> = ({
     return list;
   }, [dbGames]);
 
+  const hasRemoteCatalog = Boolean(totalGamesCount && totalGamesCount > mergedCatalog.length);
+
+  useEffect(() => {
+    if (!hasRemoteCatalog) {
+      setRemoteMatches(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const qs = new URLSearchParams({
+          page: '1',
+          limit: '36',
+          provider: providerFilter,
+          search: search.trim(),
+          status: 'active',
+        });
+        const res = await authFetch(`/api/admin/games?${qs.toString()}`);
+        const json = (await res.json().catch(() => ({}))) as {
+          games?: GameItem[];
+          providers?: Array<{ name: string }>;
+        };
+        if (!cancelled && res.ok && Array.isArray(json.games)) {
+          setRemoteMatches(json.games);
+          if (Array.isArray(json.providers)) {
+            setRemoteProviders(json.providers.map((p) => p.name));
+          }
+        }
+      } catch {
+        // Keep local mergedCatalog results on transient failure
+      }
+    }, search ? 220 : 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [hasRemoteCatalog, search, providerFilter]);
+
   const providers = useMemo(() => {
+    if (remoteProviders.length > 0) {
+      return ['ALL', ...remoteProviders];
+    }
     const set = new Set<string>();
     for (const g of mergedCatalog) {
       if (g.provider) set.add(g.provider);
     }
     return ['ALL', ...Array.from(set).sort()];
-  }, [mergedCatalog]);
+  }, [mergedCatalog, remoteProviders]);
 
   const searchResults = useMemo(() => {
+    if (remoteMatches) return remoteMatches;
     const q = search.trim().toLowerCase();
     return mergedCatalog
       .filter((g) => {
@@ -84,7 +130,7 @@ export const AdminHotGamesPicker: React.FC<AdminHotGamesPickerProps> = ({
         );
       })
       .slice(0, 36);
-  }, [mergedCatalog, search, providerFilter]);
+  }, [remoteMatches, mergedCatalog, search, providerFilter]);
 
   const handleToggleHot = async (game: GameItem, nextHot: boolean) => {
     const key = game.gameCode
@@ -162,7 +208,7 @@ export const AdminHotGamesPicker: React.FC<AdminHotGamesPickerProps> = ({
           className="px-3 py-1.5 rounded-lg bg-[#013941] hover:bg-[#05444d] border border-[#0b5d66] text-xs font-bold text-[#23ffc8] flex items-center gap-1.5 shrink-0"
         >
           <RefreshCw className="w-3.5 h-3.5" />
-          <span>Catalog ({mergedCatalog.length.toLocaleString()})</span>
+          <span>Catalog ({(totalGamesCount || mergedCatalog.length).toLocaleString()})</span>
         </button>
       </div>
 
@@ -266,6 +312,9 @@ export const AdminHotGamesPicker: React.FC<AdminHotGamesPickerProps> = ({
                     src={g.image}
                     alt={g.title}
                     referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
                     className="w-9 h-11 rounded object-cover border border-[#0b5d66] shrink-0"
                   />
                 ) : (

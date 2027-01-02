@@ -25,6 +25,7 @@ import {
 import { SiteSettings, UserAccount } from '../types';
 import { VIP_TIERS } from '../data/mockData';
 import { sound } from '../utils/soundEffects';
+import { isStaffRole } from '../utils/rbac';
 
 interface UserDashboardModalProps {
   user: UserAccount;
@@ -425,9 +426,9 @@ export const UserDashboardModal: React.FC<UserDashboardModalProps> = ({
             ))}
           </div>
 
-          {/* Admin Panel (admin role only) & Logout Row */}
-          <div className={`grid gap-2.5 pt-1 ${user.role === 'admin' ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
-            {user.role === 'admin' && (
+          {/* Admin Panel (staff/admin roles) & Logout Row */}
+          <div className={`grid gap-2.5 pt-1 ${isStaffRole(user.role) ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
+            {isStaffRole(user.role) && (
               <button
                 onClick={() => go(onOpenAdmin)}
                 className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-rose-700/80 to-rose-600/80 hover:from-rose-600 hover:to-rose-500 border border-rose-400/50 text-white text-xs font-black flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer"
