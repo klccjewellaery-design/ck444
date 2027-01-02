@@ -88,6 +88,7 @@ export interface GameItem {
 export interface UserAccount {
   id: string;
   username: string;
+  email?: string;
   phone: string;
   password?: string;
   role: UserRole;

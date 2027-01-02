@@ -43,6 +43,7 @@ import {
   ArrowDown,
   SlidersHorizontal,
   RotateCcw,
+  LogOut,
 } from 'lucide-react';
 import {
   AdminAuditLog,
@@ -81,11 +82,13 @@ import { AdminNotificationsSection } from './AdminNotificationsSection';
 import { AdminRolesAccessSection } from './AdminRolesAccessSection';
 import { AdminSupportChatSection } from './AdminSupportChatSection';
 import { AdminFirebaseSyncSection } from './AdminFirebaseSyncSection';
+import { AdminAccountSettingsSection } from './AdminAccountSettingsSection';
 
 interface AdminPanelProps {
   onClose: () => void;
   onSyncFrontend: () => void;
   onAuthExpired?: () => void;
+  onAdminLogout?: () => void;
   isBangla: boolean;
 }
 
@@ -118,6 +121,8 @@ interface AdminOverview {
   currentStaff?: {
     id: string;
     username: string;
+    email?: string;
+    phone?: string;
     role: UserRole;
     permissions: StaffPermissions;
   } | null;
@@ -143,6 +148,7 @@ type AdminTab =
   | 'roles_access'
   | 'firebase_sync'
   | 'settings'
+  | 'account'
   | 'audit';
 
 const BANNER_PRESET_IMAGES = [
@@ -187,6 +193,7 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
   onClose,
   onSyncFrontend,
   onAuthExpired,
+  onAdminLogout,
   isBangla,
 }) => {
   const [tab, setTab] = useState<AdminTab>('overview');
@@ -1135,6 +1142,12 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
           visible: isFullAdmin,
         },
         {
+          id: 'account',
+          label: isBangla ? 'অ্যাকাউন্ট ও নিরাপত্তা' : 'Account & Security',
+          icon: <KeyRound className="w-4 h-4 shrink-0 text-[#ffe600]" />,
+          visible: true,
+        },
+        {
           id: 'audit',
           label: isBangla ? 'অডিট লগ ও ব্যাকআপ' : 'Audit Log & Backup',
           icon: <History className="w-4 h-4 shrink-0" />,
@@ -1229,6 +1242,20 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
               title="Refresh Data"
             >
               <RefreshCw className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                sound.playClick();
+                if (onAdminLogout) onAdminLogout();
+                else if (onAuthExpired) onAuthExpired();
+                else onClose();
+              }}
+              className="px-2.5 py-1.5 rounded-lg bg-rose-700/80 hover:bg-rose-600 border border-rose-400/40 text-white text-[10px] sm:text-xs font-bold flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe600]"
+              title={isBangla ? 'লগআউট' : 'Logout'}
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{isBangla ? 'লগআউট' : 'Logout'}</span>
             </button>
             <button
               onClick={onClose}
@@ -1333,6 +1360,19 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
                     {data.stats.activeGames}
                   </span>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playClick();
+                    if (onAdminLogout) onAdminLogout();
+                    else if (onAuthExpired) onAuthExpired();
+                    else onClose();
+                  }}
+                  className="w-full mt-1 py-2 px-3 rounded-xl bg-rose-900/50 hover:bg-rose-700 border border-rose-500/40 text-rose-100 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe600] cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>{isBangla ? 'অ্যাডমিন লগআউট' : 'Admin Logout'}</span>
+                </button>
               </div>
             )}
           </aside>
@@ -4371,6 +4411,19 @@ export const AdminPanelModal: React.FC<AdminPanelProps> = ({
                     </div>
                   </div>
                 </div>
+              )}
+              {/* 9B. ADMIN ACCOUNT SETTINGS */}
+              {tab === 'account' && (
+                <AdminAccountSettingsSection
+                  currentStaff={data.currentStaff || null}
+                  onLogout={() => {
+                    if (onAdminLogout) onAdminLogout();
+                    else if (onAuthExpired) onAuthExpired();
+                    else onClose();
+                  }}
+                  notify={notify}
+                  isBangla={isBangla}
+                />
               )}
               </>
             )}

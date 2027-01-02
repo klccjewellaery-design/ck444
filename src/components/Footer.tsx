@@ -23,11 +23,19 @@ import { LICENSED_PROVIDERS, ProviderLogoCard } from './ProviderLogo';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { sound } from '../utils/soundEffects';
 import { NagodJetLogo } from './NagodJetLogo';
+import { AnimatedFooterNav, FooterNavKey } from './AnimatedFooterNav';
+import { resolveAppIconUrl, resolveFooterLogoUrl } from '../config/brandLogo';
 
 interface FooterProps {
   settings: SiteSettings;
   gateways: PaymentGateway[];
   isBangla: boolean;
+  activeFooterNav?: FooterNavKey;
+  onSelectHome?: () => void;
+  onOpenOffers?: () => void;
+  onOpenDeposit?: () => void;
+  onOpenSpin?: () => void;
+  onOpenRewards?: () => void;
   onOpenLiveChat: () => void;
   onOpenAppDownload: () => void;
   onOpenAgent: () => void;
@@ -39,6 +47,12 @@ export const Footer: React.FC<FooterProps> = ({
   settings,
   gateways,
   isBangla,
+  activeFooterNav = 'home',
+  onSelectHome,
+  onOpenOffers,
+  onOpenDeposit,
+  onOpenSpin,
+  onOpenRewards,
   onOpenLiveChat,
   onOpenAppDownload,
   onOpenAgent,
@@ -48,11 +62,14 @@ export const Footer: React.FC<FooterProps> = ({
   const [logoFailed, setLogoFailed] = useState(false);
   const { isInstallable, isInstalled, install } = usePWAInstall();
 
+  const resolvedFooterLogo = resolveFooterLogoUrl(settings.siteLogoUrl);
+  const resolvedAppIcon = resolveAppIconUrl();
+
   useEffect(() => {
     setLogoFailed(false);
-  }, [settings.siteLogoUrl]);
+  }, [resolvedFooterLogo]);
 
-  const showCustomLogo = Boolean(settings.siteLogoUrl?.trim()) && !logoFailed;
+  const showCustomLogo = Boolean(resolvedFooterLogo) && !logoFailed;
 
   // Always guarantee bKash, Nagad, Rocket, Upay, USDT show line by line cleanly in the footer
   const displayGatewayIds: string[] = (() => {
@@ -93,7 +110,34 @@ export const Footer: React.FC<FooterProps> = ({
       <div className="pointer-events-none absolute -top-24 left-1/4 w-96 h-48 rounded-full bg-[#23ffc8]/8 blur-3xl" />
       <div className="pointer-events-none absolute -top-24 right-1/4 w-96 h-48 rounded-full bg-[#ffe600]/8 blur-3xl" />
 
-      <div className="relative max-w-6xl mx-auto px-4 sm:px-6 pt-8 pb-6 space-y-8">
+      <div className="relative max-w-6xl mx-auto px-4 sm:px-6 pt-8 pb-20 md:pb-6 space-y-8">
+        {/* 0. Unique Animated Footer Navigation */}
+        <AnimatedFooterNav
+          activeKey={activeFooterNav}
+          isBangla={isBangla}
+          onSelectHome={() => {
+            if (onSelectHome) onSelectHome();
+            else window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onOpenOffers={() => {
+            if (onOpenOffers) onOpenOffers();
+            else onOpenAgent();
+          }}
+          onOpenDeposit={() => {
+            if (onOpenDeposit) onOpenDeposit();
+            else onOpenLiveChat();
+          }}
+          onOpenSpin={() => {
+            if (onOpenSpin) onOpenSpin();
+            else onOpenOffers?.();
+          }}
+          onOpenRewards={() => {
+            if (onOpenRewards) onOpenRewards();
+            else onOpenAgent();
+          }}
+          onOpenSupport={onOpenLiveChat}
+        />
+
         {/* 1. Official Payment Gateway Banners — Clean Line by Line */}
         <section className="rounded-2xl bg-[#00242c]/70 border border-[#0b5d66]/80 p-4 sm:p-5 shadow-xl">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
@@ -172,7 +216,7 @@ export const Footer: React.FC<FooterProps> = ({
           <div className="relative flex flex-col md:flex-row items-center justify-between gap-5">
             <div className="flex items-center gap-4 text-center sm:text-left flex-col sm:flex-row">
               <img
-                src="/icon.svg"
+                src={resolvedAppIcon}
                 alt="NagodJet App"
                 referrerPolicy="no-referrer"
                 className="w-16 h-16 rounded-2xl border-2 border-[#ffe600]/70 shadow-[0_0_24px_rgba(255,230,0,0.3)] shrink-0 object-cover"
@@ -245,7 +289,7 @@ export const Footer: React.FC<FooterProps> = ({
             <div className="flex items-center gap-1.5">
               {showCustomLogo ? (
                 <img
-                  src={settings.siteLogoUrl}
+                  src={resolvedFooterLogo}
                   alt={`${settings.brandLeft} ${settings.brandRight}`}
                   referrerPolicy="no-referrer"
                   onError={() => setLogoFailed(true)}
@@ -388,11 +432,17 @@ export const Footer: React.FC<FooterProps> = ({
           </p>
 
           <div className="flex flex-wrap items-center justify-center gap-3">
-            <span>Terms</span>
+            <a id="terms" href="#terms" className="hover:text-[#ffe600] transition-colors">
+              Terms
+            </a>
             <span>·</span>
-            <span>Privacy</span>
+            <a id="privacy" href="#privacy" className="hover:text-[#ffe600] transition-colors">
+              Privacy
+            </a>
             <span>·</span>
-            <span>AML Policy</span>
+            <a id="responsible-gaming" href="#responsible-gaming" className="hover:text-[#ffe600] transition-colors">
+              AML Policy
+            </a>
             <button
               type="button"
               onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}

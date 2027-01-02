@@ -12,6 +12,7 @@ import { BroadcastNotification, SiteSettings, UserAccount, UserNotification } fr
 import { sound } from '../utils/soundEffects';
 import { NagodJetLogo } from './NagodJetLogo';
 import { NotificationBell } from './NotificationBell';
+import { resolveHeaderLogoUrl } from '../config/brandLogo';
 
 interface HeaderProps {
   user: UserAccount | null;
@@ -50,9 +51,11 @@ export const Header: React.FC<HeaderProps> = ({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
 
+  const resolvedHeaderLogo = resolveHeaderLogoUrl(settings.siteLogoUrl);
+
   useEffect(() => {
     setLogoFailed(false);
-  }, [settings.siteLogoUrl]);
+  }, [resolvedHeaderLogo]);
 
   const handleRefresh = () => {
     setIsRefreshing(true);
@@ -61,7 +64,7 @@ export const Header: React.FC<HeaderProps> = ({
     setTimeout(() => setIsRefreshing(false), 700);
   };
 
-  const showCustomLogo = Boolean(settings.siteLogoUrl?.trim()) && !logoFailed;
+  const showCustomLogo = Boolean(resolvedHeaderLogo) && !logoFailed;
 
   return (
     <header className="sticky top-0 z-40 w-full h-14 sm:h-16 bg-[#00352f] border-b border-[#0a5b63] shadow-lg px-2 sm:px-5 flex items-center justify-between gap-1.5 sm:gap-3 overflow-x-clip">
@@ -87,7 +90,7 @@ export const Header: React.FC<HeaderProps> = ({
         >
           {showCustomLogo ? (
             <img
-              src={settings.siteLogoUrl}
+              src={resolvedHeaderLogo}
               alt={`${settings.brandLeft} ${settings.brandRight}`}
               referrerPolicy="no-referrer"
               onError={() => setLogoFailed(true)}

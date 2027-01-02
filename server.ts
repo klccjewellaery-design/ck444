@@ -577,9 +577,28 @@ function saveDb(database: DatabaseSchema) {
 let db = loadDb();
 // Auto-upgrade legacy primary root admin account to super_admin so RBAC role assignment works immediately
 const rootAdmin = db.users.find((u) => u.id === 'admin-1' || u.username === 'admin');
+let startupDbChanged = false;
 if (rootAdmin && rootAdmin.role === 'admin') {
   rootAdmin.role = 'super_admin';
   rootAdmin.permissions = getDefaultPermissionsForRole('super_admin');
+  startupDbChanged = true;
+}
+
+// Targeted repair for 2 non-descriptive selimmm* image filenames in existing DB records
+const SELIMMM_CDN_REPAIRS: Record<string, string> = {
+  'https://365paisa1.com/selimmm.png': 'https://cdn.softswiss.net/i/s3/tadagaming/SweetMagic.png',
+  'https://365paisa1.com/selimmm1.png': 'https://cdn.softswiss.net/i/s3/tadagaming/JackpotJokerFEVER.png',
+};
+if (Array.isArray(db.games)) {
+  for (const game of db.games) {
+    const replacement = game?.image ? SELIMMM_CDN_REPAIRS[game.image.trim()] : undefined;
+    if (replacement) {
+      game.image = replacement;
+      startupDbChanged = true;
+    }
+  }
+}
+if (startupDbChanged) {
   saveDb(db);
 }
 
@@ -654,7 +673,7 @@ function verifyPassword(plain: string, stored: string): boolean {
   return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
 }
 
-// Migrate any legacy plaintext passwords on startup transparently
+// Migrate any legacy plaintext passwords on startup transparently & sync root admin email/password from env
 let migratedPasswords = false;
 db.users.forEach((u) => {
   if (u.password && !isPasswordHashed(u.password)) {
@@ -662,6 +681,21 @@ db.users.forEach((u) => {
     migratedPasswords = true;
   }
 });
+const envAdminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+const envAdminPassword = (process.env.ADMIN_PASSWORD || '').trim();
+if (rootAdmin) {
+  if (envAdminEmail && rootAdmin.email?.toLowerCase() !== envAdminEmail) {
+    rootAdmin.email = envAdminEmail;
+    migratedPasswords = true;
+  } else if (!rootAdmin.email) {
+    rootAdmin.email = 'klccjewellaery@gmail.com';
+    migratedPasswords = true;
+  }
+  if (envAdminPassword && !verifyPassword(envAdminPassword, rootAdmin.password || '')) {
+    rootAdmin.password = hashPassword(envAdminPassword);
+    migratedPasswords = true;
+  }
+}
 if (migratedPasswords) {
   saveDb(db);
 }
@@ -872,7 +906,7 @@ async function startServer() {
       }
       const p = req.path;
       // Scoped server-side RBAC for every /api/admin/* route
-      if (p === '/overview') {
+      if (p === '/overview' || p === '/account' || p.startsWith('/account/')) {
         return next();
       }
       if (p.startsWith('/support')) {
@@ -1085,23 +1119,24 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  // Auth: Login
+  // Auth: Login (supports username, phone, or email)
   app.post('/api/auth/login', (req, res) => {
     const { identifier, password } = req.body as { identifier?: string; password?: string };
     if (!identifier || !password) {
-      return res.status(400).json({ error: 'ফোন নম্বর/ইউজারনেম এবং পাসওয়ার্ড দিন' });
+      return res.status(400).json({ error: 'ইমেইল, ইউজারনেম অথবা ফোন নম্বর এবং পাসওয়ার্ড দিন' });
     }
     const clean = identifier.trim().toLowerCase();
     const cleanPhone = normalizePhone(identifier);
     const user = db.users.find(
       (u) =>
         (u.username.toLowerCase() === clean ||
+          (Boolean(u.email) && u.email!.toLowerCase() === clean) ||
           u.phone === identifier.trim() ||
           (cleanPhone.length >= 8 && normalizePhone(u.phone) === cleanPhone)) &&
         verifyPassword(password, u.password || '')
     );
     if (!user) {
-      return res.status(401).json({ error: 'ভুল ফোন নম্বর/ইউজারনেম অথবা পাসওয়ার্ড!' });
+      return res.status(401).json({ error: 'ভুল ইমেইল/ইউজারনেম/ফোন নম্বর অথবা পাসওয়ার্ড!' });
     }
     if (user.status === 'banned') {
       return res.status(403).json({ error: 'আপনার অ্যাকাউন্ট অ্যাডমিন কর্তৃক স্থগিত করা হয়েছে।' });
@@ -1262,6 +1297,11 @@ async function startServer() {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .slice(0, 20);
 
+    const completedDepositUsers = new Set(
+      db.transactions
+        .filter((t) => t.type === 'deposit' && t.status === 'completed')
+        .map((t) => t.userId)
+    );
     const referredFriends = db.users
       .filter((u) => u.referredBy === user.id)
       .map((u) => ({
@@ -1269,7 +1309,9 @@ async function startServer() {
         vipLevel: u.vipLevel,
         turnover: u.turnover,
         createdAt: u.createdAt,
+        isActive: Number(u.turnover || 0) > 0 || completedDepositUsers.has(u.id),
       }));
+    const activeReferrals = referredFriends.filter((f) => f.isActive).length;
 
     const messages = db.supportMessages.filter((m) => m.userId === user.id);
     const userNotifications = (db.userNotifications || [])
@@ -1282,6 +1324,7 @@ async function startServer() {
       bets,
       sportsBets,
       referredFriends,
+      activeReferrals,
       messages,
       userNotifications,
     });
@@ -2093,6 +2136,8 @@ async function startServer() {
         ? {
             id: actor.id,
             username: actor.username,
+            email: actor.email || '',
+            phone: actor.phone || '',
             role: actor.role,
             permissions: perms,
           }
@@ -2125,6 +2170,118 @@ async function startServer() {
       notifications: canSeeBroadcast ? db.notifications || [] : [],
       dailyWheel: db.dailyWheel,
       auditLogs: isAdminTier(actor?.role) ? (db.auditLogs || []).slice(0, 120) : [],
+    });
+  });
+
+  // Admin Account Settings (Current Staff Info + Secure Email & Password Change)
+  app.get('/api/admin/account', (req, res) => {
+    const actor = getReqUser(req);
+    if (!actor) {
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
+    const isRoot = actor.id === 'admin-1' || actor.username === 'admin';
+    res.json({
+      user: sanitizeUser(actor),
+      envManagedEmail: Boolean((process.env.ADMIN_EMAIL || '').trim()) && isRoot,
+      envManagedPassword: Boolean((process.env.ADMIN_PASSWORD || '').trim()) && isRoot,
+    });
+  });
+
+  app.post('/api/admin/account/email', (req, res) => {
+    const actor = getReqUser(req);
+    if (!actor) {
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
+    const { newEmail, currentPassword } = req.body as {
+      newEmail?: string;
+      currentPassword?: string;
+    };
+    const email = String(newEmail || '').trim().toLowerCase();
+    const curr = String(currentPassword || '');
+
+    if (!email || !curr) {
+      return res.status(400).json({ error: 'নতুন ইমেইল এবং বর্তমান পাসওয়ার্ড দিন।' });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 160) {
+      return res.status(400).json({ error: 'সঠিক একটি ইমেইল ঠিকানা লিখুন।' });
+    }
+    if (!verifyPassword(curr, actor.password || '')) {
+      return res.status(400).json({ error: 'বর্তমান পাসওয়ার্ড সঠিক নয়!' });
+    }
+    if (actor.email?.toLowerCase() === email) {
+      return res.status(400).json({ error: 'এই ইমেইলটি ইতিমধ্যেই আপনার অ্যাকাউন্টে সেট করা আছে।' });
+    }
+    const duplicate = db.users.find(
+      (u) => u.id !== actor.id && Boolean(u.email) && u.email!.toLowerCase() === email
+    );
+    if (duplicate) {
+      return res.status(409).json({ error: 'এই ইমেইলটি অন্য একটি অ্যাকাউন্টে ইতিমধ্যেই ব্যবহৃত হচ্ছে।' });
+    }
+
+    const oldEmail = actor.email || 'none';
+    actor.email = email;
+    recordAuditLog(actor, 'CHANGE_EMAIL', actor.username, `Changed login email from ${oldEmail} to ${email}`);
+    saveDb(db);
+
+    const token = signSessionToken(actor);
+    setSessionCookie(req, res, token);
+    const envOverrideWarning =
+      Boolean((process.env.ADMIN_EMAIL || '').trim()) && (actor.id === 'admin-1' || actor.username === 'admin');
+
+    res.json({
+      ok: true,
+      token,
+      user: sanitizeUser(actor),
+      envOverrideWarning,
+      message: 'অ্যাডমিন ইমেইল সফলভাবে আপডেট করা হয়েছে।',
+    });
+  });
+
+  app.post('/api/admin/account/password', (req, res) => {
+    const actor = getReqUser(req);
+    if (!actor) {
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
+    const { currentPassword, newPassword, confirmPassword } = req.body as {
+      currentPassword?: string;
+      newPassword?: string;
+      confirmPassword?: string;
+    };
+    const curr = String(currentPassword || '');
+    const next = String(newPassword || '');
+    const conf = String(confirmPassword || '');
+
+    if (!curr || !next || !conf) {
+      return res.status(400).json({ error: 'সবগুলো পাসওয়ার্ড ঘর পূরণ করুন।' });
+    }
+    if (!verifyPassword(curr, actor.password || '')) {
+      return res.status(400).json({ error: 'বর্তমান পাসওয়ার্ড সঠিক নয়!' });
+    }
+    if (next.length < 8) {
+      return res.status(400).json({ error: 'নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।' });
+    }
+    if (next !== conf) {
+      return res.status(400).json({ error: 'নতুন পাসওয়ার্ড এবং কনফার্ম পাসওয়ার্ড মিলছে না।' });
+    }
+    if (verifyPassword(next, actor.password || '')) {
+      return res.status(400).json({ error: 'নতুন পাসওয়ার্ড বর্তমান পাসওয়ার্ড থেকে ভিন্ন হতে হবে।' });
+    }
+
+    actor.password = hashPassword(next);
+    recordAuditLog(actor, 'CHANGE_PASSWORD', actor.username, 'Updated own admin account password');
+    saveDb(db);
+
+    const token = signSessionToken(actor);
+    setSessionCookie(req, res, token);
+    const envOverrideWarning =
+      Boolean((process.env.ADMIN_PASSWORD || '').trim()) && (actor.id === 'admin-1' || actor.username === 'admin');
+
+    res.json({
+      ok: true,
+      token,
+      user: sanitizeUser(actor),
+      envOverrideWarning,
+      message: 'পাসওয়ার্ড সফলভাবে আপডেট করা হয়েছে।',
     });
   });
 

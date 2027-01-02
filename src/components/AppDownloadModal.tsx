@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { sound } from '../utils/soundEffects';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { resolveAppIconUrl } from '../config/brandLogo';
 
 interface AppDownloadProps {
   onClose: () => void;
@@ -125,7 +126,7 @@ export const AppDownloadModal: React.FC<AppDownloadProps> = ({
         </button>
 
         <img
-          src="/icon.svg"
+          src={resolveAppIconUrl()}
           alt="NagodJet App"
           referrerPolicy="no-referrer"
           className="relative z-10 w-20 h-20 rounded-2xl shadow-[0_0_24px_rgba(255,230,0,0.3)] border-2 border-[#ffe600]/60 mb-3 object-cover"

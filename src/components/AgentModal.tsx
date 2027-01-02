@@ -3,7 +3,6 @@ import React, { useState } from 'react';
 import {
   X,
   Users,
-  Copy,
   CheckCircle,
   ShieldCheck,
   Wallet,
@@ -12,6 +11,8 @@ import {
 } from 'lucide-react';
 import { UserAccount } from '../types';
 import { sound } from '../utils/soundEffects';
+import { ReferralTierCard } from './ReferralTierCard';
+import { ReferralQrSharePanel } from './ReferralQrSharePanel';
 
 export interface ReferredFriend {
   username: string;
@@ -19,12 +20,14 @@ export interface ReferredFriend {
   turnover?: number;
   createdAt?: string;
   joinedAt?: string;
+  isActive?: boolean;
 }
 
 interface AgentProps {
   onClose: () => void;
   user: UserAccount | null;
   referredFriends?: ReferredFriend[];
+  activeReferrals?: number;
   referralBonus: number;
   affiliateCommissionPercent?: number;
   onUserUpdate?: (u: UserAccount) => void;
@@ -36,26 +39,23 @@ export const AgentModal: React.FC<AgentProps> = ({
   onClose,
   user,
   referredFriends = [],
+  activeReferrals: activeReferralsProp,
   referralBonus,
   affiliateCommissionPercent = 35,
   onUserUpdate,
   onRequireAuth,
   isBangla,
 }) => {
-  const [copied, setCopied] = useState(false);
   const [claiming, setClaiming] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const code = user?.referralCode || 'NAGODVIP';
-  const referralLink = `https://nagodjet.com/?r=${code}`;
-
-  const handleCopy = () => {
-    navigator.clipboard.writeText(referralLink);
-    setCopied(true);
-    sound.playClick();
-    setTimeout(() => setCopied(false), 2000);
-  };
+  const totalInvites = Math.max(user?.referredCount ?? 0, referredFriends.length);
+  const activeReferrals =
+    typeof activeReferralsProp === 'number'
+      ? activeReferralsProp
+      : referredFriends.filter((f) => f.isActive || (f.turnover ?? 0) > 0).length;
 
   const handleClaimAffiliate = async () => {
     if (!user) {
@@ -189,54 +189,23 @@ export const AgentModal: React.FC<AgentProps> = ({
             </button>
           </div>
 
-          {/* Invite Link Box */}
-          <div className="p-4 rounded-2xl bg-[#013941] border border-[#0b5d66] space-y-2">
-            <div className="flex items-center justify-between text-xs font-semibold text-[#e0fff7]">
-              <span>{isBangla ? 'আপনার ব্যক্তিগত রেফারেল লিংক:' : 'Your Exclusive Invite Link:'}</span>
-              <span className="font-mono text-[#ffe600]">Code: {code}</span>
-            </div>
-            <div className="flex items-center gap-2 bg-[#002632] border border-[#075a51] rounded-xl px-3 py-2">
-              <input
-                type="text"
-                readOnly
-                value={referralLink}
-                className="w-full bg-transparent font-mono text-xs text-amber-400 focus:outline-none"
-              />
-              <button
-                onClick={handleCopy}
-                className="px-3 py-1.5 rounded-lg bg-[#004e56] hover:bg-[#0f727c] text-xs font-bold text-white flex items-center gap-1 shrink-0 transition-colors"
-              >
-                {copied ? <CheckCircle className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copied ? (isBangla ? 'কপি হয়েছে' : 'Copied') : isBangla ? 'কপি' : 'Copy'}</span>
-              </button>
-            </div>
-          </div>
+          {/* Referral Tier / Level Display */}
+          <ReferralTierCard
+            activeReferrals={activeReferrals}
+            totalInvites={totalInvites}
+            affiliateCommissionPercent={affiliateCommissionPercent}
+            isBangla={isBangla}
+          />
 
-          {/* KPI Grid */}
-          <div className="grid grid-cols-3 gap-2">
-            <div className="p-3 rounded-xl bg-[#013941] border border-[#0b5d66] text-center">
-              <span className="text-[10px] text-slate-400 block">
-                {isBangla ? 'আমন্ত্রিত বন্ধু' : 'Referred Friends'}
-              </span>
-              <span className="text-base font-black text-amber-400 font-mono">
-                {user?.referredCount ?? 0}
-              </span>
-            </div>
-            <div className="p-3 rounded-xl bg-[#013941] border border-[#0b5d66] text-center">
-              <span className="text-[10px] text-slate-400 block">
-                {isBangla ? 'মোট আয়' : 'Lifetime Earned'}
-              </span>
-              <span className="text-base font-black text-[#23ffc8] font-mono">
-                ৳{(user?.referralEarnings ?? 0).toLocaleString()}
-              </span>
-            </div>
-            <div className="p-3 rounded-xl bg-[#013941] border border-[#0b5d66] text-center">
-              <span className="text-[10px] text-slate-400 block">
-                {isBangla ? 'প্রতি রেফার বোনাস' : 'Per Friend'}
-              </span>
-              <span className="text-base font-black text-white font-mono">৳{referralBonus}</span>
-            </div>
-          </div>
+          {/* Unique Referral Link, QR Code & Share Controls + Summary Stats */}
+          <ReferralQrSharePanel
+            referralCode={code}
+            totalInvites={totalInvites}
+            activeReferrals={activeReferrals}
+            earnedRewards={user?.referralEarnings ?? 0}
+            referralBonus={referralBonus}
+            isBangla={isBangla}
+          />
 
           {/* Referred Friends Live List */}
           <div>

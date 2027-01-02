@@ -96,6 +96,8 @@ interface CfEnv {
   GAMECLOUD_CURRENCY_CODE?: string;
   GAMECLOUD_WEBHOOK_SECRET?: string;
   ALLOWED_CORS_ORIGINS?: string;
+  ADMIN_EMAIL?: string;
+  ADMIN_PASSWORD?: string;
 }
 
 interface CfContext {
@@ -1082,6 +1084,41 @@ export async function onRequest(context: CfContext): Promise<Response> {
   try {
   const rawPath = url.pathname.replace(/^\/api\/?/, '/').replace(/\/+$/, '') || '/';
   const db = await loadDb(env);
+  const rootAdmin = db.users.find((u) => u.id === 'admin-1' || u.username === 'admin');
+  let edgeDbDirty = false;
+  let edgeGamesDirty = false;
+  if (rootAdmin) {
+    const envEmail = String(env.ADMIN_EMAIL || '').trim().toLowerCase();
+    if (envEmail && rootAdmin.email?.toLowerCase() !== envEmail) {
+      rootAdmin.email = envEmail;
+      edgeDbDirty = true;
+    } else if (!rootAdmin.email) {
+      rootAdmin.email = 'klccjewellaery@gmail.com';
+      edgeDbDirty = true;
+    }
+    const envPass = String(env.ADMIN_PASSWORD || '').trim();
+    if (envPass && !rootAdmin.password) {
+      rootAdmin.password = await hashPassword(envPass);
+      edgeDbDirty = true;
+    }
+  }
+  const edgeSelimmmRepairs: Record<string, string> = {
+    'https://365paisa1.com/selimmm.png': 'https://cdn.softswiss.net/i/s3/tadagaming/SweetMagic.png',
+    'https://365paisa1.com/selimmm1.png': 'https://cdn.softswiss.net/i/s3/tadagaming/JackpotJokerFEVER.png',
+  };
+  if (Array.isArray(db.games)) {
+    for (const game of db.games) {
+      const replacement = game?.image ? edgeSelimmmRepairs[game.image.trim()] : undefined;
+      if (replacement) {
+        game.image = replacement;
+        edgeDbDirty = true;
+        edgeGamesDirty = true;
+      }
+    }
+  }
+  if (edgeDbDirty) {
+    await saveDb(env, db, edgeGamesDirty ? { saveGames: true } : undefined);
+  }
 
   // ==================== PUBLIC BOOTSTRAP & DAILY WHEEL ====================
   if (method === 'GET' && rawPath === '/bootstrap') {
@@ -1177,16 +1214,18 @@ export async function onRequest(context: CfContext): Promise<Response> {
     const normPhone = normalizePhone(rawId);
     const password = String(body.password || '');
     if (!rawId || !password) {
-      return ok({ error: 'মোবাইল নম্বর/ইউজারনেম এবং পাসওয়ার্ড দিন' }, 400);
+      return ok({ error: 'ইমেইল, ইউজারনেম অথবা ফোন নম্বর এবং পাসওয়ার্ড দিন' }, 400);
     }
+    const lowerId = rawId.toLowerCase();
     const user = db.users.find(
       (u) =>
-        u.username.toLowerCase() === rawId.toLowerCase() ||
+        u.username.toLowerCase() === lowerId ||
+        (Boolean(u.email) && u.email!.toLowerCase() === lowerId) ||
         u.phone === rawId ||
         (normPhone.length >= 8 && normalizePhone(u.phone) === normPhone)
     );
     if (!user || !(await verifyPassword(password, user.password))) {
-      return ok({ error: 'ভুল মোবাইল নম্বর/ইউজারনেম বা পাসওয়ার্ড!' }, 401);
+      return ok({ error: 'ভুল ইমেইল/ইউজারনেম/ফোন নম্বর বা পাসওয়ার্ড!' }, 401);
     }
     if (user.status === 'banned') {
       return ok({ error: 'আপনার অ্যাকাউন্ট স্থগিত করা হয়েছে।' }, 403);
@@ -1367,16 +1406,23 @@ export async function onRequest(context: CfContext): Promise<Response> {
       sportsBets: db.sportsBets.filter((b) => b.userId === target.id),
       referredFriends: db.users
         .filter((u) => u.referredBy === target.id)
-        .map((f) => ({
-          id: f.id,
-          username: f.username,
-          phone: f.phone.slice(0, 4) + '****' + f.phone.slice(-3),
-          vipLevel: f.vipLevel ?? 0,
-          turnover: Number(f.turnover || 0),
-          createdAt: f.createdAt,
-          joinedAt: f.createdAt,
-          totalDeposit: getCompletedDepositTotal(db, f.id),
-        })),
+        .map((f) => {
+          const totalDeposit = getCompletedDepositTotal(db, f.id);
+          return {
+            id: f.id,
+            username: f.username,
+            phone: f.phone.slice(0, 4) + '****' + f.phone.slice(-3),
+            vipLevel: f.vipLevel ?? 0,
+            turnover: Number(f.turnover || 0),
+            createdAt: f.createdAt,
+            joinedAt: f.createdAt,
+            totalDeposit,
+            isActive: Number(f.turnover || 0) > 0 || totalDeposit > 0,
+          };
+        }),
+      activeReferrals: db.users
+        .filter((u) => u.referredBy === target.id)
+        .filter((f) => Number(f.turnover || 0) > 0 || getCompletedDepositTotal(db, f.id) > 0).length,
       userNotifications: (db.userNotifications || [])
         .filter((n) => n.userId === target.id)
         .slice(0, 30),
@@ -2825,7 +2871,7 @@ export async function onRequest(context: CfContext): Promise<Response> {
 
     // Scoped server-side RBAC enforcement for Cloudflare Worker edge routes
     const isRoleRoute = /^\/admin\/users\/[^/]+\/role$/.test(rawPath);
-    if (rawPath === '/admin/overview') {
+    if (rawPath === '/admin/overview' || rawPath === '/admin/account' || rawPath.startsWith('/admin/account/')) {
       // allowed for all active staff, data filtered below
     } else if (rawPath.startsWith('/admin/support')) {
       if (!hasPermission(admin, 'canManageChat')) {
@@ -2859,6 +2905,110 @@ export async function onRequest(context: CfContext): Promise<Response> {
       return ok({ error: 'এই সেকশনে শুধুমাত্র অ্যাডমিন প্রবেশ করতে পারবেন!' }, 403);
     }
 
+    if (method === 'GET' && rawPath === '/admin/account') {
+      const isRoot = admin.id === 'admin-1' || admin.username === 'admin';
+      return ok({
+        user: sanitizeUser(admin),
+        envManagedEmail: Boolean(String(env.ADMIN_EMAIL || '').trim()) && isRoot,
+        envManagedPassword: Boolean(String(env.ADMIN_PASSWORD || '').trim()) && isRoot,
+      });
+    }
+
+    if (method === 'POST' && rawPath === '/admin/account/email') {
+      const body = await readJson<{ newEmail?: string; currentPassword?: string }>(req);
+      const email = String(body.newEmail || '').trim().toLowerCase();
+      const curr = String(body.currentPassword || '');
+      if (!email || !curr) {
+        return ok({ error: 'নতুন ইমেইল এবং বর্তমান পাসওয়ার্ড দিন।' }, 400);
+      }
+      if (!/^[^s@]+@[^s@]+.[^s@]{2,}$/.test(email) || email.length > 160) {
+        return ok({ error: 'সঠিক একটি ইমেইল ঠিকানা লিখুন।' }, 400);
+      }
+      if (!(await verifyPassword(curr, admin.password))) {
+        return ok({ error: 'বর্তমান পাসওয়ার্ড সঠিক নয়!' }, 400);
+      }
+      if (admin.email?.toLowerCase() === email) {
+        return ok({ error: 'এই ইমেইলটি ইতিমধ্যেই আপনার অ্যাকাউন্টে সেট করা আছে।' }, 400);
+      }
+      const duplicate = db.users.find(
+        (u) => u.id !== admin.id && Boolean(u.email) && u.email!.toLowerCase() === email
+      );
+      if (duplicate) {
+        return ok({ error: 'এই ইমেইলটি অন্য একটি অ্যাকাউন্টে ইতিমধ্যেই ব্যবহৃত হচ্ছে।' }, 409);
+      }
+      const oldEmail = admin.email || 'none';
+      admin.email = email;
+      recordAuditLog(db, admin, 'CHANGE_EMAIL', admin.username, `Changed login email from ${oldEmail} to ${email}`);
+      await saveDb(env, db);
+      const token = await signSessionToken(
+        {
+          sub: admin.id,
+          role: admin.role,
+          username: admin.username,
+          phone: admin.phone,
+          exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
+        },
+        env
+      );
+      return ok(
+        {
+          ok: true,
+          token,
+          user: sanitizeUser(admin),
+          envOverrideWarning: Boolean(String(env.ADMIN_EMAIL || '').trim()) && (admin.id === 'admin-1' || admin.username === 'admin'),
+          message: 'অ্যাডমিন ইমেইল সফলভাবে আপডেট করা হয়েছে।',
+        },
+        200,
+        { 'Set-Cookie': buildCookieHeader(token, 7 * 86400, isHttps) }
+      );
+    }
+
+    if (method === 'POST' && rawPath === '/admin/account/password') {
+      const body = await readJson<{ currentPassword?: string; newPassword?: string; confirmPassword?: string }>(req);
+      const curr = String(body.currentPassword || '');
+      const next = String(body.newPassword || '');
+      const conf = String(body.confirmPassword || '');
+      if (!curr || !next || !conf) {
+        return ok({ error: 'সবগুলো পাসওয়ার্ড ঘর পূরণ করুন।' }, 400);
+      }
+      if (!(await verifyPassword(curr, admin.password))) {
+        return ok({ error: 'বর্তমান পাসওয়ার্ড সঠিক নয়!' }, 400);
+      }
+      if (next.length < 8) {
+        return ok({ error: 'নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।' }, 400);
+      }
+      if (next !== conf) {
+        return ok({ error: 'নতুন পাসওয়ার্ড এবং কনফার্ম পাসওয়ার্ড মিলছে না।' }, 400);
+      }
+      if (await verifyPassword(next, admin.password)) {
+        return ok({ error: 'নতুন পাসওয়ার্ড বর্তমান পাসওয়ার্ড থেকে ভিন্ন হতে হবে।' }, 400);
+      }
+      admin.password = await hashPassword(next);
+      recordAuditLog(db, admin, 'CHANGE_PASSWORD', admin.username, 'Updated own admin account password');
+      await saveDb(env, db);
+      const token = await signSessionToken(
+        {
+          sub: admin.id,
+          role: admin.role,
+          username: admin.username,
+          phone: admin.phone,
+          exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
+        },
+        env
+      );
+      return ok(
+        {
+          ok: true,
+          token,
+          user: sanitizeUser(admin),
+          envOverrideWarning: Boolean(String(env.ADMIN_PASSWORD || '').trim()) && (admin.id === 'admin-1' || admin.username === 'admin'),
+          message: 'পাসওয়ার্ড সফলভাবে আপডেট করা হয়েছে।',
+        },
+        200,
+        { 'Set-Cookie': buildCookieHeader(token, 7 * 86400, isHttps) }
+      );
+    }
+
     if (method === 'GET' && rawPath === '/admin/overview') {
       const canSeeFinance = isAdminTier(admin.role) || Boolean(perms.canManageDeposits) || Boolean(perms.canManageWithdraws);
       const canSeeUsers = isAdminTier(admin.role) || Boolean(perms.canManageUsers) || Boolean(perms.canManageRoles);
@@ -2884,6 +3034,8 @@ export async function onRequest(context: CfContext): Promise<Response> {
         currentStaff: {
           id: admin.id,
           username: admin.username,
+          email: admin.email || '',
+          phone: admin.phone || '',
           role: admin.role,
           permissions: perms,
         },

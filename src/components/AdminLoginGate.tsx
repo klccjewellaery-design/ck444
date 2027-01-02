@@ -30,7 +30,9 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
     e.preventDefault();
     if (!identifier.trim() || !password) {
       setError(
-        isBangla ? 'অ্যাডমিন ইউজারনেম এবং পাসওয়ার্ড দিন' : 'Enter admin username and password'
+        isBangla
+          ? 'অ্যাডমিন ইমেইল, ইউজারনেম অথবা ফোন নম্বর এবং পাসওয়ার্ড দিন'
+          : 'Enter admin email, username, or phone and password'
       );
       return;
     }
@@ -122,17 +124,18 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
 
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
-            <label className="block text-xs font-semibold text-[#e0fff7] mb-1">
-              {isBangla ? 'অ্যাডমিন ইউজারনেম বা ফোন' : 'Admin Username or Phone'}
+            <label htmlFor="admin-login-id" className="block text-xs font-semibold text-[#e0fff7] mb-1">
+              {isBangla ? 'অ্যাডমিন ইমেইল (অথবা ইউজারনেম / ফোন)' : 'Admin Email (or Username / Phone)'}
             </label>
             <div className="flex items-center bg-[#001a21] border border-[#0b5d66] rounded-xl px-3 py-2.5 focus-within:border-[#23ffc8]">
               <User className="w-4 h-4 text-slate-400 mr-2 shrink-0" />
               <input
+                id="admin-login-id"
                 type="text"
-                autoComplete="username"
+                autoComplete="email"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="admin"
+                placeholder="admin@yourdomain.com"
                 className="w-full bg-transparent text-sm text-white font-mono focus:outline-none"
               />
             </div>

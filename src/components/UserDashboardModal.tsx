@@ -26,6 +26,7 @@ import { SiteSettings, UserAccount } from '../types';
 import { VIP_TIERS } from '../data/mockData';
 import { sound } from '../utils/soundEffects';
 import { isStaffRole } from '../utils/rbac';
+import { resolveReferralTier } from './ReferralTierCard';
 
 interface UserDashboardModalProps {
   user: UserAccount;
@@ -44,6 +45,7 @@ interface UserDashboardModalProps {
   onOpenAppDownload: () => void;
   onOpenAdmin: () => void;
   onLogout: () => void;
+  activeReferrals?: number;
   isBangla: boolean;
 }
 
@@ -64,6 +66,7 @@ export const UserDashboardModal: React.FC<UserDashboardModalProps> = ({
   onOpenAppDownload,
   onOpenAdmin,
   onLogout,
+  activeReferrals = 0,
   isBangla,
 }) => {
   const [copiedRef, setCopiedRef] = useState(false);
@@ -92,6 +95,7 @@ export const UserDashboardModal: React.FC<UserDashboardModalProps> = ({
   const minCashback = Number(settings.lossCashbackMinClaim ?? 20);
   const rebateReady = (user.rebateClaimable || 0) >= minRebate && user.turnover > 0;
   const cashbackReady = (user.lossCashbackClaimable || 0) >= minCashback;
+  const refTierInfo = resolveReferralTier(activeReferrals, settings.affiliateCommissionPercent);
 
   const handleCopyRef = () => {
     sound.playClick();
@@ -393,6 +397,39 @@ export const UserDashboardModal: React.FC<UserDashboardModalProps> = ({
               <span className="truncate">{isBangla ? 'লাকি স্পিন' : 'Lucky Spin'}</span>
             </button>
           </div>
+
+          {/* Compact Referral Tier & QR Shortcut */}
+          <button
+            type="button"
+            onClick={() => go(onOpenAgent)}
+            className="w-full p-3 rounded-2xl bg-gradient-to-r from-[#013941] via-[#012c34] to-[#002029] hover:from-[#034952] border border-[#0e6b73] hover:border-[#23ffc8] text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe600] cursor-pointer"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#23ffc8] block">
+                  {isBangla ? 'রেফারেল টিয়ার ও QR শেয়ার' : 'Referral Tier & QR Share'}
+                </span>
+                <span
+                  className="text-sm font-black font-display truncate block"
+                  style={{ color: refTierInfo.current.badgeColor }}
+                >
+                  {isBangla ? refTierInfo.current.nameBn : refTierInfo.current.name} · {refTierInfo.current.commissionBonus}%
+                </span>
+              </div>
+              <span className="px-2.5 py-1 rounded-lg bg-[#001d24] border border-[#12737c] text-[10px] font-bold text-[#ffe600] shrink-0">
+                {isBangla ? 'QR খুলুন' : 'Share QR'}
+              </span>
+            </div>
+            <div className="mt-2 h-1.5 w-full rounded-full bg-[#00181f] overflow-hidden">
+              <div
+                className="nj-tier-progress-fill h-full w-full rounded-full origin-left"
+                style={{
+                  transform: `scaleX(${Math.max(0.03, refTierInfo.progress / 100)})`,
+                  background: `linear-gradient(90deg, ${refTierInfo.current.accentFrom}, ${refTierInfo.current.accentTo})`,
+                }}
+              />
+            </div>
+          </button>
 
           {/* Unique Dashboard Tiles Grid */}
           <div className="grid grid-cols-2 gap-2.5">

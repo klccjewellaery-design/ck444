@@ -31,6 +31,7 @@ import { AnnouncementModal } from './components/AnnouncementModal';
 import { UserDashboardModal } from './components/UserDashboardModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { usePWAInstall } from './hooks/usePWAInstall';
+import { resolveFaviconUrl } from './config/brandLogo';
 
 import {
   DEFAULT_ANNOUNCEMENTS,
@@ -88,6 +89,7 @@ export default function App() {
   const [userBets, setUserBets] = useState<BetRecord[]>([]);
   const [userSportsBets, setUserSportsBets] = useState<SportsBetRecord[]>([]);
   const [referredFriends, setReferredFriends] = useState<ReferredFriend[]>([]);
+  const [activeReferrals, setActiveReferrals] = useState<number>(0);
   const [userNotifications, setUserNotifications] = useState<UserNotification[]>([]);
   const alertedNotifIdsRef = useRef<Set<string>>(new Set());
   const [gameCloudStatus, setGameCloudStatus] = useState<{
@@ -212,7 +214,15 @@ export default function App() {
       if (Array.isArray(json.transactions)) setUserTransactions(json.transactions);
       if (Array.isArray(json.bets)) setUserBets(json.bets);
       if (Array.isArray(json.sportsBets)) setUserSportsBets(json.sportsBets);
-      if (Array.isArray(json.referredFriends)) setReferredFriends(json.referredFriends);
+      if (Array.isArray(json.referredFriends)) {
+        setReferredFriends(json.referredFriends);
+        const computedActive = json.referredFriends.filter(
+          (f: ReferredFriend) => f.isActive || Number(f.turnover || 0) > 0
+        ).length;
+        setActiveReferrals(
+          typeof json.activeReferrals === 'number' ? json.activeReferrals : computedActive
+        );
+      }
       if (Array.isArray(json.userNotifications)) {
         const list = json.userNotifications as UserNotification[];
         setUserNotifications(list);
@@ -350,10 +360,50 @@ export default function App() {
     setUserBets([]);
     setUserSportsBets([]);
     setReferredFriends([]);
+    setActiveReferrals(0);
     setUserNotifications([]);
     alertedNotifIdsRef.current.clear();
     showToastNotification(isBangla ? 'লগআউট সম্পন্ন হয়েছে' : 'Logged out');
   };
+
+  const handleAdminLogout = () => {
+    void authFetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    clearSessionToken();
+    localStorage.removeItem('ck44_user_id');
+    setUser(null);
+    setUserTransactions([]);
+    setUserBets([]);
+    setUserSportsBets([]);
+    setReferredFriends([]);
+    setActiveReferrals(0);
+    setUserNotifications([]);
+    alertedNotifIdsRef.current.clear();
+    setShowAdmin(true);
+    setIsAdminRoute(true);
+    if (window.location.pathname !== '/admin') {
+      window.history.pushState({}, '', '/admin');
+    }
+    showToastNotification(isBangla ? 'অ্যাডমিন লগআউট সম্পন্ন হয়েছে' : 'Admin logged out');
+  };
+
+  useEffect(() => {
+    const iconUrl = resolveFaviconUrl(settings.siteLogoUrl);
+    if (!iconUrl) return;
+    let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      document.head.appendChild(link);
+    }
+    if (link.getAttribute('href') !== iconUrl) {
+      link.setAttribute('href', iconUrl);
+      if (iconUrl.endsWith('.svg')) {
+        link.setAttribute('type', 'image/svg+xml');
+      } else {
+        link.removeAttribute('type');
+      }
+    }
+  }, [settings.siteLogoUrl]);
 
   const handleMarkUserNotificationsRead = async () => {
     if (!user) return;
@@ -786,11 +836,8 @@ export default function App() {
             <AdminPanelModal
               onClose={closeAdminRoute}
               onSyncFrontend={handleSyncFrontend}
-              onAuthExpired={() => {
-                clearSessionToken();
-                localStorage.removeItem('ck44_user_id');
-                setUser(null);
-              }}
+              onAuthExpired={handleAdminLogout}
+              onAdminLogout={handleAdminLogout}
               isBangla={isBangla}
             />
           ) : (
@@ -963,6 +1010,26 @@ export default function App() {
             settings={settings}
             gateways={gateways}
             isBangla={isBangla}
+            activeFooterNav={
+              showDeposit
+                ? 'deposit'
+                : showPromos
+                ? 'offers'
+                : showLuckySpin || showDailyWheel
+                ? 'spin'
+                : rewardsTab
+                ? 'rewards'
+                : 'home'
+            }
+            onSelectHome={() => {
+              setActiveCategory('hot');
+              setExternalProviderCode(null);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenOffers={() => setShowPromos(true)}
+            onOpenDeposit={() => requireAuthThen(() => setShowDeposit(true))}
+            onOpenSpin={() => requireAuthThen(() => setShowLuckySpin(true))}
+            onOpenRewards={() => requireAuthThen(() => setRewardsTab('rewards'))}
             onOpenLiveChat={() => setShowLiveChat(true)}
             onOpenAppDownload={() => void handleOpenAppDownload()}
             onOpenAgent={() => setShowAgent(true)}
@@ -1224,6 +1291,7 @@ export default function App() {
           onClose={() => setShowAgent(false)}
           user={user}
           referredFriends={referredFriends}
+          activeReferrals={activeReferrals}
           referralBonus={settings.referralBonus}
           affiliateCommissionPercent={settings.affiliateCommissionPercent}
           onUserUpdate={(updated) => setUser(updated)}
@@ -1275,6 +1343,7 @@ export default function App() {
           onOpenAppDownload={() => void handleOpenAppDownload()}
           onOpenAdmin={openAdminRoute}
           onLogout={handleLogout}
+          activeReferrals={activeReferrals}
           isBangla={isBangla}
         />
       )}
@@ -1296,11 +1365,8 @@ export default function App() {
           <AdminPanelModal
             onClose={closeAdminRoute}
             onSyncFrontend={handleSyncFrontend}
-            onAuthExpired={() => {
-              clearSessionToken();
-              localStorage.removeItem('ck44_user_id');
-              setUser(null);
-            }}
+            onAuthExpired={handleAdminLogout}
+            onAdminLogout={handleAdminLogout}
             isBangla={isBangla}
           />
         ) : (
