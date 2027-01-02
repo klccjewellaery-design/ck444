@@ -762,51 +762,44 @@ export default function App() {
             ? 'এই সার্ভারে GameCloud API সেটআপ/সক্রিয় করা নেই'
             : 'GameCloud API is not enabled/configured on this server';
         }
-        if (gameCloudStatus.strictLiveMode) {
+        if (json.errorCode === 'ggr_low') {
+          showToastNotification(
+            isBangla
+              ? 'GameCloud API-তে GGR ফান্ড ২৫০-এর নিচে থাকায় গেম চালু হয়নি। দয়া করে অপারেটর প্যানেলে GGR রিচার্জ করুন।'
+              : 'GameCloud GGR fund balance is below 250. Please recharge in the GameCloud Operator Panel.'
+          );
+        } else if (json.errorCode === 'disabled') {
+          showToastNotification(
+            isBangla
+              ? 'প্রোভাইডারে এই গেমটি বর্তমানে নিষ্ক্রিয় রয়েছে।'
+              : 'This game is currently disabled on the upstream provider.'
+          );
+        } else if (json.errorCode === 'currency') {
+          showToastNotification(
+            isBangla
+              ? 'এই প্রোভাইডারটি BDT কারেন্সিতে সাময়িকভাবে বন্ধ।'
+              : 'This provider is temporarily unavailable in BDT.'
+          );
+        } else {
           showToastNotification(
             isBangla
               ? `লাইভ গেম চালু করা যায়নি: ${failReason}`
               : `Live game launch failed: ${failReason}`
           );
-          return;
         }
-        if (json.errorCode === 'ggr_low') {
-          showToastNotification(
-            isBangla
-              ? 'লাইভ API সাময়িকভাবে GGR ব্যালেন্সের কারণে বিরতিতে — রিয়েল-ব্যালেন্স গেম মোড চালু হয়েছে'
-              : 'Live API paused pending GGR recharge — opening real-balance game mode'
-          );
-        } else if (json.errorCode === 'disabled') {
-          showToastNotification(
-            isBangla
-              ? 'প্রোভাইডারে গেমটি বন্ধ রয়েছে — রিয়েল-ব্যালেন্স গেম মোড চালু হয়েছে'
-              : 'Game disabled on upstream provider — opening real-balance game mode'
-          );
-        } else if (json.errorCode === 'currency') {
-          showToastNotification(
-            isBangla
-              ? 'লাইভ প্রোভাইডারটি বর্তমানে BDT-তে অস্থায়ীভাবে বন্ধ — রিয়েল-ব্যালেন্স গেম মোড চালু হয়েছে'
-              : 'Live provider unavailable in BDT — opening real-balance game mode'
-          );
-        } else {
-          showToastNotification(
-            isBangla
-              ? `${failReason} — রিয়েল-ব্যালেন্স গেম মোড চালু হয়েছে`
-              : `${failReason} — opening real-balance game mode`
-          );
-        }
+        return;
       } catch {
-        if (gameCloudStatus.strictLiveMode) {
-          showToastNotification(
-            isBangla
-              ? 'সার্ভার সংযোগ সমস্যা! অনুগ্রহ করে আবার চেষ্টা করুন।'
-              : 'Network error launching live game. Please try again.'
-          );
-          return;
-        }
+        showToastNotification(
+          isBangla
+            ? 'সার্ভার সংযোগ সমস্যা! অনুগ্রহ করে আবার চেষ্টা করুন।'
+            : 'Network error launching live game. Please try again.'
+        );
+        return;
       }
     }
-    setLaunchedGame(game);
+    if (isInHouseOriginal) {
+      setLaunchedGame(game);
+    }
   };
 
   // Maintenance lock screen controlled by Admin A-to-Z Panel
@@ -1081,14 +1074,6 @@ export default function App() {
                 userBalance={user.balance}
                 onRefreshBalance={() => fetchUserState(user.id)}
                 onOpenDeposit={() => setShowDeposit(true)}
-                onSwitchToLocalWallet={() => {
-                  setLiveLaunchUrl(null);
-                  showToastNotification(
-                    isBangla
-                      ? `সরাসরি ওয়েবসাইট ওয়ালেট ব্যালেন্স (৳${user.balance.toLocaleString()}) দিয়ে গেম চালু হয়েছে`
-                      : `Switched to Website Wallet Mode (৳${user.balance.toLocaleString()})`
-                  );
-                }}
                 onClose={() => {
                   setLiveLaunchUrl(null);
                   setLaunchedGame(null);

@@ -1114,7 +1114,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     hasPlayableSim: true,
     providerCode: 'NOLIMITCITY',
     gameCode: 'd1e15cc0efc88208b2fcfb9250c0acf8',
-    active: false,
+    active: true,
   },
   {
     id: 'nxs-netent-arabian-nights',
@@ -1135,7 +1135,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     hasPlayableSim: true,
     providerCode: 'NETENT',
     gameCode: 'ne.arabian',
-    active: false,
+    active: true,
   },
   {
     id: 'nxs-redtiger-777-strike',
@@ -1156,7 +1156,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     hasPlayableSim: true,
     providerCode: 'REDTIGER',
     gameCode: '5a53cd7f6213c82d6da44453f32ae963',
-    active: false,
+    active: true,
   },
   {
     id: 'nxs-playngo-piggy-blitz',
@@ -1177,7 +1177,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     hasPlayableSim: true,
     providerCode: 'PLAYNGO',
     gameCode: 'piggyblitzcasinogold',
-    active: false,
+    active: true,
   },
 
   // ==================== CRASH & MINI GAMES (SPRIBE Real Lineup) ====================
@@ -2227,7 +2227,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '5,000x',
     providerCode: 'JILI',
     gameCode: '8c62471fd4e28c084a61811a3958f7a1',
-    active: false,
+    active: true,
   },
   {
     id: 'nxs-imp-jili-money-coming-expand-bets',
@@ -2547,7 +2547,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: 'Live Odds',
     providerCode: '568WIN',
     gameCode: '171ffc7c5df076a4a4aedf892cd43212',
-    active: false,
+    active: true,
   },
   {
     id: 'nxs-imp-evolution-evolution-live-lobby',
@@ -3147,7 +3147,7 @@ export const DEFAULT_GAMES: GameItem[] = [
     maxMultiplier: '5,000x',
     providerCode: 'SPRIBE',
     gameCode: '9dc7ac6155c5a19c1cc204853e426367',
-    active: false,
+    active: true,
   },
   {
     id: 'nxs-imp-inout-limbo',

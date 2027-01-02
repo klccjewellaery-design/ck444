@@ -380,8 +380,7 @@ export async function launchGameCloudGame(
     ? validateOptionalHomeUrl(effective.homeUrl)
     : '';
 
-  const sessionNonce = `_t${Date.now()}`;
-  const prefixedPlayerId = formatPrefixedPlayerId(params.playerId + sessionNonce, effective.prefixSegment);
+  const prefixedPlayerId = formatPrefixedPlayerId(params.playerId, effective.prefixSegment);
 
   const payload: Record<string, unknown> = {
     reseller_id: effective.resellerId,
